@@ -1160,7 +1160,7 @@ async function _fsAuthHeaders(){ await _ensureToken(); const ac=await _getAcHead
     try{
       const r=await fetch(_FS_BASE+'/sessions/__probe__?key='+_FS_KEY,{headers:await _fsAuthHeaders()});
       if(r.ok||r.status===404){ _rulesV2Cache=true; return true; }
-      if(r.status===403 && window._adminSecure){ _rulesV2Cache=false; }
+      // لا نحفظ النتيجة السلبية: قد تُنشر القواعد والصفحة مفتوحة
     }catch(e){}
     return false;
   }
@@ -3371,7 +3371,7 @@ nav{position:sticky;top:0;z-index:100;background:rgba(10,10,10,0.92);backdrop-fi
         </button>
         <input type="file" id="restore-file-input" accept=".json" style="display:none" onchange="window.doRestoreBackup(event)">
         <button class="btn" style="width:100%;background:linear-gradient(135deg,#1d4d2b,#27ae60);border:none;color:white;padding:14px;border-radius:12px;font-size:14px;font-weight:900;cursor:pointer;margin-bottom:8px" onclick="window.runSecurityMigration()">
-          🔐 ترحيل الأمان (كلمات المرور وصور الرخص)
+          🔐 ترحيل الأمان
         </button>
         <div id="secmig-result" style="white-space:pre-line;font-size:11px;line-height:1.7;color:rgba(237,224,196,0.75);margin-bottom:8px"></div>
         <button class="btn" style="width:100%;background:linear-gradient(135deg,#8B0000,#c0392b);border:none;color:white;padding:14px;border-radius:12px;font-size:14px;font-weight:900;cursor:pointer;margin-bottom:8px" onclick="openFactoryReset()">
@@ -3401,7 +3401,7 @@ nav{position:sticky;top:0;z-index:100;background:rgba(10,10,10,0.92);backdrop-fi
             <div id="sa-test-result" style="white-space:pre-wrap;direction:rtl;text-align:right;font-size:11px;line-height:1.7;color:#EDE0C4;margin-top:8px;word-break:break-word"></div>
           </div>
           <div id="secure-status" style="text-align:center;font-size:11px;margin-top:12px;color:rgba(237,224,196,0.5)">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" style="text-align:center;font-size:10px;color:rgba(255,255,255,0.3);margin-top:10px;direction:ltr">build r9 · 2026-12-11</div>
+          <div id="build-stamp" style="text-align:center;font-size:10px;color:rgba(255,255,255,0.3);margin-top:10px;direction:ltr">build r9.1 · 2026-12-11</div>
         </div>
     </div>
   </div>
