@@ -625,7 +625,7 @@ function showApp() {
   const isAdmin = window._currentRole === 'admin';
   document.getElementById('user-info').innerHTML =
     `<span style="color:${isAdmin?'var(--gold)':'var(--silver)'};font-weight:700;font-size:13px">${esc(window._currentLabel)}</span>`;
-  document.querySelectorAll('.admin-only').forEach(el => el.style.display = isAdmin ? '' : 'none');
+  document.querySelectorAll('.admin-only').forEach(el => { el.style.display = isAdmin ? '' : 'none'; el.classList.toggle('role-hidden', !isAdmin); });
   applyLang();
   // حفظ حالة الدخول في sessionStorage (تبقى حتى إغلاق التبويب)
   _adminSessionToken = generateSessionToken();
@@ -655,6 +655,7 @@ window.togglePassVis = function(inputId, btn) {
 // ── تغيير باسورد الدخول الخفي ────────────────────────────────
 window.openChangeAdminPass = function() {
   closeSettings();
+  if (window._currentRole !== 'admin') { showToast('⛔ للأدمن فقط','error'); return; }
   document.getElementById('cap-phrase').value = '';
   document.getElementById('cap-new-pass').value = '';
   document.getElementById('cap-confirm-pass').value = '';
@@ -748,6 +749,7 @@ window.doChangeAdminPass = async function() {
 
 window.openDevPrivacy = function() {
   closeSettings();
+  if (window._currentRole !== 'admin') { showToast('⛔ للأدمن فقط','error'); return; }
   _devAttempts = 0;
   document.getElementById('dev-pw-input').value = '';
   document.getElementById('dev-pw-error').style.display = 'none';
@@ -1100,12 +1102,9 @@ window.openSettings = function() {
         + '<div class="sac-sub">' + (_isA ? 'أدمن — صلاحيات كاملة' : 'مساعد — عرض البيانات وإدارة العروض والإشعارات') + ' · ' + (window._adminSecure ? '🔐 دخول آمن' : '⚪ دخول غير آمن') + '</div></div>';
     }
   } catch(_sa) {}
-  // إخفاء/إظهار الأزرار الحساسة حسب الدور
-  const isAss = window._currentRole === 'assistant';
-  const btnAP = document.getElementById('btn-change-admin-pass');
-  const btnDP = document.getElementById('btn-dev-privacy');
-  if (btnAP) btnAP.style.display = isAss ? 'none' : '';
-  if (btnDP) btnDP.style.display = isAss ? 'none' : '';
+  // r11.1: كل ما ليس للأدمن يُخفى بالكلاس role-hidden (display:none !important) لأن أزرار الإعدادات عليها display:flex !important
+  const isAdm = window._currentRole === 'admin';
+  document.querySelectorAll('#settings-panel .admin-only').forEach(function(el){ el.classList.toggle('role-hidden', !isAdm); });
 };
 window.closeSettings = function() { document.getElementById('settings-panel').classList.remove('active'); };
 window.saveSettings = function() {
@@ -3183,6 +3182,7 @@ nav{position:sticky;top:0;z-index:100;background:rgba(10,10,10,0.92);backdrop-fi
 /* Action buttons - padding-based height (NOT fixed height to avoid global overrides) */
 .settings-btn-dev{display:flex !important;align-items:center !important;width:100% !important;background:linear-gradient(135deg,#0e1e33,#091524) !important;border:1px solid rgba(201,168,76,0.25) !important;border-radius:12px !important;padding:15px 14px !important;cursor:pointer !important;direction:rtl;margin-bottom:8px;font-family:'Cairo',sans-serif;position:relative;overflow:hidden;transition:border-color 0.15s;box-sizing:border-box !important;min-height:52px !important;height:auto !important;}
 .settings-btn-dev:last-child{margin-bottom:0;}
+.role-hidden,.settings-btn-dev.role-hidden{display:none !important;}
 .settings-btn-dev::before{content:'';position:absolute;top:0;right:0;left:0;height:1px;background:linear-gradient(90deg,transparent,rgba(201,168,76,0.18),transparent);}
 .settings-btn-dev:active{border-color:rgba(201,168,76,0.5) !important;background:linear-gradient(135deg,#112038,#0b1a2c) !important;}
 .settings-btn-dev-icon{font-size:20px;margin-right:6px;flex-shrink:0;line-height:1;}
@@ -3430,7 +3430,7 @@ nav{position:sticky;top:0;z-index:100;background:rgba(10,10,10,0.92);backdrop-fi
         <button class="settings-btn-save" onclick="saveSettings()" data-t="saveSettings">حفظ الإعدادات</button>
 
         <!-- الأمان والوصول -->
-        <div class="settings-section-label">الأمان والوصول</div>
+        <div class="settings-section-label admin-only">الأمان والوصول</div>
 
         <button class="settings-btn-dev admin-only" id="btn-change-admin-pass" onclick="openChangeAdminPass()">
           <div class="settings-btn-dev-icon">🔑</div>
@@ -3447,9 +3447,9 @@ nav{position:sticky;top:0;z-index:100;background:rgba(10,10,10,0.92);backdrop-fi
         </button>
 
         <!-- الأدوات -->
-        <div class="settings-section-label">الأدوات</div>
+        <div class="settings-section-label admin-only">الأدوات</div>
 
-        <button class="settings-btn-dev" onclick="closeSettings();showPage('statistics',null);setTimeout(()=>document.getElementById('page-statistics').scrollTop=9999,200)">
+        <button class="settings-btn-dev admin-only" onclick="closeSettings();showPage('statistics',null);setTimeout(()=>document.getElementById('page-statistics').scrollTop=9999,200)">
           <div class="settings-btn-dev-icon">📊</div>
           <div class="settings-btn-dev-text">الإحصائيات والتحقق</div>
           <div class="settings-btn-dev-arrow">❮</div>
@@ -3489,7 +3489,7 @@ nav{position:sticky;top:0;z-index:100;background:rgba(10,10,10,0.92);backdrop-fi
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r11 · 2026-12-11</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r11.1 · 2026-12-11</div>
         </div>
 
         <div class="dv-sec">
@@ -4334,6 +4334,7 @@ window._members=[];window._vendors=[];window._licenseBase64='';window._currentCa
 const pageHistory=[];
 
 function showPage(name,btn){
+  if (window._currentRole !== 'admin' && ['statistics','offers-admin','ratings-admin'].indexOf(name) !== -1) { showToast('⛔ للأدمن فقط','error'); return; }
   if (name === 'statistics') { setTimeout(window.loadStatistics, 50); }
   const cur=document.querySelector('.page.active');
   if(cur) pageHistory.push(cur.id.replace('page-',''));
