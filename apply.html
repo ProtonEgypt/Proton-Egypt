@@ -60,7 +60,7 @@ async function _bindMemberSession(docId, pid, proof){
 // جلسة آمنة غير صالحة → دخول من جديد بدل رسالة "Missing or insufficient permissions"
 function _mPermFail(e){
   if(!_isPermErr(e) || !window._memberSession) return false;
-  showToast('🔐 انتهت الجلسة الآمنة — سجّل الدخول مرة أخرى ثم أعد المحاولة');
+  showToast('🔐 انتهت جلستك (ربما تم تغيير كلمة المرور) — سجّل الدخول مرة أخرى ثم أعد المحاولة');
   setTimeout(function(){ try{ window.doMemberLogout(); }catch(_l){} }, 1800);
   return true;
 }
@@ -473,7 +473,7 @@ window.doMemberLogin = async function() {
                 }
               }
             });
-          }
+          } else { window._showPendingMemberNotifs && window._showPendingMemberNotifs(snap); }
           _mInit = true;
         }, ()=>{});
       } catch(_mne){}
@@ -998,11 +998,30 @@ window._loadMemberSub = async function() {
     var rows = []; hs.forEach(function(d){ rows.push(d.data()); });
     rows.sort(function(a,b){ var ta=a.createdAt&&a.createdAt.toMillis?a.createdAt.toMillis():0, tb=b.createdAt&&b.createdAt.toMillis?b.createdAt.toMillis():0; return tb-ta; });
     window._memberHasPendingProof = rows.some(function(r){ return r.status === 'pending'; });
+    if (rows[0] && rows[0].status === 'rejected') {
+      document.getElementById('msub-status').insertAdjacentHTML('beforeend', '<div class="msub-st msub-exp" style="margin-top:8px;font-weight:700">❌ تم رفض آخر مستند دفع' + (rows[0].reason ? ': ' + _subEsc(rows[0].reason) : '') + '<br>ارفع مستنداً جديداً بالأسفل</div>');
+    } else if (rows[0] && rows[0].status === 'pending') {
+      document.getElementById('msub-status').insertAdjacentHTML('beforeend', '<div class="msub-st msub-found" style="margin-top:8px;font-weight:700">⏳ مستند الدفع قيد المراجعة من الإدارة</div>');
+    }
     document.getElementById('msub-history').innerHTML = rows.slice(0,5).map(function(r){
       var s = r.status === 'pending' ? '⏳ قيد المراجعة' : (r.status === 'approved' ? '✅ مقبول' : '❌ مرفوض' + (r.reason ? ' — ' + _subEsc(r.reason) : ''));
       var d = r.createdAt && r.createdAt.toDate ? r.createdAt.toDate().toLocaleDateString('ar-EG') : '';
       return '<div class="msub-h">' + _subEsc(r.amount) + ' ج · ' + _subEsc(r.method) + ' · ' + d + '<br>' + s + '</div>';
     }).join('');
+  } catch(e) { _mPermFail(e); }
+};
+// r12.7: عند الدخول نعرض آخر إشعار غير مقروء وصل أثناء غياب العضو (مثل رفض/قبول مستند الدفع) ثم نعلّمه مقروءاً
+window._showPendingMemberNotifs = function(snap) {
+  try {
+    var ms = function(v){ return !v ? 0 : (v.toMillis ? v.toMillis() : (new Date(v)).getTime() || 0); };
+    var un = [];
+    snap.forEach(function(d){ var x = d.data(); if (!x.read && (Date.now() - ms(x.createdAt)) < 14*86400000) un.push({ id:d.id, x:x }); });
+    if (!un.length) return;
+    un.sort(function(a,b){ return ms(b.x.createdAt) - ms(a.x.createdAt); });
+    var top = un[0].x;
+    setTimeout(function(){ window._showMemberNotif && window._showMemberNotif(top.title + (un.length > 1 ? ' (+' + (un.length-1) + ')' : ''), top.body, top.type); }, 800);
+    un.forEach(function(u){ updateDoc(doc(db,'notifications',u.id), { read:true }).catch(function(){}); });
+    if (/^sub_/.test(top.type || '')) setTimeout(function(){ try { window._loadMemberSub(); } catch(e) {} }, 900);
   } catch(e) {}
 };
 function _readFileB64(file) { return new Promise(function(res, rej){ var fr = new FileReader(); fr.onload = function(){ res(fr.result); }; fr.onerror = rej; fr.readAsDataURL(file); }); }
@@ -1027,17 +1046,17 @@ window.submitMemberPayment = async function() {
   try {
     var img = await window._compressProof(file);
     if (!/^data:image\//.test(img)) throw new Error('تعذّر قراءة الصورة — جرّب صورة أخرى');
-    // r12.4: المستند وصورته يُحفظان معاً في عملية واحدة — إما الاثنان أو لا شيء
+    // r12.7: حفظ على خطوتين (يعمل مع كل إصدارات القواعد) مع تحديد الخطوة عند الخطأ
     var ref1 = doc(collection(db,'payment_proofs'));
-    var bt = writeBatch(db);
-    bt.set(ref1, { kind:'member', docId:m.docId, pid:m.id, name:m.name||'', amount:amount, method:method, ref:ref, status:'pending', createdAt:serverTimestamp() });
-    bt.set(doc(db,'payment_proof_images', ref1.id), { image: img });
-    await bt.commit();
+    try { await setDoc(ref1, { kind:'member', docId:m.docId, pid:m.id, name:m.name||'', amount:amount, method:method, ref:ref, status:'pending', createdAt:serverTimestamp() }); }
+    catch(e1) { e1.stage = 'بيانات الدفع'; throw e1; }
+    try { await setDoc(doc(db,'payment_proof_images', ref1.id), { image: img }); }
+    catch(e2) { try { await setDoc(doc(db,'payment_proof_images', ref1.id), { image: img }); } catch(e3) { e3.stage = 'صورة الإيصال'; throw e3; } }
     try { await sendNotification('admin', '💳 مستند دفع اشتراك عضو', 'العضو: ' + m.id + ' | ' + (m.name||'') + ' | ' + amount + ' ج (' + method + ')', { type:'payment_proof', kind:'member', pegId:m.id }); } catch(_n) {}
     document.getElementById('msub-amount').value = ''; document.getElementById('msub-ref').value = ''; document.getElementById('msub-file').value = '';
     showToast('✅ تم إرسال مستند الدفع — ستتم المراجعة قريباً');
     await window._loadMemberSub();
-  } catch(e) { err.textContent = '❌ لم يتم الإرسال: ' + (e && e.code === 'permission-denied' ? 'رُفض الحفظ — سجّل الخروج ثم الدخول وأعد المحاولة' : e.message); err.classList.add('show'); }
+  } catch(e) { if (e && e.stage === 'بيانات الدفع' && _mPermFail(e)) { btn.disabled = false; btn.textContent = '📤 إرسال مستند الدفع'; return; } err.textContent = '❌ لم يتم الإرسال' + (e && e.stage ? ' (' + e.stage + ')' : '') + ': ' + (e && e.code === 'permission-denied' ? 'رُفض الحفظ [' + (e.code) + '] — سجّل الخروج ثم الدخول وأعد المحاولة، وإن تكرر أرسل صورة لهذه الرسالة للإدارة' : (e && e.message)); err.classList.add('show'); }
   btn.disabled = false; btn.textContent = '📤 إرسال مستند الدفع';
 };
 
@@ -1140,7 +1159,7 @@ window._bioApplyCompleteLogin = async function(pegId){
               if(!nd.read) { window._showMemberNotif && window._showMemberNotif(nd.title, nd.body, nd.type); }
             }
           });
-        }
+        } else { window._showPendingMemberNotifs && window._showPendingMemberNotifs(snap); }
         _mInit = true;
       }, ()=>{});
     } catch(_mne){}

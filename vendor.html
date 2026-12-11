@@ -1213,6 +1213,8 @@ async function loadVendorSub() {
     const rows = []; hs.forEach(function(d){ rows.push(d.data()); });
     rows.sort(function(a,b){ const ta=a.createdAt&&a.createdAt.toMillis?a.createdAt.toMillis():0, tb=b.createdAt&&b.createdAt.toMillis?b.createdAt.toMillis():0; return tb-ta; });
     _vHasPendingProof = rows.some(function(r){ return r.status === 'pending'; });
+    if (rows[0] && rows[0].status === 'rejected') stEl.insertAdjacentHTML('beforeend', '<div class="vsub-st vsub-exp" style="margin-top:8px">❌ تم رفض آخر مستند دفع' + (rows[0].reason ? ': ' + _vEsc(rows[0].reason) : '') + ' — ارفع مستنداً جديداً</div>');
+    else if (rows[0] && rows[0].status === 'pending') stEl.insertAdjacentHTML('beforeend', '<div class="vsub-st vsub-found" style="margin-top:8px">⏳ مستند الدفع قيد المراجعة من الإدارة</div>');
     document.getElementById('vsub-history').innerHTML = rows.slice(0,5).map(function(r){
       const s = r.status === 'pending' ? '⏳ قيد المراجعة' : (r.status === 'approved' ? '✅ مقبول' : '❌ مرفوض' + (r.reason ? ' — ' + _vEsc(r.reason) : ''));
       const d = r.createdAt && r.createdAt.toDate ? r.createdAt.toDate().toLocaleDateString('ar-EG') : '';
@@ -1242,17 +1244,17 @@ async function submitVendorPayment() {
     for (const w of [1000, 800, 650, 500, 400]) { img = await _vCompress(raw, w); if (img.length < 600000) break; }
     if (img.length >= 600000) throw new Error('الصورة كبيرة جداً — التقط صورة أوضح بحجم أصغر');
     if (!/^data:image\//.test(img)) throw new Error('تعذّر قراءة الصورة — جرّب صورة أخرى');
-    // r12.4: المستند وصورته في عملية واحدة
+    // r12.7: خطوتان مع تحديد الخطوة عند الخطأ
     const r1 = _fbDoc(_fbCollection(db,'payment_proofs'));
-    const bt = window._fbWriteBatch(db);
-    bt.set(r1, { kind:'vendor', docId:_vendor.docId, pid:_vendor.id, name:_vendor.storeName||'', amount:amount, method:method, ref:ref, status:'pending', createdAt:_fbServerTimestamp() });
-    bt.set(_fbDoc(db,'payment_proof_images', r1.id), { image: img });
-    await bt.commit();
+    try { await _fbSetDoc(r1, { kind:'vendor', docId:_vendor.docId, pid:_vendor.id, name:_vendor.storeName||'', amount:amount, method:method, ref:ref, status:'pending', createdAt:_fbServerTimestamp() }); }
+    catch(e1) { e1.stage = 'بيانات الدفع'; throw e1; }
+    try { await _fbSetDoc(_fbDoc(db,'payment_proof_images', r1.id), { image: img }); }
+    catch(e2) { try { await _fbSetDoc(_fbDoc(db,'payment_proof_images', r1.id), { image: img }); } catch(e3) { e3.stage = 'صورة الإيصال'; throw e3; } }
     try { await sendNotificationVendor('admin', '💳 مستند دفع اشتراك تاجر', 'التاجر: ' + _vendor.id + ' | ' + (_vendor.storeName||'') + ' | ' + amount + ' ج (' + method + ')', { type:'payment_proof', kind:'vendor', vendorServiceId:_vendor.id }); } catch(_n) {}
     document.getElementById('vsub-amount').value = ''; document.getElementById('vsub-ref').value = ''; document.getElementById('vsub-file').value = '';
     showToast('✅ تم إرسال مستند الدفع — ستتم المراجعة قريباً', 'success');
     await loadVendorSub();
-  } catch(e) { showErr('❌ لم يتم الإرسال: ' + (e && e.code === 'permission-denied' ? 'رُفض الحفظ — سجّل الخروج ثم الدخول وأعد المحاولة' : e.message)); }
+  } catch(e) { showErr('❌ لم يتم الإرسال' + (e && e.stage ? ' (' + e.stage + ')' : '') + ': ' + (e && e.code === 'permission-denied' ? 'رُفض الحفظ [permission-denied] — سجّل الخروج ثم الدخول وأعد المحاولة' : (e && e.message))); }
   btn.disabled = false; btn.textContent = '📤 إرسال مستند الدفع';
 }
 
