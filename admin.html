@@ -3489,7 +3489,7 @@ nav{position:sticky;top:0;z-index:100;background:rgba(10,10,10,0.92);backdrop-fi
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r11.2 · 2026-12-11</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r11.3 · 2026-12-11</div>
         </div>
 
         <div class="dv-sec">
@@ -5118,5 +5118,39 @@ window._legacySaveFPPassUnused = async function() {
 </div>
 </div>
 
+
+<script>
+// r11.3: زر «رجوع» في شريط التطبيق السفلي يستدعي __navBack؛ true = تم التعامل، false = العودة للرئيسية
+(function(){
+  try { if (window.parent && window.parent !== window) document.documentElement.classList.add('in-shell'); } catch(e) {}
+  function _closeOverlay(){
+    var ovs = document.querySelectorAll('.modal-overlay');
+    for (var i = ovs.length - 1; i >= 0; i--) {
+      var o = ovs[i], cs = getComputedStyle(o);
+      if (cs.display !== 'none' && cs.visibility !== 'hidden') {
+        if (o.classList.contains('active')) o.classList.remove('active');
+        if (getComputedStyle(o).display !== 'none') o.style.display = 'none';
+        return true;
+      }
+    }
+    return false;
+  }
+  window.__navBack = function(){
+    try {
+      var np = document.getElementById('notif-panel');
+      if (np && np.style.display && np.style.display !== 'none') { np.style.display = 'none'; return true; }
+      var sp = document.getElementById('settings-panel');
+      if (sp && sp.classList.contains('active')) { window.closeSettings(); return true; }
+      if (_closeOverlay()) return true;
+      var app = document.getElementById('app-screen');
+      if (!window._currentRole || !app || getComputedStyle(app).display === 'none') return false;
+      var cur = document.querySelector('.page.active');
+      if (cur && cur.id === 'page-dashboard') return false;
+      window.goBack(); return true;
+    } catch(e) { return false; }
+  };
+})();
+</script>
+<style>.in-shell .back-bar{display:none !important;} .in-shell body{padding-bottom:16px;}</style>
 </body>
 </html>

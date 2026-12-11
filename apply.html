@@ -2666,5 +2666,39 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
   };
 })();
 </script>
+
+<script>
+// r11.3: زر «رجوع» في شريط التطبيق السفلي
+(function(){
+  function _closeOverlay(){
+    var ovs = document.querySelectorAll('.modal-overlay');
+    for (var i = ovs.length - 1; i >= 0; i--) {
+      var o = ovs[i], cs = getComputedStyle(o);
+      if (cs.display !== 'none' && cs.visibility !== 'hidden') {
+        if (o.classList.contains('active')) o.classList.remove('active');
+        if (getComputedStyle(o).display !== 'none') o.style.display = 'none';
+        return true;
+      }
+    }
+    return false;
+  }
+  window.__navBack = function(){
+    try {
+      if (_closeOverlay()) return true;
+      var d = document.getElementById('member-dashboard');
+      if (d && getComputedStyle(d).display !== 'none') {
+        var cur = Array.prototype.find.call(document.querySelectorAll('.mdash-section'), function(s){ return s.style.display !== 'none'; });
+        if (cur && cur.id !== 'mdash-offers') { window.switchMemberDash('mdash-offers', document.getElementById('mdash-tab-offers-btn')); return true; }
+        return false;
+      }
+      var act = document.querySelector('.tab-section.active');
+      if (act && act.id !== 'tab-apply' && typeof switchTab === 'function') {
+        switchTab('apply', document.querySelector('.tabs-grid .tab-btn')); window.scrollTo(0,0); return true;
+      }
+      return false;
+    } catch(e) { return false; }
+  };
+})();
+</script>
 </body>
 </html>

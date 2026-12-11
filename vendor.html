@@ -2369,5 +2369,39 @@ window._tryBioVendorOnFocus = async function(){
 window.bioVendorLogin = window._tryBioVendorOnFocus;
 
 </script>
+
+<script>
+// r11.3: زر «رجوع» في شريط التطبيق السفلي
+(function(){
+  function _closeOverlay(){
+    var ovs = document.querySelectorAll('.modal-overlay');
+    for (var i = ovs.length - 1; i >= 0; i--) {
+      var o = ovs[i], cs = getComputedStyle(o);
+      if (cs.display !== 'none' && cs.visibility !== 'hidden') {
+        if (o.classList.contains('active')) o.classList.remove('active');
+        if (getComputedStyle(o).display !== 'none') o.style.display = 'none';
+        return true;
+      }
+    }
+    return false;
+  }
+  window.__navBack = function(){
+    try {
+      if (_closeOverlay()) return true;
+      var dash = document.getElementById('dashboard-section');
+      if (dash && getComputedStyle(dash).display !== 'none') {
+        var a = document.querySelector('.dash-tab.active');
+        if (a && a.id !== 'dtab-offers' && typeof switchDashTab === 'function') { switchDashTab('offers', document.getElementById('dtab-offers')); return true; }
+        return false;
+      }
+      var reg = document.getElementById('register-section');
+      if (reg && getComputedStyle(reg).display === 'none' && typeof showMainSection === 'function') {
+        showMainSection('register-section', document.getElementById('ntab-register')); window.scrollTo(0,0); return true;
+      }
+      return false;
+    } catch(e) { return false; }
+  };
+})();
+</script>
 </body>
 </html>
