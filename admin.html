@@ -2763,7 +2763,7 @@ window.viewPaymentImage = async function(id) {
   try {
     const d = await _fsGetDocRaw('payment_proof_images', id);
     showLoading(false);
-    if (!d || !d.image || !/^data:image\//.test(d.image)) { showToast('لا توجد صورة لهذا المستند','error'); return; }
+    if (!d || !d.image || !/^data:image\//.test(d.image)) { showToast('⚠️ صورة الإيصال لم تُرفع مع هذا المستند — ارفضه واطلب من صاحبه إعادة الرفع','error'); return; }
     const w = document.getElementById('pp-img-modal'); document.getElementById('pp-img').src = d.image; w.classList.add('active');
   } catch(e) { showLoading(false); showToast('خطأ: ' + e.message,'error'); }
 };
@@ -3709,7 +3709,7 @@ nav{position:sticky;top:0;z-index:100;background:rgba(10,10,10,0.92);backdrop-fi
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r12.3 · 2026-12-11</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r12.4 · 2026-12-11</div>
         </div>
 
         <div class="dv-sec">
@@ -4819,7 +4819,7 @@ window.loadStatistics = async function() {
 const FIRESTORE_RULES_TEMPLATE = `rules_version = '2';
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات 1أ (build r12.2, 2026-12-11)
+// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات 1أ (build r12.4, 2026-12-11)
 // مجانية بالكامل (خطة Spark): لا Cloud Functions ولا أي خدمة مدفوعة.
 //
 // الفكرة:
@@ -5213,7 +5213,7 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['image'])
         && request.resource.data.image is string
         && request.resource.data.image.size() < 700000
-        && get(/databases/$(database)/documents/payment_proofs/$(id)).data.status == 'pending';
+        && getAfter(/databases/$(database)/documents/payment_proofs/$(id)).data.status == 'pending';
       allow delete: if isAdmin();
     }
 

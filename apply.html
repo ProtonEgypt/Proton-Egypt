@@ -8,7 +8,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-import { getFirestore, collection, addDoc, getDocs, getDocsFromServer, updateDoc, doc, serverTimestamp, orderBy, query, where, deleteDoc, onSnapshot, setDoc, getDoc, deleteField }
+import { getFirestore, collection, addDoc, getDocs, getDocsFromServer, updateDoc, doc, serverTimestamp, orderBy, query, where, deleteDoc, onSnapshot, setDoc, getDoc, deleteField, writeBatch }
   from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 import { initializeAppCheck, ReCaptchaV3Provider } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app-check.js";
@@ -289,7 +289,7 @@ window.submitOfferRequest=async function(){
     ? window._memberSession
     : window._currentMember;
   window._offerRequestFromDash = false;
-  if (window._memberSubExpired && window._memberSubExpired()) { showToast('⛔ اشتراكك منتهٍ — جدّد اشتراكك من «الإعدادات» لطلب العروض'); return; }
+  if (window._memberSubExpired && window._memberSubExpired()) { showToast(window._memberSubBlockMsg(), 'error'); window._goMemberSub(); return; }
   if(!orderType){document.getElementById('req-modal-error').style.display='block';document.getElementById('req-modal-error').textContent='⚠️ يرجى اختيار نوع الطلب';return;}
   if(!member){closeOfferRequest();return;}
   const orderId='ORD-'+Date.now().toString().slice(-6);
@@ -349,7 +349,7 @@ window.cancelOfferRequest=async function(reqDocId,offerId){
 function showError(msg){const el=document.getElementById('form-error');el.textContent='⚠️ '+msg;el.style.display='block';setTimeout(()=>el.style.display='none',5000);}
 function showInquiryError(msg){const el=document.getElementById('inquiry-error');el.textContent='⚠️ '+msg;el.style.display='block';setTimeout(()=>el.style.display='none',4000);}
 window.showToast=showToast;
-function showToast(msg){const t=document.getElementById('apply-toast');t.textContent=msg;t.style.display='block';setTimeout(()=>t.style.display='none',3500);}
+function showToast(msg,type){const t=document.getElementById('apply-toast');const s=String(msg||'');const bad=type==='error'||/^(⛔|❌|⚠️|🔐|⏳)/.test(s);t.textContent=s;t.className=bad?'t-err':'';t.style.display='block';clearTimeout(window._toastT);window._toastT=setTimeout(()=>t.style.display='none',Math.max(3500,s.length*70));}
 function setLoading(v){const btn=document.getElementById('submit-btn');btn.disabled=v;btn.textContent=v?'جارٍ الإرسال…':'📨 إرسال طلب العضوية';}
 window.updateYears=function(){const sel=document.getElementById('reg-model');const opt=sel.options[sel.selectedIndex];const yr=document.getElementById('reg-year');yr.innerHTML='<option value="">— اختر السنة —</option>';if(!opt.value)return;for(let y=parseInt(opt.dataset.end);y>=parseInt(opt.dataset.start);y--)yr.innerHTML+=`<option value="${y}">${y}</option>`;};
 window.updateSettingsYears=function(){
@@ -842,7 +842,7 @@ window.loadMemberDashRatings = async function() {
 
 window.submitMemberRating = async function(vendorId, vendorDocId, stars) {
   await _authReady;
-  if (window._memberSubExpired && window._memberSubExpired()) { showToast('⛔ اشتراكك منتهٍ — جدّد اشتراكك من «الإعدادات» للتقييم'); return; }
+  if (window._memberSubExpired && window._memberSubExpired()) { showToast(window._memberSubBlockMsg(), 'error'); window._goMemberSub(); return; }
   var m = window._memberSession;
   if (!m) return;
   try {
@@ -961,6 +961,8 @@ window.requestMemberDataChange = async function() {
 // ══ r12: الاشتراك — عرض الحالة ورفع مستند الدفع ══════════════
 // الحساب بدون subEnd = تجريبي/قديم: ساري دائماً. المهلة بعد الانتهاء 7 أيام (نفس القواعد).
 window._memberSubEnd = function() { var m = window._memberSession || {}; var e = m.subEnd; return e ? (e.toDate ? e.toDate() : new Date(e)) : null; };
+window._memberSubBlockMsg = function() { var m = window._memberSession || {}; return m.plan === 'unpaid' ? '⏳ اشتراكك لم يُفعَّل بعد — ادفع الاشتراك وارفع صورة الإيصال من «الإعدادات»' : '⛔ انتهى اشتراكك — جدّد الاشتراك من «الإعدادات»'; };
+window._goMemberSub = function() { try { window.closeOfferRequest && window.closeOfferRequest(); } catch(e) {} window.switchMemberDash('mdash-settings', document.getElementById('mdash-tab-settings-btn')); setTimeout(function(){ var b = document.getElementById('msub-box'); if (b) b.scrollIntoView({behavior:'smooth', block:'start'}); }, 150); };
 window._memberSubExpired = function() { var m = window._memberSession || {}; if (m.plan === 'unpaid') return true; var e = window._memberSubEnd(); return !!e && (e.getTime() + 7*86400000) < Date.now(); };
 function _subEsc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
 window._loadMemberSub = async function() {
@@ -1006,10 +1008,9 @@ window._loadMemberSub = async function() {
 function _readFileB64(file) { return new Promise(function(res, rej){ var fr = new FileReader(); fr.onload = function(){ res(fr.result); }; fr.onerror = rej; fr.readAsDataURL(file); }); }
 window._compressProof = async function(file) {
   var b = await _readFileB64(file);
-  var out = await compressImage(b, 1100);
-  if (out.length > 650000) out = await compressImage(b, 800);
-  if (out.length > 650000) out = await compressImage(b, 600);
-  return out;
+  var widths = [1000, 800, 650, 500, 400], out = '';
+  for (var i = 0; i < widths.length; i++) { out = await compressImage(b, widths[i]); if (out.length < 600000) return out; }
+  throw new Error('الصورة كبيرة جداً — التقط صورة أوضح بحجم أصغر');
 };
 window.submitMemberPayment = async function() {
   await _authReady;
@@ -1025,13 +1026,18 @@ window.submitMemberPayment = async function() {
   var btn = document.getElementById('msub-btn'); btn.disabled = true; btn.textContent = '⏳ جارٍ الإرسال…';
   try {
     var img = await window._compressProof(file);
-    var ref1 = await addDoc(collection(db,'payment_proofs'), { kind:'member', docId:m.docId, pid:m.id, name:m.name||'', amount:amount, method:method, ref:ref, status:'pending', createdAt:serverTimestamp() });
-    await setDoc(doc(db,'payment_proof_images', ref1.id), { image: img });
+    if (!/^data:image\//.test(img)) throw new Error('تعذّر قراءة الصورة — جرّب صورة أخرى');
+    // r12.4: المستند وصورته يُحفظان معاً في عملية واحدة — إما الاثنان أو لا شيء
+    var ref1 = doc(collection(db,'payment_proofs'));
+    var bt = writeBatch(db);
+    bt.set(ref1, { kind:'member', docId:m.docId, pid:m.id, name:m.name||'', amount:amount, method:method, ref:ref, status:'pending', createdAt:serverTimestamp() });
+    bt.set(doc(db,'payment_proof_images', ref1.id), { image: img });
+    await bt.commit();
     try { await sendNotification('admin', '💳 مستند دفع اشتراك عضو', 'العضو: ' + m.id + ' | ' + (m.name||'') + ' | ' + amount + ' ج (' + method + ')', { type:'payment_proof', kind:'member', pegId:m.id }); } catch(_n) {}
     document.getElementById('msub-amount').value = ''; document.getElementById('msub-ref').value = ''; document.getElementById('msub-file').value = '';
     showToast('✅ تم إرسال مستند الدفع — ستتم المراجعة قريباً');
     await window._loadMemberSub();
-  } catch(e) { if (!_mPermFail(e)) { err.textContent = '❌ خطأ: ' + e.message; err.classList.add('show'); } }
+  } catch(e) { err.textContent = '❌ لم يتم الإرسال: ' + (e && e.code === 'permission-denied' ? 'رُفض الحفظ — سجّل الخروج ثم الدخول وأعد المحاولة' : e.message); err.classList.add('show'); }
   btn.disabled = false; btn.textContent = '📤 إرسال مستند الدفع';
 };
 
@@ -1238,7 +1244,8 @@ body::before{content:'';position:fixed;inset:0;background-image:linear-gradient(
 .modal-btns{display:flex;gap:10px;}
 .modal-confirm{flex:1;background:linear-gradient(135deg,var(--gold-dark),var(--gold));color:#111;border:none;border-radius:10px;padding:12px;font-family:'Cairo',sans-serif;font-size:14px;font-weight:900;cursor:pointer;}
 .modal-cancel-btn{flex:1;background:rgba(255,255,255,0.05);border:1px solid var(--border);color:var(--text-muted);border-radius:10px;padding:12px;font-family:'Cairo',sans-serif;font-size:14px;font-weight:700;cursor:pointer;}
-#apply-toast{position:fixed;top:20px;left:50%;transform:translateX(-50%);background:#1a1a1a;border:1px solid rgba(0,200,100,0.4);color:#00C864;border-radius:12px;padding:12px 24px;font-size:13px;font-weight:700;z-index:300;display:none;white-space:nowrap;max-width:90vw;text-align:center;}
+#apply-toast{position:fixed;top:20px;left:50%;transform:translateX(-50%);background:#1a1a1a;border:1px solid rgba(0,200,100,0.4);color:#00C864;border-radius:12px;padding:12px 18px;font-size:13px;font-weight:700;z-index:300;display:none;white-space:normal;width:max-content;max-width:88vw;line-height:1.7;text-align:center;box-shadow:0 8px 24px rgba(0,0,0,.5);}
+#apply-toast.t-err{border-color:rgba(231,76,60,.5);color:#ff8a80;}
 .footer{text-align:center;padding:20px;font-size:11px;color:rgba(255,255,255,0.1);letter-spacing:1px;}
 
 /* Slide down animation */

@@ -741,7 +741,7 @@ let _fbAuth = null, _fbGetDoc = null, _fbDeleteField = null;
 // تهيئة Firebase بعد تحميل SDK
 async function initFirebase() {
   const { initializeApp } = await import("https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js");
-  const { getFirestore, collection, addDoc, setDoc, getDocs, doc, updateDoc, deleteDoc, query, orderBy, serverTimestamp, onSnapshot, limit, where, getDoc, deleteField }
+  const { getFirestore, collection, addDoc, setDoc, getDocs, doc, updateDoc, deleteDoc, query, orderBy, serverTimestamp, onSnapshot, limit, where, getDoc, deleteField, writeBatch }
     = await import("https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js");
   const { getAuth, signInAnonymously } = await import("https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js");
   const { initializeAppCheck, ReCaptchaV3Provider } = await import("https://www.gstatic.com/firebasejs/10.12.0/firebase-app-check.js");
@@ -756,7 +756,7 @@ async function initFirebase() {
   _fbAddDoc = addDoc; _fbSetDoc = setDoc; _fbGetDocs = getDocs; _fbCollection = collection;
   _fbDoc = doc; _fbUpdateDoc = updateDoc; _fbDeleteDoc = deleteDoc; _fbOrderBy = orderBy;
   _fbQuery = query; _fbServerTimestamp = serverTimestamp;
-  _fbOnSnapshot = onSnapshot; _fbWhere = where; _fbLimit = limit;
+  _fbOnSnapshot = onSnapshot; _fbWhere = where; _fbLimit = limit; window._fbWriteBatch = writeBatch;
 }
 
 // ══════════════════════════════════════════════════════
@@ -1238,16 +1238,21 @@ async function submitVendorPayment() {
   const btn = document.getElementById('vsub-btn'); btn.disabled = true; btn.textContent = '⏳ جارٍ الإرسال…';
   try {
     const raw = await new Promise(function(res, rej){ const fr = new FileReader(); fr.onload = function(){ res(fr.result); }; fr.onerror = rej; fr.readAsDataURL(file); });
-    let img = await _vCompress(raw, 1100);
-    if (img.length > 650000) img = await _vCompress(raw, 800);
-    if (img.length > 650000) img = await _vCompress(raw, 600);
-    const r1 = await _fbAddDoc(_fbCollection(db,'payment_proofs'), { kind:'vendor', docId:_vendor.docId, pid:_vendor.id, name:_vendor.storeName||'', amount:amount, method:method, ref:ref, status:'pending', createdAt:_fbServerTimestamp() });
-    await _fbSetDoc(_fbDoc(db,'payment_proof_images', r1.id), { image: img });
+    let img = '';
+    for (const w of [1000, 800, 650, 500, 400]) { img = await _vCompress(raw, w); if (img.length < 600000) break; }
+    if (img.length >= 600000) throw new Error('الصورة كبيرة جداً — التقط صورة أوضح بحجم أصغر');
+    if (!/^data:image\//.test(img)) throw new Error('تعذّر قراءة الصورة — جرّب صورة أخرى');
+    // r12.4: المستند وصورته في عملية واحدة
+    const r1 = _fbDoc(_fbCollection(db,'payment_proofs'));
+    const bt = window._fbWriteBatch(db);
+    bt.set(r1, { kind:'vendor', docId:_vendor.docId, pid:_vendor.id, name:_vendor.storeName||'', amount:amount, method:method, ref:ref, status:'pending', createdAt:_fbServerTimestamp() });
+    bt.set(_fbDoc(db,'payment_proof_images', r1.id), { image: img });
+    await bt.commit();
     try { await sendNotificationVendor('admin', '💳 مستند دفع اشتراك تاجر', 'التاجر: ' + _vendor.id + ' | ' + (_vendor.storeName||'') + ' | ' + amount + ' ج (' + method + ')', { type:'payment_proof', kind:'vendor', vendorServiceId:_vendor.id }); } catch(_n) {}
     document.getElementById('vsub-amount').value = ''; document.getElementById('vsub-ref').value = ''; document.getElementById('vsub-file').value = '';
     showToast('✅ تم إرسال مستند الدفع — ستتم المراجعة قريباً', 'success');
     await loadVendorSub();
-  } catch(e) { if (typeof _vPermFail === 'function' && _vPermFail(e)) {} else showErr('❌ خطأ: ' + e.message); }
+  } catch(e) { showErr('❌ لم يتم الإرسال: ' + (e && e.code === 'permission-denied' ? 'رُفض الحفظ — سجّل الخروج ثم الدخول وأعد المحاولة' : e.message)); }
   btn.disabled = false; btn.textContent = '📤 إرسال مستند الدفع';
 }
 
@@ -1431,7 +1436,7 @@ async function markOrderDelivered(docId, delivered) {
 }
 
 async function respondToOrder(docId, status, memberPhone, memberName, orderId, orderType, offerTitle, offerDiscount) {
-  if (_vSubExpired()) { showToast('⛔ اشتراك المتجر منتهٍ — جدّد الاشتراك للرد على الطلبات', 'error'); return; }
+  if (_vSubExpired()) { showToast(_vendor.plan === 'unpaid' ? '⏳ اشتراك المتجر لم يُفعَّل بعد — ادفع الاشتراك وارفع الإيصال من أعلى الصفحة' : '⛔ اشتراك المتجر منتهٍ — جدّد الاشتراك للرد على الطلبات', 'error'); try { document.getElementById('vsub-box').scrollIntoView({behavior:'smooth'}); } catch(_s) {} return; }
   try {
     window._vLastOp = { op:'respond', docId:docId, status:status };
     if(!db) await initFirebase();
@@ -1979,7 +1984,7 @@ async function saveEditedOffer(docId) {
 
 // ── إضافة عرض ───────────────────────────────────────────────
 async function doSubmitOffer() {
-  if (_vSubExpired()) { showToast('⛔ اشتراك المتجر منتهٍ — جدّد الاشتراك لنشر العروض', 'error'); return; }
+  if (_vSubExpired()) { showToast(_vendor.plan === 'unpaid' ? '⏳ اشتراك المتجر لم يُفعَّل بعد — ادفع الاشتراك وارفع الإيصال من أعلى الصفحة' : '⛔ اشتراك المتجر منتهٍ — جدّد الاشتراك لنشر العروض', 'error'); try { document.getElementById('vsub-box').scrollIntoView({behavior:'smooth'}); } catch(_s) {} return; }
   const title    = document.getElementById('offer-title').value.trim();
   const discount = parseInt(document.getElementById('offer-discount').value);
   const offerType= document.getElementById('offer-type').value;
