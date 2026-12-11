@@ -961,7 +961,7 @@ window.requestMemberDataChange = async function() {
 // ══ r12: الاشتراك — عرض الحالة ورفع مستند الدفع ══════════════
 // الحساب بدون subEnd = تجريبي/قديم: ساري دائماً. المهلة بعد الانتهاء 7 أيام (نفس القواعد).
 window._memberSubEnd = function() { var m = window._memberSession || {}; var e = m.subEnd; return e ? (e.toDate ? e.toDate() : new Date(e)) : null; };
-window._memberSubExpired = function() { var e = window._memberSubEnd(); return !!e && (e.getTime() + 7*86400000) < Date.now(); };
+window._memberSubExpired = function() { var m = window._memberSession || {}; if (m.plan === 'unpaid') return true; var e = window._memberSubEnd(); return !!e && (e.getTime() + 7*86400000) < Date.now(); };
 function _subEsc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
 window._loadMemberSub = async function() {
   await _authReady;
@@ -979,7 +979,7 @@ window._loadMemberSub = async function() {
   try { var ps = await getDoc(doc(db,'app_config','plans')); p = ps.exists() ? ps.data() : {}; } catch(e) {}
   var days = Math.ceil((end - new Date()) / 86400000), lbl = end.toLocaleDateString('ar-EG');
   var st;
-  if (m.plan === 'unpaid' && days <= 0) st = '<div class="msub-st msub-exp">⏳ عضويتك مقبولة — بانتظار دفع الاشتراك لتفعيل المزايا</div>';
+  if (m.plan === 'unpaid') st = '<div class="msub-st msub-exp">⏳ عضويتك مقبولة — بانتظار دفع الاشتراك لتفعيل المزايا</div>';
   else if (days < 0) st = '<div class="msub-st msub-exp">⛔ انتهى اشتراكك في ' + lbl + '</div>';
   else st = '<div class="msub-st ' + (m.founder ? 'msub-found' : 'msub-ok') + '">' + (m.founder ? '⭐ عضو مؤسس — ' : '✅ ') + 'اشتراكك ساري حتى ' + lbl + ' (' + days + ' يوم)</div>';
   document.getElementById('msub-status').innerHTML = st;

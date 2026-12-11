@@ -455,7 +455,16 @@ window.notifNavigate = async function(notifId, data) {
       }
     }, 200);
   } else if (type === "member_reset_request") {
+    // r12.2: نبحث عن العضو صاحب الطلب (مع إعادة التحميل إن لزم) وننفذ مباشرة بعد التأكيد
+    var _rm = (window._members || []).find(function(m){ return m.id === data.pegId && m.passwordResetRequest; });
+    if (!_rm) { try { await loadAll(); } catch(_l) {} _rm = (window._members || []).find(function(m){ return m.id === data.pegId; }); }
     showPage("members");
+    if (!_rm) { showToast('ℹ️ العضو غير موجود', 'info'); return; }
+    if (!_rm.passwordResetRequest) { showToast('ℹ️ تم تنفيذ هذا الطلب بالفعل', 'info'); return; }
+    if (window._currentRole !== 'admin') { showToast('⛔ إعادة تعيين كلمة المرور للأدمن فقط', 'error'); return; }
+    setTimeout(function(){
+      if (confirm('تنفيذ طلب استعادة كلمة المرور للعضو ' + (_rm.name || '') + ' (' + (_rm.id || '') + ')؟\nسيتم إنشاء كلمة مرور جديدة وإرسالها على واتساب.')) window.resetMemberPassword(_rm.docId);
+    }, 150);
   }
 };
 
@@ -2652,9 +2661,9 @@ window._subNote = function(s) {
 window._subBadge = function(x) {
   const end = window._tsDate(x && x.subEnd);
   if (!end) return /^(PEG|SRV)-\d{5}$/.test(String(x && x.id || '')) ? '<div class="sub-badge sb-test">🧪 تجريبي</div>' : '';
-  const days = Math.ceil((end - new Date()) / 86400000);
   const lbl = end.toLocaleDateString('ar-EG');
-  if (days < 0) return '<div class="sub-badge sb-exp">⛔ منتهٍ ' + lbl + '</div>';
+  if (x.plan === 'unpaid') return '<div class="sub-badge sb-exp">⏳ بانتظار دفع الاشتراك</div>';
+  if (end < new Date()) return '<div class="sub-badge sb-exp">⛔ منتهٍ ' + lbl + '</div>';
   return '<div class="sub-badge ' + (x.founder ? 'sb-found' : 'sb-ok') + '">' + (x.founder ? '⭐ مؤسس' : '✅ ساري') + ' حتى ' + lbl + '</div>';
 };
 
@@ -3669,7 +3678,7 @@ nav{position:sticky;top:0;z-index:100;background:rgba(10,10,10,0.92);backdrop-fi
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r12.1 · 2026-12-11</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r12.2 · 2026-12-11</div>
         </div>
 
         <div class="dv-sec">
@@ -4751,7 +4760,7 @@ window.loadStatistics = async function() {
 const FIRESTORE_RULES_TEMPLATE = `rules_version = '2';
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات 1أ (build r12, 2026-12-11)
+// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات 1أ (build r12.2, 2026-12-11)
 // مجانية بالكامل (خطة Spark): لا Cloud Functions ولا أي خدمة مدفوعة.
 //
 // الفكرة:
@@ -4827,11 +4836,13 @@ service cloud.firestore {
     // r12: الاشتراك — الحساب بدون subEnd (الحسابات التجريبية/القديمة) يعتبر ساري دائماً؛ مهلة 7 أيام بعد الانتهاء
     function mSubOk() {
       let m = get(/databases/$(database)/documents/members/$(mSess().docId)).data;
-      return !('subEnd' in m) || m.subEnd > request.time - duration.value(7, 'd');
+      return m.get('plan', '') != 'unpaid'
+        && (!('subEnd' in m) || m.subEnd > request.time - duration.value(7, 'd'));
     }
     function vSubOk() {
       let v = get(/databases/$(database)/documents/vendors/$(vSess().docId)).data;
-      return !('subEnd' in v) || v.subEnd > request.time - duration.value(7, 'd');
+      return v.get('plan', '') != 'unpaid'
+        && (!('subEnd' in v) || v.subEnd > request.time - duration.value(7, 'd'));
     }
     function subFieldsOk(prefix) {
       return request.resource.data.id is string

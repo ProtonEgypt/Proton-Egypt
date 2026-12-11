@@ -1186,7 +1186,7 @@ async function doVendorLogin() {
 
 // ══ r12: اشتراك التاجر ═══════════════════════════════════════
 function _vSubEnd() { const e = _vendor && _vendor.subEnd; return e ? (e.toDate ? e.toDate() : new Date(e)) : null; }
-function _vSubExpired() { const e = _vSubEnd(); return !!e && (e.getTime() + 7*86400000) < Date.now(); }
+function _vSubExpired() { if (_vendor && _vendor.plan === 'unpaid') return true; const e = _vSubEnd(); return !!e && (e.getTime() + 7*86400000) < Date.now(); }
 function _vEsc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
 let _vHasPendingProof = false;
 async function loadVendorSub() {
@@ -1202,7 +1202,7 @@ async function loadVendorSub() {
   if (!end) { stEl.innerHTML = '<div class="vsub-st vsub-test">🧪 حساب تجريبي — لا يخضع للاشتراك</div>'; document.getElementById('vsub-pay').style.display = 'none'; return; }
   try { const ps = await _fbGetDoc(_fbDoc(db,'app_config','plans')); p = ps.exists() ? ps.data() : {}; } catch(e) {}
   const days = Math.ceil((end - new Date()) / 86400000), lbl = end.toLocaleDateString('ar-EG');
-  if (_vendor.plan === 'unpaid' && days <= 0) stEl.innerHTML = '<div class="vsub-st vsub-exp">⏳ تم قبول متجرك — بانتظار دفع الاشتراك لنشر العروض واستقبال الطلبات</div>';
+  if (_vendor.plan === 'unpaid') stEl.innerHTML = '<div class="vsub-st vsub-exp">⏳ تم قبول متجرك — بانتظار دفع الاشتراك لنشر العروض واستقبال الطلبات</div>';
   else if (days < 0) stEl.innerHTML = '<div class="vsub-st vsub-exp">⛔ انتهى اشتراك المتجر في ' + lbl + ' — إضافة العروض والرد على الطلبات متوقفة</div>';
   else stEl.innerHTML = '<div class="vsub-st ' + (_vendor.founder ? 'vsub-found' : 'vsub-ok') + '">' + (_vendor.founder ? '⭐ تاجر مؤسس — ' : '✅ ') + 'الاشتراك ساري حتى ' + lbl + ' (' + days + ' يوم)</div>';
   const showPay = days <= 30;
