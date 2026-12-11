@@ -2472,6 +2472,39 @@ window.downloadCard = function() {
 };
 
 // ── WhatsApp ترحيب ───────────────────────────────────────────
+// ══ r12.3: نافذة بيانات الدخول (رقم العضوية + كلمة المرور المؤقتة) ══
+// بدلاً من فتح واتساب تلقائياً: نسخ الرسالة أو البيانات، أو إرسالها عبر واتساب أو SMS يدوياً
+window._showCredsModal = function(o) {
+  o = o || {};
+  window._credsText = o.text || '';
+  window._credsPhone = o.phone || '';
+  window._credsShort = 'رقم العضوية: ' + (o.id || '') + '\nكلمة المرور: ' + (o.pass || '');
+  const set = function(id, v){ const el = document.getElementById(id); if (el) el.textContent = v || '—'; };
+  set('cr-title', o.title || 'بيانات الدخول'); set('cr-name', o.name); set('cr-id', o.id); set('cr-pass', o.pass);
+  set('cr-phone', o.phone ? ('+' + o.phone) : 'لا يوجد رقم مسجّل');
+  set('cr-text', o.text);
+  const wa = document.getElementById('cr-wa'), sms = document.getElementById('cr-sms');
+  if (wa) wa.style.display = o.phone ? '' : 'none';
+  if (sms) sms.style.display = o.phone ? '' : 'none';
+  document.getElementById('creds-modal').classList.add('active');
+};
+window._credsCopy = function(which) {
+  const txt = which === 'short' ? window._credsShort : (which === 'pass' ? (document.getElementById('cr-pass').textContent||'') : (which === 'id' ? (document.getElementById('cr-id').textContent||'') : window._credsText));
+  const done = function(){ showToast('✅ تم النسخ','success'); };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(done).catch(function(){ window._credsFallbackCopy(txt); });
+  else window._credsFallbackCopy(txt);
+};
+window._credsFallbackCopy = function(txt) {
+  try { const ta = document.createElement('textarea'); ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); showToast('✅ تم النسخ','success'); }
+  catch(e) { showToast('تعذّر النسخ — حدد النص يدوياً','error'); }
+};
+window._credsSend = function(via) {
+  const p = window._credsPhone; if (!p) return;
+  const msg = encodeURIComponent(window._credsText);
+  if (via === 'wa') window.open('https://wa.me/' + p + '?text=' + msg, '_blank');
+  else window.location.href = 'sms:+' + p + '?body=' + msg;
+};
+
 function sendWelcomeWA(m) {
   const phone = normalizePhone(m.phone);
   const siteUrl = 'https://protonegypt.github.io/Proton-Egypt/';
@@ -2487,7 +2520,7 @@ function sendWelcomeWA(m) {
    +'🔗 '+siteUrl+'\n\n'
    +'يسعدنا انضمامك! 🙌'
   );
-  window.open('https://wa.me/'+phone+'?text='+msg, '_blank');
+  window._showCredsModal({ title:'🎉 بيانات العضو الجديد', name:m.name, phone:phone, id:m.id, pass:m.password, text:decodeURIComponent(msg) });
 }
 
 // ── VENDOR: عرض طلب التاجر ──────────────────────────────────
@@ -2808,18 +2841,16 @@ window.resetMemberPassword = async function(docId) {
         await _fsCreate('notifications',{
           target: mData.id||docId,
           title: '🔑 تم تغيير كلمة المرور',
-          body: 'تم إرسال كلمة مرورك الجديدة على واتساب | ادخل من رابط: https://protonegypt.github.io/Proton-Egypt/',
+          body: 'تم إنشاء كلمة مرور جديدة لحسابك وستصلك من الإدارة | رابط الدخول: https://protonegypt.github.io/Proton-Egypt/',
           type: 'password_reset', read: false, createdAt: new Date().toISOString()
         });
       } catch(_ne){}
       try {
         const phone = normalizePhone(mData.phone);
-        if(phone) {
-          const msg = encodeURIComponent('مرحباً '+mData.name+' 👋\n\nتم إعادة تعيين كلمة مرورك في Proton Egypt Official Group.\n\n🔑 كلمة المرور الجديدة: '+newPass+'\n🌐 رابط الدخول: https://protonegypt.github.io/Proton-Egypt/\n\nاحتفظ بها في مكان آمن 🔒');
-          window.open('https://wa.me/'+phone+'?text='+msg,'_blank');
-        }
+        const _txt = 'مرحباً '+mData.name+' 👋\n\nتم إعادة تعيين كلمة مرورك في Proton Egypt Official Group.\n\n🪪 رقم العضوية: '+(mData.id||'')+'\n🔑 كلمة المرور الجديدة: '+newPass+'\n🌐 رابط الدخول: https://protonegypt.github.io/Proton-Egypt/\n\nاحتفظ بها في مكان آمن 🔒 ويمكنك تغييرها من «الإعدادات» بعد الدخول.';
+        window._showCredsModal({ title:'🔑 كلمة المرور الجديدة للعضو', name:mData.name, phone:phone, id:mData.id, pass:newPass, text:_txt });
       } catch(_we){}
-      showToast('✅ تم Reset وإرسال الباسورد الجديد عبر واتساب','success');
+      showToast('✅ تم إنشاء كلمة مرور جديدة — أرسلها للعضو من النافذة','success');
       await loadAll();
       try { await window.deleteNotifByRef('member_reset_request', mData.id); } catch(e) {}
     } catch(e) { showToast('خطأ: '+e.message,'error'); }
@@ -2918,7 +2949,7 @@ function sendVendorWA(v, isReset=false) {
        +(v.lat&&v.lng ? '📍 موقع المتجر:\nhttps://www.google.com/maps?q='+v.lat+','+v.lng+'\n━━━━━━━━━━━━\n' : '')
        +'🔗 رابط دخول التجار:\n'+vendorUrl
       );
-  window.open('https://wa.me/'+phone+'?text='+msg, '_blank');
+  window._showCredsModal({ title: isReset ? '🔑 كلمة مرور التاجر الجديدة' : '🎉 بيانات التاجر الجديد', name:v.storeName, phone:phone, id:v.id, pass:v.password, text:decodeURIComponent(msg) });
 }
 
 // ── توليد باسورد تلقائي ──────────────────────────────────────
@@ -3678,7 +3709,7 @@ nav{position:sticky;top:0;z-index:100;background:rgba(10,10,10,0.92);backdrop-fi
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r12.2 · 2026-12-11</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r12.3 · 2026-12-11</div>
         </div>
 
         <div class="dv-sec">
@@ -3788,6 +3819,34 @@ select.dv-input{background:#17121f;}
 .pp-card{border:1px solid rgba(201,168,76,.18);border-radius:12px;padding:12px;margin-bottom:10px;background:rgba(255,255,255,.02)}
 .pp-head{font-size:13px;margin-bottom:4px}.pp-meta{font-size:11.5px;color:var(--text-muted);margin-bottom:4px}
 .pp-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+</style>
+
+  <div class="modal-overlay" id="creds-modal">
+    <div class="modal" style="max-width:440px">
+      <button class="modal-close" onclick="closeModal('creds-modal')">✕</button>
+      <div id="cr-title" style="font-weight:900;color:var(--gold);font-size:16px;margin-bottom:12px"></div>
+      <div class="cr-row"><span>الاسم</span><b id="cr-name"></b></div>
+      <div class="cr-row"><span>الهاتف</span><b id="cr-phone" style="direction:ltr"></b></div>
+      <div class="cr-row"><span>رقم العضوية / التاجر</span><b id="cr-id" style="direction:ltr"></b><button class="cr-mini" onclick="window._credsCopy('id')">📋</button></div>
+      <div class="cr-row cr-pass"><span>كلمة المرور المؤقتة</span><b id="cr-pass" style="direction:ltr"></b><button class="cr-mini" onclick="window._credsCopy('pass')">📋</button></div>
+      <div style="font-size:11px;color:var(--text-muted);margin:12px 0 6px">نص الرسالة:</div>
+      <div id="cr-text" class="cr-text"></div>
+      <div class="cr-btns">
+        <button class="btn btn-view" onclick="window._credsCopy('full')">📋 نسخ الرسالة كاملة</button>
+        <button class="btn btn-view" onclick="window._credsCopy('short')">📋 نسخ الرقم وكلمة المرور</button>
+        <button class="btn btn-approve" id="cr-wa" onclick="window._credsSend('wa')">💬 إرسال واتساب</button>
+        <button class="btn btn-approve" id="cr-sms" onclick="window._credsSend('sms')">✉️ إرسال SMS</button>
+      </div>
+      <div style="font-size:10.5px;color:#e5a54b;margin-top:10px;line-height:1.7">⚠️ كلمة المرور تظهر هنا مرة واحدة فقط ولا تُحفظ في التطبيق — أرسلها أو انسخها قبل إغلاق النافذة.</div>
+    </div>
+  </div>
+<style>
+.cr-row{display:flex;align-items:center;gap:8px;padding:9px 10px;background:rgba(255,255,255,.04);border-radius:10px;margin-bottom:6px;font-size:12.5px}
+.cr-row span{color:var(--text-muted);min-width:110px}.cr-row b{flex:1;color:#fff;word-break:break-all}
+.cr-pass{background:rgba(201,168,76,.1);border:1px solid rgba(201,168,76,.35)}.cr-pass b{color:#E2C472;font-size:16px;letter-spacing:1px}
+.cr-mini{background:rgba(201,168,76,.15);border:1px solid rgba(201,168,76,.35);color:#E2C472;border-radius:8px;padding:4px 8px;cursor:pointer}
+.cr-text{white-space:pre-wrap;font-size:12px;line-height:1.8;color:rgba(237,224,196,.85);background:#0c0c14;border:1px solid rgba(255,255,255,.08);border-radius:10px;padding:10px;max-height:180px;overflow-y:auto}
+.cr-btns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}.cr-btns .btn{padding:11px 6px}
 </style>
 
   <!-- MODAL: تغيير باسورد الأدمن -->
