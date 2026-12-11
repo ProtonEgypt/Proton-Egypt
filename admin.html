@@ -821,7 +821,7 @@ window.runSecurityMigration = async function() {
   if (!(await window._adminRulesV2())) {
     let _diag = '';
     try {
-      const _r = await fetch(_FS_BASE + '/sessions/__probe__?key=' + _FS_KEY, { headers: await _fsAuthHeaders() });
+      const _r = await fetch(_FS_BASE + '/sessions/rules-probe?key=' + _FS_KEY, { headers: await _fsAuthHeaders() });
       const _j = await _r.json().catch(function(){ return {}; });
       _diag = 'HTTP ' + _r.status + ' — ' + ((_j.error && (_j.error.status + ': ' + _j.error.message)) || '');
     } catch(_de) { _diag = 'خطأ اتصال: ' + _de.message; }
@@ -1167,7 +1167,7 @@ async function _fsAuthHeaders(){ await _ensureToken(); const ac=await _getAcHead
   async function _rulesV2(){
     if(_rulesV2Cache !== null) return _rulesV2Cache;
     try{
-      const r=await fetch(_FS_BASE+'/sessions/__probe__?key='+_FS_KEY,{headers:await _fsAuthHeaders()});
+      const r=await fetch(_FS_BASE+'/sessions/rules-probe?key='+_FS_KEY,{headers:await _fsAuthHeaders()});
       if(r.ok||r.status===404){ _rulesV2Cache=true; return true; }
       // لا نحفظ النتيجة السلبية: قد تُنشر القواعد والصفحة مفتوحة
     }catch(e){}
@@ -3410,7 +3410,7 @@ nav{position:sticky;top:0;z-index:100;background:rgba(10,10,10,0.92);backdrop-fi
             <div id="sa-test-result" style="white-space:pre-wrap;direction:rtl;text-align:right;font-size:11px;line-height:1.7;color:#EDE0C4;margin-top:8px;word-break:break-word"></div>
           </div>
           <div id="secure-status" style="text-align:center;font-size:11px;margin-top:12px;color:rgba(237,224,196,0.5)">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" style="text-align:center;font-size:10px;color:rgba(255,255,255,0.3);margin-top:10px;direction:ltr">build r9.2 · 2026-12-11</div>
+          <div id="build-stamp" style="text-align:center;font-size:10px;color:rgba(255,255,255,0.3);margin-top:10px;direction:ltr">build r9.3 · 2026-12-11</div>
         </div>
     </div>
   </div>
