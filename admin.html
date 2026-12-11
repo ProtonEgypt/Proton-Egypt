@@ -121,7 +121,9 @@ function _startAdminNotifPolling() {
       const docs = await _fsGetCollection('notifications');
       const adm = docs.filter(function(d){ return d.target === 'admin'; });
       updateNotifBadge(adm.filter(function(d){ return !d.read; }).length);
-      if (_notifSeen) adm.forEach(function(d){ if (!_notifSeen.has(d.docId) && !d.read) showToast('🔔 ' + d.title + ' — ' + d.body, 'info'); });
+      var _newN = false;
+      if (_notifSeen) adm.forEach(function(d){ if (!_notifSeen.has(d.docId) && !d.read) { _newN = true; showToast('🔔 ' + d.title + ' — ' + d.body, 'info'); } });
+      if (_newN) { try { loadAll(); } catch(_la) {} }
       _notifSeen = new Set(adm.map(function(d){ return d.docId; }));
     } catch(e) {}
   };
@@ -158,6 +160,7 @@ function startAdminNotificationListener() {
           }
         });
       }
+      if (_initialized && snap.docChanges().some(function(c){ return c.type === 'added'; })) { try { loadAll(); } catch(_la) {} }
       _initialized = true;
     }, err => {
       _startAdminNotifPolling();
@@ -385,31 +388,44 @@ window.deleteNotifByRef = async function(type, ref) {
 };
 
 // ── الانتقال من إشعار لطلبه ──────────────────────────────
-window.notifNavigate = function(notifId, data) {
+// r12.1: إن لم يُعثر على الطلب في البيانات المحمّلة (وصل الإشعار بعد آخر تحميل) نعيد التحميل ثم نفتحه
+async function _findFresh(listName, pred) {
+  var x = (window[listName] || []).find(pred);
+  if (x) return x;
+  try { await loadAll(); } catch(_l) {}
+  return (window[listName] || []).find(pred) || null;
+}
+window.notifNavigate = async function(notifId, data) {
   if (!data) return;
   var type = data.type;
   document.getElementById("notif-panel").style.display = "none";
 
   if (type === "member_request") {
-    showPage("members");
-    var member = null;
-    if (data.reqRef) {
-      member = (window._members || []).find(function(m){ return m.reqRef === data.reqRef; });
-    }
-    if (member) {
-      setTimeout(function(){ window.viewRequest(member.docId); }, 200);
-    } else {
+    var member = data.reqRef ? await _findFresh('_members', function(m){ return m.reqRef === data.reqRef; }) : null;
+    if (member && member.status === 'pending') {
+      showPage("dashboard");
+      setTimeout(function(){ window.viewRequest(member.docId); }, 150);
+    } else if (member) {
       showPage("members");
+      setTimeout(function(){ window.viewMemberDetails(member.docId); }, 150);
+      showToast('ℹ️ تمت معالجة هذا الطلب بالفعل', 'info');
+    } else {
+      showPage("dashboard");
+      showToast('ℹ️ الطلب غير موجود — ربما تم رفضه أو حذفه', 'info');
     }
   } else if (type === "vendor_request") {
-    showPage("vendors");
-    var vendor = null;
-    if (data.reqRef) {
-      vendor = (window._vendors || []).find(function(vx){ return vx.reqRef === data.reqRef; });
-    }
+    var vendor = data.reqRef ? await _findFresh('_vendors', function(vx){ return vx.reqRef === data.reqRef; }) : null;
     if (vendor) {
-      setTimeout(function(){ window.viewVendorRequest(vendor.docId); }, 200);
+      showPage(vendor.status === 'pending' ? "dashboard" : "vendors");
+      setTimeout(function(){ window.viewVendorRequest(vendor.docId); }, 150);
+    } else {
+      showPage("dashboard");
+      showToast('ℹ️ الطلب غير موجود — ربما تم رفضه أو حذفه', 'info');
     }
+  } else if (type === "payment_proof") {
+    showPage("subscriptions");
+  } else if (type === "member_deletion_request") {
+    showPage("members");
   } else if (type === "reset_request") {
     showPage("vendors");
     var vReset = null;
@@ -3653,7 +3669,7 @@ nav{position:sticky;top:0;z-index:100;background:rgba(10,10,10,0.92);backdrop-fi
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r12 · 2026-12-11</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r12.1 · 2026-12-11</div>
         </div>
 
         <div class="dv-sec">
