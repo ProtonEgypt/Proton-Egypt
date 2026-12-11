@@ -269,86 +269,6 @@ window.checkStatus=async function(){
 };
 
 window._currentMember=null;
-window.checkMemberOffers=async function(){
-  await _authReady;
-  if(await _rulesV3()){showOffersError('سجّل الدخول من تبويب «تسجيل الدخول» لعرض العروض');return;}
-  const memberId=document.getElementById('offers-member-id').value.trim().toUpperCase();
-  if(!memberId){showOffersError('يرجى إدخال رقم العضوية');return;}
-  if(!memberId.startsWith('PEG-')){showOffersError('رقم العضوية يجب أن يبدأ بـ PEG-');return;}
-  document.getElementById('offers-loading').style.display='block';
-  document.getElementById('offers-list').style.display='none';
-  try{
-    const mSnap=await getDocs(collection(db,'members'));
-    let member=null,memberDocId=null;
-    mSnap.forEach(d=>{const data=d.data();if(data.id===memberId&&data.status==='active'){member=data;memberDocId=d.id;}});
-    if(!member){document.getElementById('offers-loading').style.display='none';showOffersError('رقم العضوية غير صحيح أو غير مفعّل');return;}
-    window._currentMember={...member,docId:memberDocId};
-    const[oSnap,reqSnap]=await Promise.all([getDocs(query(collection(db,'offers'),orderBy('createdAt','desc'))),getDocs(collection(db,'offer_requests'))]);
-    const offers=[];
-    oSnap.forEach(d=>{if(d.data().status==='active')offers.push({docId:d.id,...d.data()});});
-    const myReqs={};
-    reqSnap.forEach(d=>{const r=d.data();if(r.memberId===memberId)myReqs[r.offerId]={...r,docId:d.id};});
-    document.getElementById('offers-loading').style.display='none';
-    renderOffers(offers,member.name,myReqs);
-  }catch(e){document.getElementById('offers-loading').style.display='none';showOffersError('حدث خطأ');}
-};
-
-function renderOffers(offers,memberName,myReqs){
-  const list=document.getElementById('offers-list');
-  list.style.display='block';
-  document.getElementById('offers-welcome').textContent='مرحباً '+memberName+'! 🎉';
-  const catColors={'مركز صيانة':'#00C864','قطع غيار':'var(--gold)','اكسسوارات سيارات':'#64B4FF','خدمات سيارات':'#FF9500'};
-  if(!offers.length){document.getElementById('offers-cards').innerHTML='<div style="text-align:center;color:var(--text-muted);padding:30px">لا توجد عروض متاحة حالياً</div>';return;}
-  document.getElementById('offers-cards').innerHTML=offers.map(o=>{
-    const req=myReqs[o.docId];
-    const sC={pending:'var(--gold)',accepted:'#00C864',rejected:'#FF6B6B'};
-    const sL={pending:'⏳ طلبك قيد المراجعة',accepted:'✅ تم قبول طلبك',rejected:'❌ تم رفض طلبك — لا يمكن إعادة التقديم'};
-    let actionBtns='';
-    if(!req){
-      actionBtns=`<button class="offer-req-btn" onclick="openOfferRequest('${jsq(o.docId)}','${jsq(o.storeName||'')}','${jsq(o.vendorId||'')}','${jsq(o.installOption||'')}')">📋 طلب العرض</button>`;
-    }else if(req.status==='pending'){
-      actionBtns=`<div style="background:rgba(201,168,76,0.1);border:1px solid rgba(201,168,76,0.3);border-radius:10px;padding:10px;margin-bottom:8px;font-size:12px"><div style="color:var(--gold);font-weight:700">⏳ طلبك قيد المراجعة</div><div style="color:var(--text-muted)">رقم الطلب: <strong style="color:white">${esc(req.orderId||'')}</strong></div></div><button class="offer-cancel-btn" onclick="cancelOfferRequest('${jsq(req.docId)}','${jsq(o.docId)}')">❌ إلغاء الطلب</button>`;
-    }else{
-      actionBtns=`<div style="background:${sC[req.status]}22;border:1px solid ${sC[req.status]}44;border-radius:10px;padding:10px;font-size:12px"><div style="color:${sC[req.status]};font-weight:700">${esc(sL[req.status]||req.status)}</div><div style="color:var(--text-muted);margin-top:2px">رقم الطلب: <strong style="color:white">${esc(req.orderId||'')}</strong></div></div>`;
-    }
-    return `<div class="offer-card">
-      <div class="offer-header">
-        <div>
-          <div class="offer-store">${esc(o.storeName)||''}</div>
-          <span class="offer-cat" style="background:${catColors[o.category]||'var(--gold)'}22;color:${catColors[o.category]||'var(--gold)'};border:1px solid ${catColors[o.category]||'var(--gold)'}44">${esc(o.category)||''}</span>
-          ${o.installOption?`<span style="font-size:11px;background:rgba(255,149,0,0.1);color:#FF9500;border:1px solid rgba(255,149,0,0.3);border-radius:6px;padding:2px 8px;margin-right:4px">🔧 ${esc(o.installOption)}</span>`:''}
-        </div>
-        <div class="offer-discount">${esc(o.discount)}%<div style="font-size:10px;color:var(--text-muted);font-weight:400">خصم</div></div>
-      </div>
-      ${o.description?'<div class="offer-desc">'+esc(o.description)+'</div>':''}
-      ${o.offerType?'<div class="offer-meta">⏱️ '+(o.offerType==='date'?'حتى: '+esc(o.offerEndDate):o.offerType==='qty'?'الكمية: '+esc(o.offerQty):'مفتوح')+'</div>':''}
-      ${o.items&&o.items.length?'<div class="offer-items"><div class="offer-items-title">🏷️ الأصناف والأسعار:</div>'+o.items.map(i=>{
-      const orig = parseFloat(i.originalPrice)||0;
-      const after = parseFloat(i.price)||0;
-      const saved = orig && after ? (orig - after) : 0;
-      const origHtml = orig ? '<span style="text-decoration:line-through;color:#888;font-size:11px;margin-left:6px">'+orig+' ج</span>' : '';
-      const afterHtml = after ? '<span style="color:var(--gold);font-weight:800;font-size:14px">'+after+' ج</span>' : (i.price?'<span style="color:var(--gold);font-weight:700">'+esc(i.price)+'</span>':'');
-      const savedHtml = saved>0 ? '<span style="background:#00C86422;color:#00C864;border-radius:6px;padding:1px 7px;font-size:10px;font-weight:700;margin-right:4px">وفّرت '+saved+' ج</span>' : '';
-      return '<div class="offer-item-row" style="flex-direction:column;align-items:flex-start;gap:3px;padding:8px 0;border-bottom:1px solid rgba(255,255,255,0.05)"><div style="display:flex;justify-content:space-between;width:100%;align-items:center"><span style="font-weight:600">'+esc(i.name)+'</span><div style="display:flex;align-items:center;gap:4px">'+origHtml+afterHtml+'</div></div>'+savedHtml+'</div>';
-    }).join('')+(()=>{
-      let tOrig=0,tAfter=0;
-      (o.items||[]).forEach(i=>{
-        tOrig+=parseFloat(i.originalPrice)||0;
-        tAfter+=parseFloat(i.price)||0;
-      });
-      const tSaved=tOrig-tAfter;
-      if(tOrig<=0) return '';
-      return '<div style="margin-top:10px;padding:10px;background:rgba(201,168,76,0.07);border-radius:10px;border:1px solid rgba(201,168,76,0.2);font-size:12px">'+
-        '<div style="display:flex;justify-content:space-between;color:#888;margin-bottom:4px"><span>إجمالي الأسعار الأصلية</span><span style="text-decoration:line-through">'+tOrig+' ج</span></div>'+
-        '<div style="display:flex;justify-content:space-between;font-weight:700;font-size:13px"><span>إجمالي بعد الخصم</span><span style="color:var(--gold)">'+tAfter+' ج</span></div>'+
-        (tSaved>0?'<div style="display:flex;justify-content:space-between;font-weight:800;font-size:13px;color:#00C864;margin-top:6px;padding-top:6px;border-top:1px solid rgba(255,255,255,0.08)"><span>💰 إجمالي التوفير</span><span>'+tSaved+' ج</span></div>':'')+
-      '</div>';
-    })()+'</div>':''}
-      <div class="offer-actions">${actionBtns}</div>
-    </div>`;
-  }).join('');
-}
-
 window.openOfferRequest=function(offerId,storeName,vendorId,installOption){
   document.getElementById('req-offer-id').value=offerId;
   document.getElementById('req-vendor-id').value=vendorId;
@@ -413,7 +333,7 @@ window.submitOfferRequest=async function(){
     );
     closeOfferRequest();
     showToast('✅ تم إرسال طلبك! رقم الطلب: '+orderId);
-    setTimeout(()=>window.checkMemberOffers(),800);
+    setTimeout(()=>{ if(window._memberSession && window.loadMemberDashOffers) window.loadMemberDashOffers(); },800);
   }catch(e){if(_mPermFail(e)){closeOfferRequest();return;}document.getElementById('req-modal-error').textContent='خطأ: '+e.message;document.getElementById('req-modal-error').style.display='block';}
 };
 window.cancelOfferRequest=async function(reqDocId,offerId){
@@ -422,37 +342,11 @@ window.cancelOfferRequest=async function(reqDocId,offerId){
   try{
     await updateDoc(doc(db,'offer_requests',reqDocId),{status:'cancelled'});
     showToast('✅ تم إلغاء الطلب');
-    setTimeout(()=>window.checkMemberOffers(),800);
+    setTimeout(()=>{ if(window._memberSession && window.loadMemberDashOffers) window.loadMemberDashOffers(); },800);
   }catch(e){if(_mPermFail(e))return;showToast('خطأ: '+e.message);}
-};
-window.checkOrderStatus=async function(){
-  await _authReady;
-  if(await _rulesV3()){showOrderError('سجّل الدخول من تبويب «تسجيل الدخول» لمتابعة طلباتك');return;}
-  const pegId=document.getElementById('order-peg-id').value.trim().toUpperCase();
-  const ordId=document.getElementById('order-ord-id').value.trim().toUpperCase();
-  if(!pegId||!ordId){showOrderError('يرجى إدخال رقم العضوية ورقم الطلب');return;}
-  document.getElementById('order-result').style.display='none';
-  document.getElementById('order-loading').style.display='block';
-  try{
-    const snap=await getDocs(collection(db,'offer_requests'));
-    let found=null;
-    snap.forEach(d=>{const r=d.data();if(r.memberId===pegId&&r.orderId===ordId)found=r;});
-    document.getElementById('order-loading').style.display='none';
-    if(!found){showOrderError('لم يتم العثور على هذا الطلب');return;}
-    const sMap={pending:'⏳ الطلب قيد المراجعة من التاجر',accepted:'✅ تم قبول طلبك من التاجر',rejected:'❌ تم رفض طلبك',cancelled:'🚫 تم إلغاء الطلب'};
-    const cMap={pending:'var(--gold)',accepted:'#00C864',rejected:'#FF6B6B',cancelled:'#888'};
-    const res=document.getElementById('order-result');
-    res.style.display='block';res.style.borderColor=cMap[found.status]||'var(--border)';
-    document.getElementById('order-status-text').textContent=sMap[found.status]||found.status;
-    document.getElementById('order-status-text').style.color=cMap[found.status]||'white';
-    document.getElementById('order-type-text').textContent=found.orderType||'—';
-    document.getElementById('order-date-text').textContent=found.date||'—';
-  }catch(e){document.getElementById('order-loading').style.display='none';showOrderError('حدث خطأ');}
 };
 function showError(msg){const el=document.getElementById('form-error');el.textContent='⚠️ '+msg;el.style.display='block';setTimeout(()=>el.style.display='none',5000);}
 function showInquiryError(msg){const el=document.getElementById('inquiry-error');el.textContent='⚠️ '+msg;el.style.display='block';setTimeout(()=>el.style.display='none',4000);}
-function showOffersError(msg){const el=document.getElementById('offers-error');el.textContent='⚠️ '+msg;el.style.display='block';setTimeout(()=>el.style.display='none',4000);}
-function showOrderError(msg){const el=document.getElementById('order-error');el.textContent='⚠️ '+msg;el.style.display='block';setTimeout(()=>el.style.display='none',4000);}
 window.showToast=showToast;
 function showToast(msg){const t=document.getElementById('apply-toast');t.textContent=msg;t.style.display='block';setTimeout(()=>t.style.display='none',3500);}
 function setLoading(v){const btn=document.getElementById('submit-btn');btn.disabled=v;btn.textContent=v?'جارٍ الإرسال…':'📨 إرسال طلب العضوية';}
@@ -683,6 +577,7 @@ window.openMemberDashboard = async function(fromLogin) {
   var dataBtn  = document.getElementById('msettings-data-btn');
   if (pendEl2) pendEl2.style.display = (m.changeStatus === 'pending') ? 'block' : 'none';
   if (dataBtn) dataBtn.disabled = (m.changeStatus === 'pending');
+  try { window._applyDeletionUI(); } catch(_du) {}
   // load offers
   await window.loadMemberDashOffers();
   // load ratings state
@@ -1059,6 +954,38 @@ window.requestMemberDataChange = async function() {
     }
   };
 
+// ── r11: طلب حذف بيانات العضو (ينفذه الأدمن) ─────────────────
+window.requestMemberDeletion = async function() {
+  await _authReady;
+  var m = window._memberSession;
+  var errEl = document.getElementById('msettings-del-error');
+  if (errEl) errEl.classList.remove('show');
+  if (!m || !m.docId) return;
+  if (m.deletionRequest) { if (errEl) { errEl.textContent = '⏳ طلب الحذف مُرسل بالفعل'; errEl.classList.add('show'); } return; }
+  if (!confirm('هل تريد طلب حذف عضويتك وكل بياناتك نهائياً؟\nبعد تنفيذ الأدمن للطلب لا يمكن استعادة الحساب.')) return;
+  try {
+    await updateDoc(doc(db,'members',m.docId), { deletionRequest: true, deletionRequestedAt: new Date() });
+    window._memberSession.deletionRequest = true;
+    window._applyDeletionUI && window._applyDeletionUI();
+    try {
+      await sendNotification('admin', '🗑️ طلب حذف بيانات عضو',
+        'العضو: ' + m.id + ' | ' + m.name + ' يطلب حذف عضويته وبياناته',
+        { type: 'member_deletion_request', pegId: m.id, docId: m.docId });
+    } catch(ne) {}
+    showToast('✅ تم إرسال طلب الحذف للإدارة');
+  } catch(e) {
+    if (_mPermFail(e)) return;
+    if (errEl) { errEl.textContent = '❌ خطأ: ' + e.message; errEl.classList.add('show'); }
+  }
+};
+window._applyDeletionUI = function() {
+  var m = window._memberSession || {};
+  var p = document.getElementById('msettings-del-pending');
+  var b = document.getElementById('msettings-del-btn');
+  if (p) p.style.display = m.deletionRequest ? 'block' : 'none';
+  if (b) b.style.display = m.deletionRequest ? 'none' : 'block';
+};
+
 // ── نظام التقييم ─────────────────────────────────────────────
 window._ratingMember = null;
 
@@ -1086,97 +1013,6 @@ async function checkRatingsEnabled() {
 }
 // تعريض الدالة للـ global scope حتى يمكن استدعاؤها من script عادي
 window.checkRatingsEnabled = checkRatingsEnabled;
-
-window.loadRatingsForMember = async function() {
-  await _authReady;
-  if(await _rulesV3()){ showRatingsError('سجّل الدخول من تبويب «تسجيل الدخول» للتقييم'); return; }
-  const memberId = document.getElementById('ratings-member-id').value.trim().toUpperCase();
-  if(!memberId.startsWith('PEG-')){ showRatingsError('رقم العضوية يجب أن يبدأ بـ PEG-'); return; }
-  document.getElementById('ratings-loading').style.display='block';
-  document.getElementById('ratings-vendors-list').style.display='none';
-  try {
-    const [mSnap,vSnap,rSnap] = await Promise.all([
-      getDocs(collection(db,'members')),
-      getDocs(collection(db,'vendors')),
-      getDocs(collection(db,'ratings'))
-    ]);
-    let member = null;
-    mSnap.forEach(d=>{ const data=d.data(); if(data.id===memberId&&data.status==='active') member=data; });
-    if(!member){ document.getElementById('ratings-loading').style.display='none'; showRatingsError('رقم العضوية غير صحيح أو غير مفعّل'); return; }
-    window._ratingMember = member;
-    const vendors=[];
-    vSnap.forEach(d=>{ const v=d.data(); if(v.status==='active') vendors.push({docId:d.id,...v}); });
-    const myRatings={};
-    rSnap.forEach(d=>{ const r=d.data(); if(r.memberId===memberId) myRatings[r.vendorId]={...r,docId:d.id}; });
-    document.getElementById('ratings-loading').style.display='none';
-    renderRatingCards(vendors, myRatings, member.name);
-  } catch(e){ document.getElementById('ratings-loading').style.display='none'; showRatingsError('حدث خطأ: '+e.message); }
-};
-
-function renderRatingCards(vendors, myRatings, memberName) {
-  document.getElementById('ratings-vendors-list').style.display='block';
-  document.getElementById('ratings-welcome').textContent = 'مرحباً '+memberName+'! قيّم التجار 🌟';
-  if(!vendors.length){ document.getElementById('ratings-cards').innerHTML='<div style="text-align:center;color:var(--text-muted);padding:20px">لا يوجد تجار نشطون حالياً</div>'; return; }
-  const catColors={'مركز صيانة':'#00C864','قطع غيار':'var(--gold)','اكسسوارات سيارات':'#64B4FF','خدمات سيارات':'#FF9500'};
-  document.getElementById('ratings-cards').innerHTML = vendors.map(v=>{
-    const existing = myRatings[v.id];
-    const currentStars = existing ? parseInt(existing.stars) : 0;
-    const starsHTML = [1,2,3,4,5].map(s=>`
-      <span class="star-btn" data-vendor="${esc(v.id)}" data-vendor-docid="${esc(v.docId)}" data-stars="${s}"
-        style="font-size:28px;cursor:pointer;transition:transform 0.1s;opacity:${s<=currentStars?1:0.3}"
-        onclick="submitRating('${jsq(v.id)}','${jsq(v.docId)}',${s},'${jsq(v.storeName)}',this)"
-        onmouseover="highlightStars(this,${s},'${jsq(v.id)}')"
-        onmouseout="resetStars('${jsq(v.id)}',${currentStars})">⭐</span>`).join('');
-    return `<div class="offer-card" id="rcard-${esc(v.id)}">
-      <div class="offer-header">
-        <div>
-          <div class="offer-store">${esc(v.storeName)}</div>
-          <span class="offer-cat" style="background:${catColors[v.category]||'var(--gold)'}22;color:${catColors[v.category]||'var(--gold)'};border:1px solid ${catColors[v.category]||'var(--gold)'}44">${esc(v.category)||''}</span>
-        </div>
-        ${existing?`<span style="background:rgba(201,168,76,0.1);border:1px solid rgba(201,168,76,0.3);border-radius:8px;padding:4px 10px;font-size:11px;color:var(--gold)">تقييمك: ${'⭐'.repeat(currentStars)}</span>`:'<span style="font-size:11px;color:var(--text-muted)">لم تقيّم بعد</span>'}
-      </div>
-      <div style="margin-top:12px;text-align:center" id="stars-${esc(v.id)}">${starsHTML}</div>
-      <div style="text-align:center;font-size:11px;color:var(--text-muted);margin-top:6px" id="rating-hint-${esc(v.id)}">${existing?'اضغط لتعديل تقييمك':'اضغط على النجوم لتقييم'}</div>
-    </div>`;
-  }).join('');
-}
-
-window.highlightStars = function(el, stars, vendorId) {
-  const container = document.getElementById('stars-'+vendorId);
-  if(!container) return;
-  container.querySelectorAll('.star-btn').forEach(s=>{ s.style.opacity=parseInt(s.dataset.stars)<=stars?'1':'0.3'; s.style.transform=parseInt(s.dataset.stars)<=stars?'scale(1.15)':'scale(1)'; });
-};
-window.resetStars = function(vendorId, currentStars) {
-  const container = document.getElementById('stars-'+vendorId);
-  if(!container) return;
-  container.querySelectorAll('.star-btn').forEach(s=>{ const n=parseInt(s.dataset.stars); s.style.opacity=n<=currentStars?'1':'0.3'; s.style.transform='scale(1)'; });
-};
-
-window.submitRating = async function(vendorId, vendorDocId, stars, vendorName, el) {
-  await _authReady;
-  const member = window._ratingMember;
-  if(!member) return;
-  const hint = document.getElementById('rating-hint-'+vendorId);
-  if(hint) hint.textContent='⏳ جارٍ الحفظ…';
-  try {
-    const rSnap = await getDocs(collection(db,'ratings'));
-    let existingDocId = null;
-    rSnap.forEach(d=>{ const r=d.data(); if(r.memberId===member.id&&r.vendorId===vendorId) existingDocId=d.id; });
-    if(existingDocId) {
-      await updateDoc(doc(db,'ratings',existingDocId),{ stars, date:new Date().toISOString().split('T')[0] });
-    } else {
-      await addDoc(collection(db,'ratings'),{ vendorId, vendorName, memberId:member.id, stars, date:new Date().toISOString().split('T')[0], createdAt:serverTimestamp() });
-    }
-    // تحديث الـ UI
-    resetStars(vendorId, stars);
-    const header = document.querySelector(`#rcard-${vendorId} .offer-header span:last-child`);
-    if(header){ header.style.color='var(--gold)'; header.textContent='تقييمك: '+'⭐'.repeat(stars); }
-    if(hint) hint.textContent='✅ تم الحفظ!';
-    setTimeout(()=>{ if(hint) hint.textContent='اضغط لتعديل تقييمك'; },2000);
-  } catch(e){ if(hint) hint.textContent='خطأ: '+e.message; }
-};
-
-function showRatingsError(msg){ const el=document.getElementById('ratings-error'); el.textContent='⚠️ '+msg; el.style.display='block'; setTimeout(()=>el.style.display='none',4000); }
 
 // ── إكمال دخول البصمة (داخل module script لضمان الوصول الصحيح لـ Firestore) ──
 window._bioApplyCompleteLogin = async function(pegId){
@@ -1242,6 +1078,17 @@ body::before{content:'';position:fixed;inset:0;background-image:linear-gradient(
 .tabs-wrap::-webkit-scrollbar{display:none;}
 .tab-btn{flex-shrink:0;padding:10px 18px;border-radius:12px;border:1px solid rgba(201,168,76,0.12);background:rgba(201,168,76,0.04);color:var(--text-muted);font-family:'Cairo',sans-serif;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;transition:all 0.2s;}
 .tab-btn.active{background:linear-gradient(135deg,var(--gold-dark),var(--gold));color:#111;border-color:transparent;}
+/* r11: تبويبات شبكية احترافية (أيقونة فوق العنوان) — نفس الأزرار والمعرّفات */
+.tabs-grid{display:grid;gap:8px;overflow:visible;padding:8px 14px 14px;}
+.tabs-grid-4{grid-template-columns:repeat(4,minmax(0,1fr));}
+.tabs-grid .tab-btn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:62px;padding:9px 4px;white-space:normal;text-align:center;line-height:1.25;border-radius:14px;box-shadow:0 2px 10px rgba(0,0,0,0.18);}
+.tabs-grid .tab-btn .tb-ic{font-size:20px;line-height:1;}
+.tabs-grid .tab-btn .tb-tx{font-size:11.5px;font-weight:800;}
+.tabs-grid .tab-btn:not(.active):hover{border-color:rgba(201,168,76,0.35);color:var(--gold);}
+.tabs-grid .tab-btn.active{box-shadow:0 4px 16px rgba(201,168,76,0.28);}
+.tabs-grid .tab-span-2{grid-column:span 2;flex-direction:row;gap:8px;}
+.mdash-tabs{padding:0;}
+@media (max-width:340px){.tabs-grid .tab-btn .tb-tx{font-size:10.5px;}.tabs-grid .tab-btn .tb-ic{font-size:18px;}}
 .tab-section{display:none;padding:0 16px;position:relative;z-index:1;}
 .tab-section.active{display:block;}
 .card-box{background:linear-gradient(160deg,rgba(20,20,20,0.95),rgba(13,13,13,0.98));border:1px solid var(--border);border-radius:20px;padding:22px;margin-bottom:16px;}
@@ -1486,11 +1333,11 @@ body::before{content:'';position:fixed;inset:0;background-image:linear-gradient(
   <div class="hero-title">PROTON EGYPT</div>
   <div class="hero-sub">OFFICIAL GROUP — بوابة الأعضاء</div>
 </div>
-<div class="tabs-wrap">
-  <button class="tab-btn active" onclick="switchTab('apply',this)">📝 طلب عضوية</button>
-  <button class="tab-btn" id="member-login-tab-btn" onclick="switchTab('member-login',this)">🔐 تسجيل الدخول</button>
-  <button class="tab-btn" onclick="switchTab('inquiry',this)">🔍 استعلام طلب</button>
-  <button class="tab-btn" onclick="switchTab('vendors-dir',this);loadVendorsDirectory()">🏪 دليل التجار</button>
+<div class="tabs-wrap tabs-grid tabs-grid-4" role="tablist">
+  <button class="tab-btn active" onclick="switchTab('apply',this)"><span class="tb-ic">📝</span><span class="tb-tx">طلب عضوية</span></button>
+  <button class="tab-btn" id="member-login-tab-btn" onclick="switchTab('member-login',this)"><span class="tb-ic">🔐</span><span class="tb-tx">تسجيل الدخول</span></button>
+  <button class="tab-btn" onclick="switchTab('inquiry',this)"><span class="tb-ic">🔍</span><span class="tb-tx">استعلام طلب</span></button>
+  <button class="tab-btn" onclick="switchTab('vendors-dir',this);loadVendorsDirectory()"><span class="tb-ic">🏪</span><span class="tb-tx">دليل التجار</span></button>
 </div>
 <!-- TAB: طلب عضوية -->
 <div class="tab-section active" id="tab-apply">
@@ -1668,14 +1515,14 @@ body::before{content:'';position:fixed;inset:0;background-image:linear-gradient(
       </div>
     </div>
     <!-- تبويبات الداشبورد -->
-    <div class="tabs-wrap" style="margin-bottom:14px">
-      <button class="tab-btn active" id="mdash-tab-offers-btn" onclick="window.switchMemberDash('mdash-offers',this)">🏷️ العروض</button>
-      <button class="tab-btn" id="mdash-tab-orders-btn" onclick="window.switchMemberDash('mdash-orders',this)">📦 طلباتي</button>
-      <button class="tab-btn" id="mdash-tab-orderstatus-btn" onclick="window.switchMemberDash('mdash-orderstatus',this)">🔍 حالة الطلب</button>
-      <button class="tab-btn" id="mdash-tab-ratings-btn" onclick="window.switchMemberDash('mdash-ratings',this)">⭐ تقييم</button>
-      <button class="tab-btn" id="mdash-tab-calc-btn" onclick="window.switchMemberDash('mdash-calc',this);window.calcCheckNotif()">🔧 حاسبة الصيانة</button>
-      <button class="tab-btn" id="mdash-tab-card-btn" onclick="window.switchMemberDash('mdash-card',this)">🪪 بطاقتي</button>
-      <button class="tab-btn" id="mdash-tab-settings-btn" onclick="window.switchMemberDash('mdash-settings',this)">⚙️ الإعدادات</button>
+    <div class="tabs-wrap tabs-grid tabs-grid-4 mdash-tabs" style="margin-bottom:14px" role="tablist">
+      <button class="tab-btn active" id="mdash-tab-offers-btn" onclick="window.switchMemberDash('mdash-offers',this)"><span class="tb-ic">🏷️</span><span class="tb-tx">العروض</span></button>
+      <button class="tab-btn" id="mdash-tab-orders-btn" onclick="window.switchMemberDash('mdash-orders',this)"><span class="tb-ic">📦</span><span class="tb-tx">طلباتي</span></button>
+      <button class="tab-btn" id="mdash-tab-orderstatus-btn" onclick="window.switchMemberDash('mdash-orderstatus',this)"><span class="tb-ic">🔍</span><span class="tb-tx">حالة الطلب</span></button>
+      <button class="tab-btn" id="mdash-tab-card-btn" onclick="window.switchMemberDash('mdash-card',this)"><span class="tb-ic">🪪</span><span class="tb-tx">بطاقتي</span></button>
+      <button class="tab-btn" id="mdash-tab-ratings-btn" onclick="window.switchMemberDash('mdash-ratings',this)"><span class="tb-ic">⭐</span><span class="tb-tx">التقييم</span></button>
+      <button class="tab-btn" id="mdash-tab-calc-btn" onclick="window.switchMemberDash('mdash-calc',this);window.calcCheckNotif()"><span class="tb-ic">🔧</span><span class="tb-tx">الصيانة</span></button>
+      <button class="tab-btn tab-span-2" id="mdash-tab-settings-btn" onclick="window.switchMemberDash('mdash-settings',this)"><span class="tb-ic">⚙️</span><span class="tb-tx">الإعدادات</span></button>
     </div>
     <!-- العروض -->
     <div id="mdash-offers" class="mdash-section">
@@ -1893,9 +1740,9 @@ body::before{content:'';position:fixed;inset:0;background-image:linear-gradient(
       <div class="card-box" style="margin-bottom:14px">
         <div class="sec-head">🔑 تغيير كلمة المرور</div>
         <div class="err-box" id="msettings-pass-error"></div>
-        <div class="notice-box" style="margin-bottom:14px">📌 الدخول الأول يكون برقم هاتفك — ثم يمكنك تغيير كلمة المرور لأي رقم سري (6 أرقام على الأقل)</div>
+        <div class="notice-box" style="margin-bottom:14px">📌 اختر كلمة مرور قوية من 8 أحرف أو أرقام على الأقل، ولا تشاركها مع أحد</div>
         <label class="fl" style="margin-bottom:6px;display:block">كلمة المرور الجديدة <span class="req">*</span></label>
-        <input class="fi" id="msettings-newpass" type="password" placeholder="6 أرقام على الأقل" style="margin-bottom:8px">
+        <input class="fi" id="msettings-newpass" type="password" placeholder="8 أحرف على الأقل" style="margin-bottom:8px">
         <label class="fl" style="margin-bottom:6px;display:block">تأكيد كلمة المرور <span class="req">*</span></label>
         <input class="fi" id="msettings-confirmpass" type="password" placeholder="أعد كتابة كلمة المرور" style="margin-bottom:14px">
         <button class="submit-btn" onclick="window.updateMemberPassword()">💾 تغيير كلمة المرور</button>
@@ -1933,6 +1780,14 @@ body::before{content:'';position:fixed;inset:0;background-image:linear-gradient(
           <button class="submit-btn" id="msettings-data-btn" onclick="window.requestMemberDataChange()">📤 إرسال طلب التعديل</button>
         <div id="msettings-data-success" style="display:none;text-align:center;padding:12px;color:#27ae60;font-weight:700;margin-top:8px">✅ تم إرسال طلب التعديل — انتظر موافقة الأدمن</div>
       </div>
+      <!-- r11: طلب حذف البيانات -->
+      <div class="card-box" style="margin-top:14px;border-color:rgba(192,57,43,0.35)">
+        <div class="sec-head" style="color:#e57373">🗑️ حذف بياناتي</div>
+        <div class="err-box" id="msettings-del-error"></div>
+        <p style="font-size:12.5px;color:var(--text-muted);line-height:1.8;margin-bottom:12px">يمكنك طلب حذف عضويتك وكل بياناتك (الاسم، الهاتف، بيانات السيارة، صورة الرخصة). ينفّذ الأدمن الطلب ويُحذف حسابك نهائياً ولا يمكن استعادته.</p>
+        <div id="msettings-del-pending" style="display:none;background:rgba(192,57,43,0.1);border:1px solid rgba(192,57,43,0.35);border-radius:10px;padding:12px;text-align:center;color:#e57373;font-weight:700">⏳ طلب الحذف قيد التنفيذ لدى الإدارة</div>
+        <button class="submit-btn" id="msettings-del-btn" style="background:linear-gradient(135deg,#8B0000,#c0392b);color:#fff" onclick="window.requestMemberDeletion()">🗑️ طلب حذف بياناتي</button>
+      </div>
     </div>
   </div>
 </div>
@@ -1956,69 +1811,6 @@ body::before{content:'';position:fixed;inset:0;background-image:linear-gradient(
     </div>
   </div>
 </div>
-<!-- TAB: العروض -->
-<div class="tab-section" id="tab-offers">
-  <div class="card-box" style="margin-bottom:16px">
-    <div class="sec-head">🏷️ العروض المتاحة للأعضاء</div>
-    <p style="font-size:13px;color:var(--text-muted);margin-bottom:16px;line-height:1.7">أدخل رقم عضويتك للوصول إلى العروض الحصرية</p>
-    <div class="err-box" id="offers-error"></div>
-    <div class="offers-input-row">
-      <input class="inquiry-input" id="offers-member-id" type="text" placeholder="PEG-00001" onkeydown="if(event.key==='Enter')checkMemberOffers()">
-      <button class="inquiry-btn" onclick="window.checkMemberOffers()">دخول</button>
-    </div>
-    <div style="display:none;text-align:center;padding:16px;color:var(--text-muted)" id="offers-loading">⏳ جارٍ التحميل…</div>
-  </div>
-  <div id="offers-list" style="display:none">
-    <div style="font-size:16px;font-weight:900;color:white;margin-bottom:16px" id="offers-welcome"></div>
-    <div id="offers-cards"></div>
-  </div>
-</div>
-<!-- TAB: حالة طلب العرض -->
-<div class="tab-section" id="tab-order-status">
-  <div class="card-box">
-    <div class="sec-head">📦 استعلام عن حالة طلب عرض</div>
-    <p style="font-size:13px;color:var(--text-muted);margin-bottom:16px;line-height:1.7">أدخل رقم عضويتك ورقم الطلب المرجعي (ORD-XXXXXX)</p>
-    <div class="err-box" id="order-error"></div>
-    <label class="fl" style="margin-bottom:6px;display:block">رقم العضوية <span class="req">*</span></label>
-    <input class="inquiry-input" id="order-peg-id" type="text" placeholder="PEG-00001" style="width:100%;margin-bottom:12px">
-    <label class="fl" style="margin-bottom:6px;display:block">رقم الطلب <span class="req">*</span></label>
-    <input class="inquiry-input" id="order-ord-id" type="text" placeholder="ORD-123456" style="width:100%;margin-bottom:14px" onkeydown="if(event.key==='Enter')checkOrderStatus()">
-    <button class="inquiry-btn" style="width:100%" onclick="window.checkOrderStatus()">🔍 استعلام</button>
-    <div style="display:none;text-align:center;padding:16px;color:var(--text-muted)" id="order-loading">⏳ جارٍ البحث…</div>
-    <div class="inquiry-result" id="order-result" style="margin-top:14px">
-      <div class="inquiry-status" id="order-status-text"></div>
-      <div class="inquiry-row"><label>نوع الطلب</label><span id="order-type-text" style="color:white;font-weight:700"></span></div>
-      <div class="inquiry-row"><label>تاريخ الطلب</label><span id="order-date-text" style="color:var(--text-muted)"></span></div>
-    </div>
-  </div>
-</div>
-<!-- TAB: تقييم التجار -->
-<div class="tab-section" id="tab-ratings">
-  <div class="card-box" id="ratings-locked-box">
-    <div style="text-align:center;padding:20px">
-      <div style="font-size:44px;margin-bottom:12px">🔒</div>
-      <div style="font-size:15px;font-weight:900;color:white;margin-bottom:8px">التقييم غير متاح حالياً</div>
-      <div style="font-size:13px;color:var(--text-muted)">سيتم تفعيل التقييم قريباً من قِبل الأدمن</div>
-    </div>
-  </div>
-  <div id="ratings-active-box" style="display:none">
-    <div class="card-box" style="margin-bottom:16px">
-      <div class="sec-head">⭐ تقييم التجار ومقدمي الخدمات</div>
-      <p style="font-size:13px;color:var(--text-muted);margin-bottom:16px;line-height:1.7">أدخل رقم عضويتك لتقييم التجار المعتمدين</p>
-      <div class="err-box" id="ratings-error"></div>
-      <div class="offers-input-row">
-        <input class="inquiry-input" id="ratings-member-id" type="text" placeholder="PEG-00001" onkeydown="if(event.key='Enter')loadRatingsForMember()">
-        <button class="inquiry-btn" onclick="window.loadRatingsForMember()">دخول</button>
-      </div>
-      <div style="display:none;text-align:center;padding:16px;color:var(--text-muted)" id="ratings-loading">⏳ جارٍ التحميل…</div>
-    </div>
-    <div id="ratings-vendors-list" style="display:none">
-      <div style="font-size:15px;font-weight:900;color:white;margin-bottom:16px" id="ratings-welcome"></div>
-      <div id="ratings-cards"></div>
-    </div>
-  </div>
-</div>
-
 <!-- TAB: دليل التجار -->
 <div class="tab-section" id="tab-vendors-dir">
   <div style="padding:16px 0;">

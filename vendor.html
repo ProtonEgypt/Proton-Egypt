@@ -63,6 +63,15 @@ body::before{content:'';position:fixed;inset:0;background-image:linear-gradient(
 .order-card.order-accepted{border-color:rgba(0,200,100,0.3);}
 .order-card.order-rejected{border-color:rgba(220,50,50,0.2);}
 .dash-tab.active{background:linear-gradient(135deg,var(--gold-dark),var(--gold));color:#111;border-color:transparent;}
+/* r11: تبويبات شبكية (أيقونة فوق العنوان) */
+.dash-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;}
+.dash-tab,.nav-tab-btn{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:60px;padding:9px 4px;line-height:1.25;text-align:center;white-space:normal;border-radius:14px;}
+.dash-tab{border-color:rgba(201,168,76,0.14);background:rgba(201,168,76,0.04);box-shadow:0 2px 10px rgba(0,0,0,0.18);}
+.dash-tab.active{box-shadow:0 4px 16px rgba(201,168,76,0.28);}
+.dash-tab .tb-ic,.nav-tab-btn .tb-ic{font-size:20px;line-height:1;}
+.dash-tab .tb-tx,.nav-tab-btn .tb-tx{font-size:11.5px;font-weight:800;}
+.dash-tab .notif-badge{position:absolute;top:5px;left:6px;margin:0;}
+.nav-tabs{gap:4px;}
 .dash-content{display:none;}
 .dash-content.active{display:block;animation:fadeUp 0.3s ease;}
 @keyframes fadeUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
@@ -247,10 +256,10 @@ body::before{content:'';position:fixed;inset:0;background-image:linear-gradient(
   <div class="hero-divider"></div>
 </div>
 
-<div class="nav-tabs">
-  <button class="nav-tab-btn active" id="ntab-register" onclick="showMainSection('register-section', this)">📝 تسجيل جديد</button>
-  <button class="nav-tab-btn" id="ntab-login"    onclick="showMainSection('login-section', this)">🔐 دخول التجار</button>
-  <button class="nav-tab-btn" id="ntab-reset"    onclick="showMainSection('reset-section', this)">🔑 نسيت الباسورد</button>
+<div class="nav-tabs" role="tablist">
+  <button class="nav-tab-btn active" id="ntab-register" onclick="showMainSection('register-section', this)"><span class="tb-ic">📝</span><span class="tb-tx">تسجيل جديد</span></button>
+  <button class="nav-tab-btn" id="ntab-login"    onclick="showMainSection('login-section', this)"><span class="tb-ic">🔐</span><span class="tb-tx">دخول التجار</span></button>
+  <button class="nav-tab-btn" id="ntab-reset"    onclick="showMainSection('reset-section', this)"><span class="tb-ic">🔑</span><span class="tb-tx">نسيت كلمة المرور</span></button>
 </div>
 
 <!-- REGISTER -->
@@ -459,10 +468,10 @@ body::before{content:'';position:fixed;inset:0;background-image:linear-gradient(
     </div>
   </div>
 
-  <div class="dash-tabs">
-    <button class="dash-tab active" id="dtab-offers" onclick="switchDashTab('offers', this)">📋 عروضي</button>
-    <button class="dash-tab" id="dtab-orders"  onclick="switchDashTab('orders', this)">🔔 الطلبات <span class="notif-badge" id="orders-badge" style="display:none">0</span></button>
-    <button class="dash-tab" id="dtab-add"    onclick="switchDashTab('add', this)">➕ إضافة عرض</button>
+  <div class="dash-tabs" role="tablist">
+    <button class="dash-tab active" id="dtab-offers" onclick="switchDashTab('offers', this)"><span class="tb-ic">📋</span><span class="tb-tx">عروضي</span></button>
+    <button class="dash-tab" id="dtab-orders"  onclick="switchDashTab('orders', this)"><span class="tb-ic">🔔</span><span class="tb-tx">الطلبات</span><span class="notif-badge" id="orders-badge" style="display:none">0</span></button>
+    <button class="dash-tab" id="dtab-add"    onclick="switchDashTab('add', this)"><span class="tb-ic">➕</span><span class="tb-tx">إضافة عرض</span></button>
   </div>
 
   <!-- عروضي -->
@@ -701,7 +710,7 @@ async function sendNotificationVendor(target, title, body, data={}) {
 }
 let _vendor = null;
 let _sessionTimer = null;
-const VENDOR_SESSION_TIMEOUT = 3 * 60 * 1000; // 3 دقائق خمول
+const VENDOR_SESSION_TIMEOUT = 15 * 60 * 1000; // r11: 15 دقيقة خمول
 let _vendorInactivityTimer = null;
 let _fbAddDoc, _fbSetDoc, _fbGetDocs, _fbCollection, _fbDoc, _fbUpdateDoc, _fbDeleteDoc, _fbOnSnapshot, _fbWhere, _fbLimit, _fbOrderBy, _fbQuery, _fbServerTimestamp;
 let _fbAuth = null, _fbGetDoc = null, _fbDeleteField = null;

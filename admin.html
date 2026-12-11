@@ -372,6 +372,7 @@ window.deleteNotifByRef = async function(type, ref) {
         if (type === "reset_request"        && n.data.vendorServiceId === ref) match = true;
         if (type === "member_reset_request" && n.data.pegId === ref) match = true;
         if (type === "member_data_change"   && n.data.pegId === ref) match = true;
+        if (type === "member_deletion_request" && n.data.pegId === ref) match = true;
         if (match) {
           try { await _fsDelete('notifications', n.id); } catch(e2) {}
           window._notifItems = items.filter(function(x){ return x.id !== n.id; });
@@ -542,8 +543,10 @@ window.doLogin = async function() {
   // للحسابات القديمة/المساعدين فقط، ولم تعد مقروءة لغير الأدمن في القواعد الجديدة.
   let user = null, _secOk = null;
   try { _secOk = await window._adminSecureSignIn(pass); } catch(_se) { _secOk = false; }
-  if (_secOk === true) {
-    user = { role:'admin', label:'👑 أدمن' };
+  if (_secOk === true && window._adminSignedRole && window._adminSignedRole.role === 'assistant') {
+    user = window._adminSignedRole;
+  } else if (_secOk === true) {
+    user = (window._adminSignedRole && window._adminSignedRole.label) ? window._adminSignedRole : { role:'admin', label:'👑 أدمن' };
     try {
       await window._loadAdminAccounts();
       const _a = Object.keys(PASSWORDS).map(function(k){ return PASSWORDS[k]; }).find(function(a){ return a && a.role === 'admin'; });
@@ -1089,6 +1092,14 @@ window.doRestoreBackup = async function(event) {
 
 window.openSettings = function() {
   document.getElementById('settings-panel').classList.add('active');
+  try {
+    const _sac = document.getElementById('settings-account-card');
+    if (_sac) {
+      const _isA = window._currentRole === 'admin';
+      _sac.innerHTML = '<div class="sac-ic">' + (_isA ? '👑' : '🤝') + '</div><div><div class="sac-name">' + esc(String(window._currentLabel||'').replace(/^(?:👑|🤝)\s*/u,'') || (_isA?'أدمن':'مساعد')) + '</div>'
+        + '<div class="sac-sub">' + (_isA ? 'أدمن — صلاحيات كاملة' : 'مساعد — عرض البيانات وإدارة العروض والإشعارات') + ' · ' + (window._adminSecure ? '🔐 دخول آمن' : '⚪ دخول غير آمن') + '</div></div>';
+    }
+  } catch(_sa) {}
   // إخفاء/إظهار الأزرار الحساسة حسب الدور
   const isAss = window._currentRole === 'assistant';
   const btnAP = document.getElementById('btn-change-admin-pass');
@@ -1196,6 +1207,7 @@ async function _fsAuthHeaders(){ await _ensureToken(); const ac=await _getAcHead
   let _rulesV2Cache = null;
   async function _rulesV2(){
     if(_rulesV2Cache !== null) return _rulesV2Cache;
+    if(window._currentRole === 'assistant' && window._adminSecure) return true; // المساعد لا يقرأ sessions لكن القواعد الجديدة منشورة
     try{
       const r=await fetch(_FS_BASE+'/sessions/rules-probe?key='+_FS_KEY,{headers:await _fsAuthHeaders()});
       if(r.ok||r.status===404){ _rulesV2Cache=true; return true; }
@@ -1225,7 +1237,7 @@ async function _fsAuthHeaders(){ await _ensureToken(); const ac=await _getAcHead
   const _first = function(n){ return String(n||'').trim().split(/\s+/)[0] || ''; };
   const _same = function(a, b, keys){ return keys.every(function(k){ return String(a[k]==null?'':a[k]) === String(b[k]==null?'':b[k]); }); };
   async function _syncPublicData(report){
-    if(_syncRunning || !window._adminSecure) return null;
+    if(_syncRunning || !window._adminSecure || window._currentRole !== 'admin') return null;
     _syncRunning = true;
     const st = { cards:0, cardsDel:0, reqs:0, phones:0, phonesDel:0, errors:0 };
     try {
@@ -1715,6 +1727,7 @@ function renderMembersTable() {
           <button class="btn btn-view" onclick="viewMemberDetails('${jsq(m.docId)}')">👁</button>
           <button class="btn btn-view" onclick="viewCard('${jsq(m.docId)}')">🪪</button>
           ${m.passwordResetRequest ? `<button class="btn btn-approve" onclick="window.resetMemberPassword('${jsq(m.docId)}')" title="طلب Reset كلمة المرور">🔑 Reset</button>` : ''}
+          ${m.deletionRequest ? `<button class="btn btn-reject" onclick="window.deleteMemberOnRequest('${jsq(m.docId)}')" title="العضو طلب حذف بياناته">🗑️ طلب حذف</button>` : ''}
         </td>
       </tr>`).join('');
 }
@@ -1951,58 +1964,69 @@ window.viewRequest = function(docId) {
 // ══════════════════════════════════════════════
   // SuperAdmin — إدارة حسابات الأدمن
   // ══════════════════════════════════════════════
+  // ══ r11: فريق الإدارة — كل حساب = مستخدم Firebase Auth مستقل ══
+  // الأدمن الرئيسي: app_config/adminAuth.email + admins/{uid}
+  // المساعدون: app_config/adminAuth.staff[] = {email, uid, label, role} + staff/{uid} (أو admins/{uid} لدور أدمن)
+  // البريد اصطناعي (لا يحتاج صندوق بريد)؛ الدخول بكلمة المرور فقط كما كان.
+  const _FB_KEY = 'AIzaSyAxc-i2-VmE14fhFCdf-vGi2GaRzg1VqoQ';
+  async function _fbSignIn(email, pass) {
+    const r = await fetch('https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=' + _FB_KEY, {
+      method:'POST', headers:Object.assign({'Content-Type':'application/json'}, await _getAcHeader()),
+      body:JSON.stringify({ email: email, password: pass, returnSecureToken: true })
+    });
+    return r.ok ? await r.json() : null;
+  }
   window.loadSAAccounts = async function() {
     const el = document.getElementById('sa-accounts-list');
     if(!el) return;
-    el.innerHTML = '<div style="color:rgba(255,255,255,0.4);font-size:12px;text-align:center;padding:8px">جارٍ التحميل…</div>';
+    el.innerHTML = '<div class="dv-muted">جارٍ التحميل…</div>';
     try {
-      const _lsaDoc = await _fsGetDocRaw('app_config','adminAccounts').catch(()=>null);
-      const accounts = _lsaDoc ? (_lsaDoc.accounts||[]) : [];
-      if(!accounts.length) {
-        el.innerHTML = '<div style="color:rgba(255,255,255,0.35);font-size:12px;text-align:center;padding:8px">لا توجد حسابات مضافة بعد</div>';
-        return;
-      }
-      el.innerHTML = accounts.map((a,i) => `
-        <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 10px;background:rgba(255,255,255,0.04);border-radius:8px;margin-bottom:6px;gap:8px">
-          <div style="flex:1;min-width:0">
-            <div style="font-size:12px;font-weight:700;color:#EDE0C4">${a.role==='admin'?'👑':'🤝'} ${esc(String(a.label||'').replace(/^(?:👑|🤝)\s*/u,''))||'حساب'}</div>
-            <div style="font-size:10px;color:rgba(201,168,76,0.5);margin-top:2px">${a.role==='admin'?'أدمن':'مساعد'}</div>
-          </div>
-          <button onclick="window.removeSAAccount(${i})" style="background:rgba(192,57,43,0.3);border:1px solid rgba(192,57,43,0.5);color:#e74c3c;border-radius:6px;padding:4px 10px;font-size:11px;cursor:pointer;font-family:Cairo,sans-serif">حذف</button>
-        </div>`).join('');
+      const cfg = await _fsGetDocRaw('app_config','adminAuth');
+      const staff = (cfg && Array.isArray(cfg.staff)) ? cfg.staff : [];
+      let html = '<div class="dv-acc"><div class="dv-acc-main"><div class="dv-acc-name">👑 الأدمن الرئيسي</div>'
+        + '<div class="dv-acc-sub">' + esc(cfg && cfg.email ? cfg.email : '—') + '</div></div><span class="dv-chip dv-chip-gold">رئيسي</span></div>';
+      html += staff.length ? staff.map(function(a, i){
+        return '<div class="dv-acc"><div class="dv-acc-main"><div class="dv-acc-name">' + (a.role==='admin'?'👑 ':'🤝 ') + esc(a.label||'حساب') + '</div>'
+          + '<div class="dv-acc-sub">' + (a.role==='admin'?'أدمن':'مساعد') + '</div></div>'
+          + '<button class="dv-del" onclick="window.removeSAAccount(' + i + ')">حذف</button></div>';
+      }).join('') : '<div class="dv-muted">لا يوجد مساعدون بعد</div>';
+      el.innerHTML = html;
     } catch(e) {
-      el.innerHTML = '<div style="color:#e74c3c;font-size:12px;text-align:center;padding:8px">خطأ: '+esc(e.message)+'</div>';
+      el.innerHTML = '<div class="dv-muted" style="color:#e74c3c">خطأ: '+esc(e.message)+'</div>';
     }
   };
 
   window.addSAAccount = async function() {
+    if(window._currentRole !== 'admin' || !window._adminSecure) { showToast('⛔ للأدمن الرئيسي بالدخول الآمن فقط','error'); return; }
     const pass  = document.getElementById('sa-new-pass').value.trim();
-    const role  = document.getElementById('sa-new-role').value;
+    const role  = document.getElementById('sa-new-role').value === 'admin' ? 'admin' : 'assistant';
     const label = document.getElementById('sa-new-label').value.trim();
-    if(!pass || pass.length < 10) { showToast('⚠️ كلمة مرور الأدمن 10 أحرف على الأقل (والأفضل 12 فأكثر)','error'); return; }
-    if(!label || label.length < 2) { showToast('⚠️ اسم الحساب يجب حرفين على الأقل','error'); return; }
-    if(label.length > 40)          { showToast('⚠️ اسم الحساب طويل جداً (40 حرف كحد أقصى)','error'); return; }
     const _pass2El = document.getElementById('sa-new-pass2');
+    if(!pass || pass.length < 10) { showToast('⚠️ كلمة المرور 10 أحرف على الأقل (والأفضل 12 فأكثر)','error'); return; }
     if(_pass2El && _pass2El.value.trim() !== pass) { showToast('⚠️ كلمتا المرور غير متطابقتين — أعد الكتابة','error'); return; }
+    if(!label || label.length < 2 || label.length > 40) { showToast('⚠️ اسم الحساب من 2 إلى 40 حرفاً','error'); return; }
     showLoading(true);
     try {
-      const _asaDoc = await _fsGetDocRaw('app_config','adminAccounts'); // الخطأ يوقف العملية بدل اعتبار القائمة فارغة
-      const accounts = _asaDoc ? (_asaDoc.accounts||[]) : [];
-      // Check duplicate by hash
-      const _saHash = await hashPass(pass);
-      if(accounts.some(a=>a.hash===_saHash)) { showToast('⚠️ كلمة المرور مستخدمة من قبل','error'); showLoading(false); return; }
-      const _saLabel = (role==='admin'?'👑 ':'🤝 ')+label;
-      accounts.push({ hash:_saHash, role, label:_saLabel });
-      await _fsSet('app_config','adminAccounts', { accounts });
-      // تحقق فوري: هل يرى مسار الدخول هذه الكلمة بعد الحفظ؟
-      let _vOk = false;
-      try { await window._loadAdminAccounts(); _vOk = !!PASSWORDS[_saHash]; } catch(_ve) {}
-      // Sync PASSWORDS in memory
-      PASSWORDS[_saHash] = { role, label:_saLabel };
-      await logActivity('إضافة حساب أدمن', label, 'تمت الإضافة بواسطة SuperAdmin — دور: '+role);
-      showToast((_vOk ? '✅ تم إضافة الحساب والتحقق منه: ' : '⚠️ تم الحفظ لكن تعذّر التحقق: ') + label + ' (' + (role==='admin' ? 'أدمن' : 'مساعد') + ')', _vOk ? 'success' : 'error');
-      document.getElementById('sa-new-pass').value = '';
-      if(_pass2El) _pass2El.value = '';
+      const cfg = await _fsGetDocRaw('app_config','adminAuth');
+      if(!cfg || !cfg.email) throw new Error('حساب الأدمن الرئيسي غير مهيأ (app_config/adminAuth)');
+      const staff = Array.isArray(cfg.staff) ? cfg.staff.slice() : [];
+      // كلمة المرور يجب ألا تفتح أي حساب موجود (الدخول يتم بكلمة المرور وحدها)
+      const emails = [cfg.email].concat(staff.map(function(a){ return a.email; }));
+      for (const em of emails) { if (em && await _fbSignIn(em, pass)) { showToast('⚠️ كلمة المرور مستخدمة لحساب آخر — اختر غيرها','error'); showLoading(false); return; } }
+      const rnd = Array.from(crypto.getRandomValues(new Uint8Array(6))).map(function(b){ return b.toString(16).padStart(2,'0'); }).join('');
+      const email = 'staff-' + rnd + '@staff.proton-eg.app';
+      const r = await fetch('https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=' + _FB_KEY, {
+        method:'POST', headers:Object.assign({'Content-Type':'application/json'}, await _getAcHeader()),
+        body:JSON.stringify({ email: email, password: pass, returnSecureToken: true })
+      });
+      const j = await r.json().catch(function(){ return {}; });
+      if(!r.ok || !j.localId) throw new Error('Firebase: ' + ((j.error && j.error.message) || r.status));
+      await _fsSet(role === 'admin' ? 'admins' : 'staff', j.localId, { role: role, label: label, email: email, createdAt: new Date() });
+      staff.push({ email: email, uid: j.localId, label: label, role: role });
+      await _fsPatch('app_config','adminAuth', { staff: staff });
+      await logActivity('إضافة حساب إدارة', label, 'دور: ' + role);
+      showToast('✅ تمت إضافة الحساب: ' + label + ' (' + (role==='admin'?'أدمن':'مساعد') + ')','success');
+      document.getElementById('sa-new-pass').value = ''; if(_pass2El) _pass2El.value = '';
       document.getElementById('sa-new-label').value = '';
       await window.loadSAAccounts();
     } catch(e){ showToast('خطأ: '+e.message,'error'); }
@@ -2010,17 +2034,17 @@ window.viewRequest = function(docId) {
   };
 
   window.removeSAAccount = async function(idx) {
-    if(!confirm('هل تريد حذف هذا الحساب نهائياً؟')) return;
+    if(window._currentRole !== 'admin') { showToast('⛔ للأدمن فقط','error'); return; }
+    if(!confirm('هل تريد حذف هذا الحساب؟ سيفقد صلاحياته فوراً.')) return;
     showLoading(true);
     try {
-      const _rsaDoc = await _fsGetDocRaw('app_config','adminAccounts'); // الخطأ يوقف العملية بدل اعتبار القائمة فارغة
-      const accounts = _rsaDoc ? (_rsaDoc.accounts||[]) : [];
-      if(accounts.length <= 1) { showToast('⛔ لا يمكن حذف آخر حساب أدمن — أضف حساباً جديداً أولاً','error'); showLoading(false); return; }
-      const removed = accounts[idx];
-      accounts.splice(idx,1);
-      await _fsSet('app_config','adminAccounts',{ accounts });
-      if(removed) { if(removed.hash) delete PASSWORDS[removed.hash]; else if(removed.pass) delete PASSWORDS[removed.pass]; }
-      await logActivity('حذف حساب أدمن', removed?.label||idx, 'تم الحذف بواسطة SuperAdmin');
+      const cfg = await _fsGetDocRaw('app_config','adminAuth');
+      const staff = (cfg && Array.isArray(cfg.staff)) ? cfg.staff.slice() : [];
+      const a = staff[idx]; if(!a) throw new Error('الحساب غير موجود');
+      if(a.uid) { await _fsDelete(a.role === 'admin' ? 'admins' : 'staff', a.uid); }
+      staff.splice(idx, 1);
+      await _fsPatch('app_config','adminAuth', { staff: staff });
+      await logActivity('حذف حساب إدارة', a.label || '', 'دور: ' + a.role);
       showToast('🗑️ تم حذف الحساب','success');
       await window.loadSAAccounts();
     } catch(e){ showToast('خطأ: '+e.message,'error'); }
@@ -2068,14 +2092,23 @@ window.viewRequest = function(docId) {
   window._adminSecureSignIn = async function(pass) {
     try {
       const cfg = await _fsGetDocRaw('app_config','adminAuth');
-      const email = cfg && cfg.email ? String(cfg.email).trim() : '';
-      if(!email) return null;
-      const r = await fetch('https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=AIzaSyAxc-i2-VmE14fhFCdf-vGi2GaRzg1VqoQ', {
-        method:'POST', headers:Object.assign({'Content-Type':'application/json'}, await _getAcHeader()),
-        body:JSON.stringify({ email: email, password: pass, returnSecureToken: true })
-      });
-      if(!r.ok) return false;
-      return await _adminAcceptAuth(await r.json());
+      const main = cfg && cfg.email ? String(cfg.email).trim() : '';
+      if(!main) return null;
+      const list = [{ email: main }].concat((cfg && Array.isArray(cfg.staff)) ? cfg.staff : []);
+      for (const acc of list) {
+        if (!acc || !acc.email) continue;
+        const au = await _fbSignIn(acc.email, pass);
+        if (!au) continue;
+        await _adminAcceptAuth(au);
+        // الدور من Firestore وليس من القائمة: admins/{uid} = أدمن، staff/{uid} = مساعد
+        let role = null, label = '';
+        try { const ad = await _fsGetDocRaw('admins', au.localId); if (ad) { role = 'admin'; label = ad.label || ''; } } catch(_a) {}
+        if (!role) { try { const sd = await _fsGetDocRaw('staff', au.localId); if (sd) { role = 'assistant'; label = sd.label || acc.label || ''; } } catch(_s) {} }
+        if (!role) { window._adminSecureReset(); return false; }
+        window._adminSignedRole = { role: role, label: (role==='admin' ? '👑 ' : '🤝 ') + (String(label||'').replace(/^(?:👑|🤝)\s*/u,'') || (role==='admin' ? 'أدمن' : 'مساعد')) };
+        return true;
+      }
+      return false;
     } catch(e) { return false; }
   };
   // استعادة الجلسة الآمنة بعد إعادة تحميل الصفحة (من refresh token المحفوظ في الجلسة فقط)
@@ -2115,30 +2148,6 @@ window.viewRequest = function(docId) {
     clearInterval(_adminRefreshTimer); _adminRT = null;
     if(window._adminSecure) { window._adminSecure = false; _adminAnonToken = ''; }
     _adminUpdateSecureBadge();
-  };
-
-  // ══ اختبار كلمة مرور (يستخدم نفس طريقة تحميل الحسابات والمطابقة التي يستخدمها الدخول) ══
-  window.testAdminPassword = async function() {
-    const out = document.getElementById('sa-test-result');
-    const inp = document.getElementById('sa-test-pass');
-    if(!out || !inp) return;
-    const raw = inp.value, pass = raw.trim();
-    if(!pass) { out.textContent = 'اكتب كلمة المرور أولاً'; return; }
-    out.textContent = 'جارٍ الفحص...';
-    try {
-      const h = await hashPass(pass);
-      if(!h) { out.textContent = 'تعذّر الفحص (المتصفح لا يدعم التشفير)'; return; }
-      const lines = [];
-      lines.push('عدد الأحرف: ' + pass.length + (raw !== pass ? ' (مسافات زائدة تم تجاهلها)' : ''));
-      lines.push(/[^\x21-\x7E]/.test(pass) ? '⚠️ فيها أحرف غير إنجليزية أو مسافات داخلية' : '✓ أحرف إنجليزية وأرقام ورموز عادية فقط');
-      lines.push('بصمة ما كتبته: ' + h.slice(0, 6));
-      await window._loadAdminAccounts();
-      const keys = Object.keys(PASSWORDS);
-      lines.push('عدد الحسابات التي يراها الدخول: ' + keys.length);
-      keys.forEach(function(k) { lines.push((k === h ? '✅ ' : '• ') + PASSWORDS[k].role + ' — ' + PASSWORDS[k].label + ' — بصمة: ' + k.slice(0, 6)); });
-      lines.push(PASSWORDS[h] ? ('النتيجة: ✅ الدخول سينجح بهذه الكلمة (' + PASSWORDS[h].label + ')') : 'النتيجة: ❌ لا تطابق أي حساب');
-      out.textContent = lines.join('\n');
-    } catch(e) { out.textContent = 'خطأ: ' + e.message; }
   };
 
   // ══ تحميل حسابات الأدمن الديناميكية عند فتح الباب ══
@@ -2575,6 +2584,24 @@ window.rejectReset = async function(docId) {
   await logActivity('رفض Reset تاجر', _vReset?.id||docId, 'تم رفض طلب Reset');
   showToast('تم رفض طلب Reset','success'); await loadAll();
   if(_vReset && _vReset.id) window.deleteNotifByRef('reset_request', _vReset.id);
+  showLoading(false);
+};
+
+// ── r11: تنفيذ طلب العضو بحذف بياناته ─────────────────────
+window.deleteMemberOnRequest = async function(docId) {
+  if(window._currentRole!=='admin'){ showToast('⛔ للأدمن فقط','error'); return; }
+  const m = (window._members||[]).find(function(x){ return x.docId===docId; }); if(!m) return;
+  if(!confirm('حذف بيانات العضو ' + (m.id||'') + ' — ' + (m.name||'') + ' نهائياً بناءً على طلبه؟\nلا يمكن التراجع.')) return;
+  showLoading(true);
+  try {
+    try { await _fsDelete('member_secrets', docId); } catch(_s) {}
+    try { await _fsDelete('member_private', docId); } catch(_p) {}
+    await _fsDelete('members', docId);
+    await logActivity('حذف بيانات عضو بطلبه', m.id||docId, 'تنفيذ طلب حذف البيانات');
+    try { await window.deleteNotifByRef('member_deletion_request', m.id); } catch(_n) {}
+    showToast('🗑️ تم حذف بيانات العضو','success');
+    await loadAll();
+  } catch(e) { showToast('خطأ: '+e.message,'error'); }
   showLoading(false);
 };
 
@@ -3384,6 +3411,8 @@ nav{position:sticky;top:0;z-index:100;background:rgba(10,10,10,0.92);backdrop-fi
       <!-- ══ Body ══ -->
       <div class="settings-body">
 
+        <div class="settings-account-card" id="settings-account-card"></div>
+
         <!-- العرض واللغة -->
         <div class="settings-section-label">العرض واللغة</div>
 
@@ -3447,7 +3476,7 @@ nav{position:sticky;top:0;z-index:100;background:rgba(10,10,10,0.92);backdrop-fi
   
   <!-- MODAL: خصوصية المطور -->
   <div class="modal-overlay" id="dev-privacy-modal">
-    <div class="modal" style="max-width:360px">
+    <div class="modal">
       <button class="modal-close" onclick="closeModal('dev-privacy-modal')">✕</button>
       <div class="modal-title">🔐 خصوصية المطور</div>
       <div id="dev-password-section">
@@ -3458,52 +3487,94 @@ nav{position:sticky;top:0;z-index:100;background:rgba(10,10,10,0.92);backdrop-fi
         <button class="btn btn-approve" style="width:100%" onclick="verifyDevPassword()">دخول ←</button>
       </div>
       <div id="dev-menu-section" style="display:none">
-        <p style="font-size:12px;color:var(--text-muted);text-align:center;margin-bottom:20px">منطقة المطور — تعامل بحذر</p>
-        <button class="btn" style="width:100%;background:linear-gradient(135deg,#1a4a2e,#27ae60);border:none;color:white;padding:14px;border-radius:12px;font-size:14px;font-weight:900;cursor:pointer;margin-bottom:8px" onclick="window.doBackup()">
-          🗄️ حفظ نسخة احتياطية
-        </button>
-        <button class="btn" style="width:100%;background:linear-gradient(135deg,#1a3a5c,#2980b9);border:none;color:white;padding:14px;border-radius:12px;font-size:14px;font-weight:900;cursor:pointer;margin-bottom:8px" onclick="window.triggerRestoreBackup()">
-          📥 استعادة نسخة احتياطية
-        </button>
-        <input type="file" id="restore-file-input" accept=".json" style="display:none" onchange="window.doRestoreBackup(event)">
-        <button class="btn" style="width:100%;background:linear-gradient(135deg,#1d4d2b,#27ae60);border:none;color:white;padding:14px;border-radius:12px;font-size:14px;font-weight:900;cursor:pointer;margin-bottom:8px" onclick="window.runSecurityMigration()">
-          🔐 ترحيل الأمان
-        </button>
-        <div id="secmig-result" style="white-space:pre-line;font-size:11px;line-height:1.7;color:rgba(237,224,196,0.75);margin-bottom:8px"></div>
-        <button class="btn" style="width:100%;background:linear-gradient(135deg,#1d3d5c,#2980b9);border:none;color:white;padding:14px;border-radius:12px;font-size:14px;font-weight:900;cursor:pointer;margin-bottom:8px" onclick="window.runPublicSync()">
-          🪪 تحديث البطاقات العامة
-        </button>
-        <button class="btn" style="width:100%;background:linear-gradient(135deg,#8B0000,#c0392b);border:none;color:white;padding:14px;border-radius:12px;font-size:14px;font-weight:900;cursor:pointer;margin-bottom:8px" onclick="openFactoryReset()">
-          🏭 Factory Reset — إعادة ضبط المصنع
-          </button>
-          <!-- ══ SuperAdmin: إدارة الحسابات ══ -->
-          <div style="border-top:1px solid rgba(201,168,76,0.25);margin:16px 0 12px;padding-top:14px">
-            <p style="font-size:13px;font-weight:900;color:#C9A84C;text-align:center;margin-bottom:12px">👑 إدارة حسابات الأدمن</p>
-            <div id="sa-accounts-list" style="margin-bottom:12px;max-height:220px;overflow-y:auto;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.07);border-radius:10px;padding:8px"></div>
-            <button style="width:100%;background:rgba(201,168,76,0.12);border:1px solid rgba(201,168,76,0.3);color:#C9A84C;padding:9px;border-radius:9px;font-size:12px;font-weight:700;cursor:pointer;margin-bottom:10px;font-family:Cairo,sans-serif" onclick="window.loadSAAccounts()">🔄 تحديث القائمة</button>
-            <div style="display:flex;gap:8px;margin-bottom:8px">
-              <input id="sa-new-pass" type="password" autocomplete="new-password" placeholder="كلمة المرور" style="flex:1;min-width:0;background:rgba(255,255,255,0.06);border:1px solid rgba(201,168,76,0.3);border-radius:8px;padding:9px 10px;color:#EDE0C4;font-size:12px;font-family:Cairo,sans-serif">
-              <select id="sa-new-role" style="background:#1a1028;border:1px solid rgba(201,168,76,0.3);border-radius:8px;padding:9px 8px;color:#EDE0C4;font-size:12px;font-family:Cairo,sans-serif">
-                <option value="assistant">🤝 مساعد</option>
-                <option value="admin">👑 أدمن</option>
-              </select>
-            </div>
-            <input id="sa-new-pass2" type="password" autocomplete="new-password" placeholder="أعد كتابة كلمة المرور للتأكيد" style="width:100%;background:rgba(255,255,255,0.06);border:1px solid rgba(201,168,76,0.3);border-radius:8px;padding:9px 10px;color:#EDE0C4;font-size:12px;font-family:Cairo,sans-serif;margin-bottom:8px;box-sizing:border-box">
-            <label style="display:flex;align-items:center;gap:6px;font-size:11px;color:rgba(237,224,196,0.7);margin-bottom:8px;cursor:pointer"><input type="checkbox" onchange="var t=this.checked?'text':'password';document.getElementById('sa-new-pass').type=t;document.getElementById('sa-new-pass2').type=t"> إظهار كلمة المرور أثناء الكتابة</label>
-            <input id="sa-new-label" type="text" placeholder="اسم الحساب (مثال: أحمد المساعد)" style="width:100%;background:rgba(255,255,255,0.06);border:1px solid rgba(201,168,76,0.3);border-radius:8px;padding:9px 10px;color:#EDE0C4;font-size:12px;font-family:Cairo,sans-serif;margin-bottom:8px;box-sizing:border-box">
-            <button style="width:100%;background:linear-gradient(135deg,#1a3a1a,#27ae60);border:none;color:white;padding:10px;border-radius:9px;font-size:13px;font-weight:900;cursor:pointer;font-family:Cairo,sans-serif" onclick="window.addSAAccount()">➕ إضافة حساب</button>
-          </div>
-          <div style="border-top:1px dashed rgba(255,255,255,0.12);margin-top:14px;padding-top:12px">
-            <p style="font-size:12px;font-weight:900;color:#64B4FF;text-align:center;margin-bottom:8px">🔍 اختبار كلمة مرور</p>
-            <input id="sa-test-pass" type="password" autocomplete="off" placeholder="اكتب كلمة المرور لاختبارها" style="width:100%;box-sizing:border-box;background:rgba(255,255,255,0.06);border:1px solid rgba(100,180,255,0.3);border-radius:8px;padding:9px 10px;color:#EDE0C4;font-size:12px;font-family:Cairo,sans-serif;margin-bottom:8px">
-            <button style="width:100%;background:rgba(100,180,255,0.12);border:1px solid rgba(100,180,255,0.35);color:#64B4FF;padding:9px;border-radius:9px;font-size:12px;font-weight:700;cursor:pointer;font-family:Cairo,sans-serif" onclick="window.testAdminPassword()">اختبار</button>
-            <div id="sa-test-result" style="white-space:pre-wrap;direction:rtl;text-align:right;font-size:11px;line-height:1.7;color:#EDE0C4;margin-top:8px;word-break:break-word"></div>
-          </div>
-          <div id="secure-status" style="text-align:center;font-size:11px;margin-top:12px;color:rgba(237,224,196,0.5)">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" style="text-align:center;font-size:10px;color:rgba(255,255,255,0.3);margin-top:10px;direction:ltr">build r10.1 · 2026-12-11</div>
+        <div class="dv-status">
+          <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r11 · 2026-12-11</div>
         </div>
+
+        <div class="dv-sec">
+          <div class="dv-title">💾 النسخ الاحتياطي</div>
+          <div class="dv-grid">
+            <button class="dv-btn dv-green" onclick="window.doBackup()">🗄️ حفظ نسخة</button>
+            <button class="dv-btn dv-blue" onclick="window.triggerRestoreBackup()">📥 استعادة نسخة</button>
+          </div>
+          <input type="file" id="restore-file-input" accept=".json" style="display:none" onchange="window.doRestoreBackup(event)">
+          <div class="dv-note">يُنصح بحفظ نسخة أسبوعياً — الخطة المجانية لا تحفظ نسخاً تلقائياً.</div>
+        </div>
+
+        <div class="dv-sec">
+          <div class="dv-title">🛡️ الأمان والبيانات العامة</div>
+          <div class="dv-grid">
+            <button class="dv-btn dv-green" onclick="window.runSecurityMigration()">🔐 ترحيل الأمان</button>
+            <button class="dv-btn dv-blue" onclick="window.runPublicSync()">🪪 تحديث البطاقات</button>
+          </div>
+          <div id="secmig-result" class="dv-result"></div>
+        </div>
+
+        <div class="dv-sec">
+          <div class="dv-title">👥 فريق الإدارة</div>
+          <div id="sa-accounts-list" class="dv-list"></div>
+          <button class="dv-btn dv-ghost" onclick="window.loadSAAccounts()">🔄 تحديث القائمة</button>
+          <div class="dv-form">
+            <div class="dv-form-title">➕ إضافة حساب</div>
+            <input id="sa-new-label" class="dv-input" type="text" maxlength="40" placeholder="اسم الحساب (مثال: أحمد)">
+            <select id="sa-new-role" class="dv-input">
+              <option value="assistant">🤝 مساعد — صلاحيات محدودة</option>
+              <option value="admin">👑 أدمن — صلاحيات كاملة</option>
+            </select>
+            <input id="sa-new-pass" class="dv-input" type="password" autocomplete="new-password" placeholder="كلمة المرور (10 أحرف على الأقل)">
+            <input id="sa-new-pass2" class="dv-input" type="password" autocomplete="new-password" placeholder="تأكيد كلمة المرور">
+            <label class="dv-check"><input type="checkbox" onchange="var t=this.checked?'text':'password';document.getElementById('sa-new-pass').type=t;document.getElementById('sa-new-pass2').type=t;"> إظهار كلمة المرور</label>
+            <button class="dv-btn dv-green" onclick="window.addSAAccount()">➕ إضافة الحساب</button>
+            <div class="dv-note">كل حساب يدخل بكلمة مروره فقط (نافذة ADMIN ACCESS أو صفحة دخول اللوحة). الحذف يلغي صلاحياته فوراً.</div>
+          </div>
+        </div>
+
+        <div class="dv-sec dv-danger">
+          <div class="dv-title">⚠️ منطقة الخطر</div>
+          <button class="dv-btn dv-red" onclick="openFactoryReset()">🏭 إعادة ضبط المصنع — Factory Reset</button>
+        </div>
+      </div>
     </div>
   </div>
+
+<style>
+/* ── r11: قائمة المطور ── */
+#dev-privacy-modal .modal{max-width:460px;width:94%;max-height:90vh;overflow-y:auto;}
+.dv-status{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:2px 0 14px;}
+.dv-chip{font-size:11px;padding:5px 10px;border-radius:20px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08);color:rgba(237,224,196,0.7);}
+.dv-sec{background:rgba(255,255,255,0.025);border:1px solid rgba(201,168,76,0.16);border-radius:14px;padding:12px;margin-bottom:12px;}
+.dv-title{font-size:13px;font-weight:900;color:#C9A84C;margin-bottom:10px;}
+.dv-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+.dv-btn{width:100%;border:none;border-radius:11px;padding:12px 8px;font-family:'Cairo',sans-serif;font-size:13px;font-weight:800;cursor:pointer;color:#fff;line-height:1.4;}
+.dv-btn:active{transform:scale(0.98);}
+.dv-green{background:linear-gradient(135deg,#1a4a2e,#27ae60);}
+.dv-blue{background:linear-gradient(135deg,#1a3a5c,#2980b9);}
+.dv-red{background:linear-gradient(135deg,#8B0000,#c0392b);}
+.dv-ghost{background:rgba(201,168,76,0.1);border:1px solid rgba(201,168,76,0.3);color:#C9A84C;margin:8px 0;padding:9px;font-size:12px;}
+.dv-danger{border-color:rgba(192,57,43,0.35);background:rgba(192,57,43,0.05);}
+.dv-danger .dv-title{color:#e57373;}
+.dv-result{white-space:pre-line;font-size:11px;line-height:1.7;color:rgba(237,224,196,0.8);margin-top:8px;}
+.dv-result:empty{display:none;}
+.dv-list{max-height:230px;overflow-y:auto;}
+.dv-acc{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 10px;background:rgba(255,255,255,0.04);border-radius:10px;margin-bottom:6px;}
+.dv-acc-main{min-width:0;flex:1;}
+.dv-acc-name{font-size:12px;font-weight:800;color:#EDE0C4;}
+.dv-acc-sub{font-size:10px;color:rgba(201,168,76,0.6);margin-top:2px;word-break:break-all;}
+.dv-chip-gold{color:#C9A84C;border-color:rgba(201,168,76,0.35);font-size:10px;padding:3px 8px;}
+.dv-del{background:rgba(192,57,43,0.25);border:1px solid rgba(192,57,43,0.5);color:#e74c3c;border-radius:8px;padding:5px 10px;font-size:11px;cursor:pointer;font-family:'Cairo',sans-serif;}
+.dv-muted{font-size:12px;color:rgba(255,255,255,0.4);text-align:center;padding:8px;}
+.dv-form{border-top:1px dashed rgba(255,255,255,0.12);margin-top:4px;padding-top:10px;}
+.dv-form-title{font-size:12px;font-weight:800;color:#EDE0C4;margin-bottom:8px;}
+.dv-input{width:100%;box-sizing:border-box;background:rgba(255,255,255,0.06);border:1px solid rgba(201,168,76,0.28);border-radius:9px;padding:10px;color:#EDE0C4;font-size:12px;font-family:'Cairo',sans-serif;margin-bottom:8px;outline:none;}
+select.dv-input{background:#17121f;}
+.dv-check{display:flex;align-items:center;gap:6px;font-size:11px;color:rgba(237,224,196,0.7);margin-bottom:10px;cursor:pointer;}
+.dv-note{font-size:10.5px;color:rgba(255,255,255,0.38);margin-top:8px;line-height:1.7;}
+.settings-account-card{display:flex;align-items:center;gap:12px;background:rgba(201,168,76,0.07);border:1px solid rgba(201,168,76,0.22);border-radius:14px;padding:12px 14px;margin-bottom:16px;}
+.settings-account-card .sac-ic{font-size:26px;}
+.settings-account-card .sac-name{font-size:14px;font-weight:900;color:#EDE0C4;}
+.settings-account-card .sac-sub{font-size:11px;color:rgba(201,168,76,0.7);margin-top:2px;}
+</style>
 
   <!-- MODAL: تغيير باسورد الأدمن -->
   <div class="modal-overlay" id="change-admin-pass-modal" style="display:none;z-index:10000;align-items:center;justify-content:center;padding:20px">
@@ -4440,7 +4511,7 @@ window.loadStatistics = async function() {
 const FIRESTORE_RULES_TEMPLATE = `rules_version = '2';
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Proton Egypt — Firestore rules, PHASE B2 (build r10, 2026-12-11)
+// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة (build r11, 2026-12-11)
 // مجانية بالكامل (خطة Spark): لا Cloud Functions ولا أي خدمة مدفوعة.
 //
 // الفكرة:
@@ -4466,6 +4537,12 @@ service cloud.firestore {
     function isAdmin() {
       return signedIn()
         && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    // مساعد الأدمن: حساب Firebase له مستند staff/{uid} (يُنشأ من قائمة المطور)
+    function isStaff() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/staff/$(request.auth.uid));
     }
 
     function onlyChanged(keys) {
@@ -4541,8 +4618,17 @@ service cloud.firestore {
 
     // قائمة الأدمن: يقرأ الحساب مستنده فقط، والإنشاء من لوحة Firebase
     match /admins/{uid} {
-      allow read: if signedIn() && request.auth.uid == uid;
-      allow write: if false;
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow create, update: if isAdmin() && uid != request.auth.uid
+        && request.resource.data.role == 'admin';
+      allow delete: if isAdmin() && uid != request.auth.uid;
+    }
+
+    match /staff/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow create, update: if isAdmin()
+        && request.resource.data.role == 'assistant';
+      allow delete: if isAdmin();
     }
 
     // إعدادات التطبيق: ثلاث وثائق عامة فقط؛ الباقي (adminAccounts, developerPassword...) للأدمن
@@ -4560,7 +4646,8 @@ service cloud.firestore {
     // ── الأعضاء ────────────────────────────────────────────────
     match /members/{id} {
       allow read: if isAdmin()
-        || (isMember() && mSess().docId == id);
+        || (isMember() && mSess().docId == id)
+        || isStaff();
       allow create: if isAdmin()
         || (signedIn()
             && request.resource.data.status == 'pending'
@@ -4572,7 +4659,9 @@ service cloud.firestore {
         || (signedIn() && onlyChanged(['passwordResetRequest'])
             && request.resource.data.passwordResetRequest == true)
         // العضو نفسه: الموافقة على الخصوصية، طلب تعديل البيانات، حذف الهاش القديم
-        || (onlyChanged(['privacyAccepted', 'privacyAcceptedAt', 'pendingChanges', 'changeStatus', 'password'])
+        || (onlyChanged(['privacyAccepted', 'privacyAcceptedAt', 'pendingChanges', 'changeStatus', 'password',
+                         'deletionRequest', 'deletionRequestedAt'])
+            && request.resource.data.get('deletionRequest', false) in [true, resource.data.get('deletionRequest', false)]
             && isMember() && mSess().docId == id
             && (!('password' in request.resource.data) || request.resource.data.password == resource.data.get('password', null))
             && request.resource.data.get('changeStatus', '') in ['pending', resource.data.get('changeStatus', '')]);
@@ -4598,7 +4687,8 @@ service cloud.firestore {
 
     // صورة الرخصة: يرفعها صاحب الطلب مرة واحدة، ويقرؤها الأدمن فقط
     match /member_private/{id} {
-      allow read, update, delete: if isAdmin();
+      allow read: if isAdmin() || isStaff();
+      allow update, delete: if isAdmin();
       allow create: if isAdmin()
         || (signedIn()
             && request.resource.data.keys().hasOnly(['licenseData', 'createdAt'])
@@ -4647,13 +4737,13 @@ service cloud.firestore {
         || (isVendor()
             && request.resource.data.vendorId == vSess().pid
             && request.resource.data.status == 'pending');
-      allow update: if isAdmin()
+      allow update: if isAdmin() || isStaff()
         || (isVendor()
             && resource.data.vendorId == vSess().pid
             && request.resource.data.vendorId == vSess().pid
             && (request.resource.data.status == resource.data.status
                 || request.resource.data.status in ['pending', 'expired']));
-      allow delete: if isAdmin()
+      allow delete: if isAdmin() || isStaff()
         || (isVendor() && resource.data.vendorId == vSess().pid);
     }
 
@@ -4661,7 +4751,8 @@ service cloud.firestore {
     match /offer_requests/{id} {
       allow read: if isAdmin()
         || (isMember() && resource.data.memberId == mSess().pid)
-        || (isVendor() && resource.data.vendorId == vSess().pid);
+        || (isVendor() && resource.data.vendorId == vSess().pid)
+        || isStaff();
       allow create: if isAdmin()
         || (isMember()
             && request.resource.data.memberId == mSess().pid
@@ -4702,10 +4793,11 @@ service cloud.firestore {
       allow create: if signedIn();
       allow read: if isAdmin()
         || (isMember() && resource.data.target == mSess().pid)
-        || (isVendor() && resource.data.target == vSess().pid);
+        || (isVendor() && resource.data.target == vSess().pid)
+        || isStaff();
       allow update: if isAdmin()
         || (signedIn() && onlyChanged(['read']) && request.resource.data.read == true);
-      allow delete: if isAdmin();
+      allow delete: if isAdmin() || isStaff();
     }
 
     // ── بيانات عامة مختصرة (B2) ─────────────────────────────────
@@ -4743,7 +4835,8 @@ service cloud.firestore {
     // سجل النشاط: يضيف إليه الجميع ويقرؤه الأدمن فقط
     match /activity_log/{id} {
       allow create: if signedIn();
-      allow read, update, delete: if isAdmin();
+      allow read: if isAdmin() || isStaff();
+      allow update, delete: if isAdmin();
     }
 
     // توكنات الإشعارات: الصفحة الرئيسية تكتبها، والأدمن يقرأ/يحذف
