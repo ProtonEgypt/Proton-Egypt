@@ -704,11 +704,12 @@ let _sessionTimer = null;
 const VENDOR_SESSION_TIMEOUT = 3 * 60 * 1000; // 3 دقائق خمول
 let _vendorInactivityTimer = null;
 let _fbAddDoc, _fbSetDoc, _fbGetDocs, _fbCollection, _fbDoc, _fbUpdateDoc, _fbDeleteDoc, _fbOnSnapshot, _fbWhere, _fbLimit, _fbOrderBy, _fbQuery, _fbServerTimestamp;
+let _fbAuth = null, _fbGetDoc = null, _fbDeleteField = null;
 
 // تهيئة Firebase بعد تحميل SDK
 async function initFirebase() {
   const { initializeApp } = await import("https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js");
-  const { getFirestore, collection, addDoc, setDoc, getDocs, doc, updateDoc, deleteDoc, query, orderBy, serverTimestamp, onSnapshot, limit, where }
+  const { getFirestore, collection, addDoc, setDoc, getDocs, doc, updateDoc, deleteDoc, query, orderBy, serverTimestamp, onSnapshot, limit, where, getDoc, deleteField }
     = await import("https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js");
   const { getAuth, signInAnonymously } = await import("https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js");
   const { initializeAppCheck, ReCaptchaV3Provider } = await import("https://www.gstatic.com/firebasejs/10.12.0/firebase-app-check.js");
@@ -716,7 +717,9 @@ async function initFirebase() {
   db = getFirestore(app);
   // لا نسمح بأي عملية Firestore إذا فشلت المصادقة المجهولة.
   // ابتلاع الخطأ هنا كان يجعل بقية الصفحة تعمل بتوكن غير موجود.
-  await signInAnonymously(getAuth(app));
+  const _authV = getAuth(app);
+  await signInAnonymously(_authV);
+  _fbAuth = _authV; _fbGetDoc = getDoc; _fbDeleteField = deleteField;
   try{ initializeAppCheck(app,{provider:new ReCaptchaV3Provider('6Ld1CqIsAAAAALxg554hle-iT6mYelmeVGc9iue3'),isTokenAutoRefreshEnabled:true}); }catch(e){}
   _fbAddDoc = addDoc; _fbSetDoc = setDoc; _fbGetDocs = getDocs; _fbCollection = collection;
   _fbDoc = doc; _fbUpdateDoc = updateDoc; _fbDeleteDoc = deleteDoc; _fbOrderBy = orderBy;
@@ -747,6 +750,41 @@ async function hashPass(pass) {
     const hashBuf = await crypto.subtle.digest('SHA-256', buf);
     return Array.from(new Uint8Array(hashBuf)).map(b=>b.toString(16).padStart(2,'0')).join('').substring(0,32);
   } catch(e) { return null; }
+}
+// ══ الجلسات الآمنة للتاجر (r9 — Phase B1) ══
+// التحقق من كلمة المرور تقوم به قواعد Firestore عند كتابة sessions/<uid>_v
+// (يُقارن الـ proof بالهاش في vendor_secrets الذي لا يقرؤه إلا الأدمن).
+function _isPermErrV(e){ return !!e && (e.code==='permission-denied' || /permission/i.test(String(e.message||''))); }
+let _vRulesV2P = null;
+function _vRulesV2(){
+  if(!_vRulesV2P){
+    _vRulesV2P = (async function(){
+      if (!db) await initFirebase();
+      try { await _fbGetDoc(_fbDoc(db,'sessions',_fbAuth.currentUser.uid+'_v')); return true; }
+      catch(e){ if(!_isPermErrV(e)) _vRulesV2P = null; return false; }
+    })();
+  }
+  return _vRulesV2P;
+}
+async function _bindVendorSession(docId, pid, proof){
+  await _fbSetDoc(_fbDoc(db,'sessions',_fbAuth.currentUser.uid+'_v'), { kind:'vendor', docId:docId, pid:pid, proof:proof, at:_fbServerTimestamp() });
+}
+async function _unbindVendorSession(){
+  try { if (db && _fbAuth && _fbAuth.currentUser && (await _vRulesV2())) await _fbDeleteDoc(_fbDoc(db,'sessions',_fbAuth.currentUser.uid+'_v')); } catch(e){}
+}
+async function _vendorVerifyAndBind(docId, data, vid, proof){
+  if(!(await _vRulesV2())) return !!(data.password && data.password === proof);
+  try { await _bindVendorSession(docId, vid, proof); return true; } catch(e){ if(!_isPermErrV(e)) throw e; }
+  if(data.password && data.password === proof){
+    try { await _fbSetDoc(_fbDoc(db,'vendor_secrets',docId), { hash:proof, updatedAt:_fbServerTimestamp() }); } catch(e){}
+    try { await _bindVendorSession(docId, vid, proof); return true; } catch(e){}
+  }
+  return false;
+}
+async function _vendorSessionMatches(docId){
+  if(!(await _vRulesV2())) return true;
+  try { const s = await _fbGetDoc(_fbDoc(db,'sessions',_fbAuth.currentUser.uid+'_v')); return s.exists() && s.data().docId === docId; }
+  catch(e){ return false; }
 }
 const _vLoginAttempts = (function(){ try { return JSON.parse(localStorage.getItem('bf_v')||'{}') || {}; } catch(e) { return {}; } })();
 function _bfSaveV(){ try { localStorage.setItem('bf_v', JSON.stringify(_vLoginAttempts)); } catch(e) {} }
@@ -1024,11 +1062,12 @@ async function doVendorLogin() {
     for (const d of snap.docs) {
       const data = d.data();
       if (data.id === vid && data.status === 'active') {
-        const match = data.password === hashed;
-        if (match) {
+        if (await _vendorVerifyAndBind(d.id, data, vid, hashed)) {
           found = { docId: d.id, ...data };
-          break;
+          delete found.password;
+          window._vendorProof = hashed;
         }
+        break;
       }
     }
     if (!found) {
@@ -1475,21 +1514,33 @@ async function doChangePassword(){
   const errEl       = document.getElementById('settings-error');
   errEl.style.display='none';
   if(!oldPass||!newPass||!confirmPass){ errEl.textContent='⚠️ يرجى تعبئة جميع الحقول'; errEl.style.display='block'; return; }
-  const oldHashed = await hashPass(oldPass);
-  if(oldPass !== _vendor.password && oldHashed !== _vendor.password){ errEl.textContent='⚠️ كلمة السر الحالية غير صحيحة'; errEl.style.display='block'; return; }
-  if(newPass.length<6){ errEl.textContent='⚠️ كلمة السر الجديدة يجب أن تكون 6 أحرف على الأقل'; errEl.style.display='block'; return; }
+  if(newPass.length<8){ errEl.textContent='⚠️ كلمة السر الجديدة يجب أن تكون 8 أحرف على الأقل'; errEl.style.display='block'; return; }
   if(newPass !== confirmPass){ errEl.textContent='⚠️ كلمة السر الجديدة وتأكيدها غير متطابقتين'; errEl.style.display='block'; return; }
   try {
     if(!db) await initFirebase();
+    const oldHashed = await hashPass(oldPass);
+    const _v2 = await _vRulesV2();
+    let _oldOk = false;
+    if (_v2) { try { await _bindVendorSession(_vendor.docId, _vendor.id, oldHashed); _oldOk = true; } catch(_ob) {} }
+    else { _oldOk = !!oldHashed && oldHashed === _vendor.password; }
+    if(!_oldOk){ errEl.textContent='⚠️ كلمة السر الحالية غير صحيحة'; errEl.style.display='block'; return; }
     const newHashed = await hashPass(newPass);
-    await _fbUpdateDoc(_fbDoc(db,'vendors',_vendor.docId),{ password: newHashed });
-    _vendor.password = newHashed;
+    if (_v2) {
+      await _fbUpdateDoc(_fbDoc(db,'vendor_secrets',_vendor.docId),{ hash: newHashed, updatedAt: _fbServerTimestamp() });
+      try { await _bindVendorSession(_vendor.docId, _vendor.id, newHashed); } catch(_rb) {}
+      try { await _fbUpdateDoc(_fbDoc(db,'vendors',_vendor.docId),{ password: _fbDeleteField() }); } catch(_rp) {}
+    } else {
+      await _fbUpdateDoc(_fbDoc(db,'vendors',_vendor.docId),{ password: newHashed });
+      _vendor.password = newHashed;
+    }
+    window._vendorProof = newHashed;
     closeVendorSettings();
     showToast('✅ تم تغيير كلمة السر بنجاح','success');
   } catch(e){ errEl.textContent='خطأ: '+e.message; errEl.style.display='block'; }
 }
 
 function doVendorLogout() {
+  _unbindVendorSession();
   _vendor = null;
   clearTimeout(_vendorInactivityTimer);
   _vendorInactivityTimer = null;
@@ -2100,7 +2151,8 @@ window.addEventListener('load', async () => {
     const snap = await _fbGetDocs(_fbCollection(db,'vendors'));
     let found = null;
     snap.forEach(d => { if (d.id === docId) found = { docId: d.id, ...d.data() }; });
-    if (found && found.status === 'active') {
+    if (found && found.status === 'active' && (await _vendorSessionMatches(found.docId))) {
+      delete found.password;
       _vendor = found;
       window._vendorSessionToken = token;
       resetVendorInactivityTimer();
@@ -2244,7 +2296,8 @@ window._tryBioVendorOnFocus = async function(){
         const data = d.data();
         if (data.id === vendorId && data.status === 'active') { found = {docId:d.id, ...data}; break; }
       }
-      if(found){
+      if(found && (await _vendorSessionMatches(found.docId))){
+        delete found.password;
         _vendor = found;
         startSession();
         openDashboard();

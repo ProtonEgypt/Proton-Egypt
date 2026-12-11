@@ -7,7 +7,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;600;700;900&family=Rajdhani:wght@500;700&display=swap" rel="stylesheet">
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-import { getFirestore, collection, addDoc, getDocs, getDocsFromServer, updateDoc, doc, serverTimestamp, orderBy, query, where, deleteDoc, onSnapshot }
+import { getFirestore, collection, addDoc, getDocs, getDocsFromServer, updateDoc, doc, serverTimestamp, orderBy, query, where, deleteDoc, onSnapshot, setDoc, getDoc, deleteField }
   from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 import { initializeAppCheck, ReCaptchaV3Provider } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app-check.js";
@@ -35,6 +35,41 @@ const _authReady = signInAnonymously(_auth).then(()=>{
   throw err;
 });
 try{ initializeAppCheck(app,{provider:new ReCaptchaV3Provider('6Ld1CqIsAAAAALxg554hle-iT6mYelmeVGc9iue3'),isTokenAutoRefreshEnabled:true}); }catch(e){}
+// ══════════════════════════════════════════════════════
+// الجلسات الآمنة (r9 — Phase B1): كلمة المرور لا تُقارن في المتصفح بعد الآن.
+// المتصفح يكتب sessions/<uid>_m ومعه "proof" وقواعد Firestore تقارنه بالهاش
+// المحفوظ في member_secrets (لا يقرؤه إلا الأدمن). كل كتابة باسم العضو تشترط جلسة صحيحة.
+// يعمل الكود مع القواعد القديمة أيضاً: _rulesV2() يكتشف القواعد الجديدة تلقائياً.
+// ══════════════════════════════════════════════════════
+function _isPermErr(e){ return !!e && (e.code==='permission-denied' || /permission/i.test(String(e.message||''))); }
+let _rulesV2Promise = null;
+function _rulesV2(){
+  if(!_rulesV2Promise){
+    _rulesV2Promise = (async function(){
+      await _authReady;
+      try { await getDoc(doc(db,'sessions',_auth.currentUser.uid+'_m')); return true; }
+      catch(e){ if(!_isPermErr(e)) _rulesV2Promise = null; return false; }
+    })();
+  }
+  return _rulesV2Promise;
+}
+async function _bindMemberSession(docId, pid, proof){
+  await setDoc(doc(db,'sessions',_auth.currentUser.uid+'_m'), { kind:'member', docId:docId, pid:pid, proof:proof, at:serverTimestamp() });
+}
+window._unbindMemberSession = async function(){
+  try{ if(_auth.currentUser && (await _rulesV2())) await deleteDoc(doc(db,'sessions',_auth.currentUser.uid+'_m')); }catch(e){}
+};
+// يتحقق من كلمة المرور ويربط الجلسة. القواعد القديمة: مقارنة الهاش كما كان.
+// القواعد الجديدة: الربط نفسه هو التحقق؛ وإن لم يُرحَّل الهاش بعد يُرحَّل تلقائياً ثم يُربط.
+async function _memberVerifyAndBind(docId, data, pegId, proof){
+  if(!(await _rulesV2())) return !!(data.password && data.password === proof);
+  try { await _bindMemberSession(docId, pegId, proof); return true; } catch(e){ if(!_isPermErr(e)) throw e; }
+  if(data.password && data.password === proof){
+    try { await setDoc(doc(db,'member_secrets',docId), { hash:proof, updatedAt:serverTimestamp() }); } catch(e){}
+    try { await _bindMemberSession(docId, pegId, proof); return true; } catch(e){}
+  }
+  return false;
+}
 // ══════════════════════════════════════════════════════
 // SECURITY HELPERS
 // ══════════════════════════════════════════════════════
@@ -131,7 +166,14 @@ window.submitApplication=async function(){
     if([...mSnap.docs,...vSnap.docs].some(d=>d.data().phone===phone)){showError('رقم الهاتف مسجل مسبقاً — لا يمكن استخدامه مرتين');setLoading(false);return;}
     const licenseData=await compressImage(window._licenseBase64);
     const reqRef='REQ-'+Date.now().toString().slice(-6);
-    await addDoc(collection(db,'members'),{id:'',reqRef,name,phone,model,year,plate,licenseData,status:'pending',source:'member-form',createdAt:serverTimestamp(),date:new Date().toISOString().split('T')[0]});
+    const _v2 = await _rulesV2();
+    const _mData = {id:'',reqRef,name,phone,model,year,plate,status:'pending',source:'member-form',createdAt:serverTimestamp(),date:new Date().toISOString().split('T')[0]};
+    if(!_v2) _mData.licenseData = licenseData; // القواعد القديمة فقط
+    const _mRef = await addDoc(collection(db,'members'),_mData);
+    if(_v2){
+      // صورة الرخصة في مجموعة خاصة لا يقرؤها إلا الأدمن
+      for(let _t=0;_t<2;_t++){ try{ await setDoc(doc(db,'member_private',_mRef.id),{licenseData:licenseData,createdAt:serverTimestamp()}); break; }catch(_pe){} }
+    }
     showSuccess(name,reqRef);
     try{sendNotification("admin","👤 طلب عضوية جديد","الاسم: "+name+" | "+model+" "+year,{type:"member_request",reqRef:reqRef});}catch(ne){}
   }catch(e){showError('حدث خطأ، يرجى المحاولة مرة أخرى');}
@@ -414,15 +456,18 @@ window.doMemberLogin = async function() {
   try {
     const snap = await getDocs(query(collection(db,'members'), where('id','==',pegId)));
     var found = null;
+    var _noPassMsg = false;
+    var hashed = await hashPass(passInput);
+    if (!hashed) { showToast('خطأ في النظام — يرجى المحاولة مجدداً','error'); return; }
     for (const d of snap.docs) {
       var data = d.data();
       if (data.id === pegId && data.status === 'active') {
-        if (data.password && data.password.length >= 6) {
-          var hashed = await hashPass(passInput);
-          if (!hashed) { showToast('خطأ في النظام — يرجى المحاولة مجدداً','error'); return; }
-          // المطابقة بالهاش فقط (تم إغلاق ثغرة المطابقة بأرقام الهاش)
-            if (data.password === hashed) {
+        // الدخول بكلمة المرور فقط — أُلغي الدخول برقم الهاتف لأنه ليس سراً
+        if (!data.password && !(await _rulesV2())) { _noPassMsg = true; break; }
+        {
+            if (await _memberVerifyAndBind(d.id, data, pegId, hashed)) {
               found = { docId: d.id, ...data };
+              delete found.password;
               // تسجيل بصمة تلقائي بعد login ناجح (بدون confirm)
               if(found && found.id){
                 setTimeout(async function(){
@@ -434,17 +479,13 @@ window.doMemberLogin = async function() {
                 }, 1200);
               }
             }
-        } else {
-          var storedPhone = (data.phone || '').replace(/\D/g,'');
-          var inputDigits = passInput.replace(/\D/g,'');
-          var inputClean  = inputDigits.replace(/^0+/,'');
-          if (inputDigits.length >= 8 && (
-              storedPhone === inputDigits ||
-              (inputClean.length > 0 && storedPhone.endsWith(inputClean)) ||
-              (storedPhone.length > 0 && inputDigits.endsWith(storedPhone))
-          )) { found = { docId: d.id, ...data }; }
         }
+        break;
       }
+    }
+    if (_noPassMsg) {
+      errEl.textContent = '⚠️ لا توجد كلمة مرور لحسابك بعد — اضغط «نسيت كلمة المرور» لطلب كلمة مرور جديدة';
+      errEl.classList.add('show'); return;
     }
     if (!found) {
       recordFail(pegId);
@@ -502,6 +543,7 @@ window.toggleLoginPass = function() {
 
 window.doMemberLogout = function() {
   stopMemberInactivityWatcher();
+  try { window._unbindMemberSession(); } catch(_ub) {}
   try{if(window._memberNotifUnsub){window._memberNotifUnsub();window._memberNotifUnsub=null;}}catch(_e){}
   window._memberSession = null;
   document.getElementById('member-dashboard').style.display = 'none';
@@ -552,8 +594,8 @@ window.doMemberForgot = async function() {
       var mName  = (foundMember && foundMember.name)  ? foundMember.name  : '';
       var mPhone = (foundMember && foundMember.phone) ? foundMember.phone : '';
       await sendNotification('admin','🔑 طلب Reset كلمة المرور',
-        'العضو: '+mName+' | رقم العضوية: '+pegId+' | الهاتف: '+mPhone,
-        {type:'member_reset_request',pegId:pegId,memberName:mName,memberPhone:mPhone});
+        'العضو: '+mName+' | رقم العضوية: '+pegId,
+        {type:'member_reset_request',pegId:pegId,memberName:mName});
     } catch(ne) {}
   } catch(e) {
     errEl.textContent = '❌ خطأ: ' + e.message;
@@ -663,17 +705,17 @@ window.loadMemberDashOffers = async function() {
         + '<div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:6px">'
         + '<div>'
         + '<div style="font-size:15px;font-weight:900;color:white">'+(esc(o.title)||esc(o.storeName)||'')
-          + (o.discount ? ' <span style="color:var(--gold);font-size:13px">'+o.discount+'% خصم</span>' : '')
+          + (o.discount ? ' <span style="color:var(--gold);font-size:13px">'+esc(o.discount)+'% خصم</span>' : '')
           + '</div>'
         + '<div style="font-size:12px;color:var(--text-muted);margin-top:2px">🏪 '+(esc(o.storeName)||'')+(o.category?' | '+esc(o.category):'')+'</div>'
         + (o.description ? '<div style="font-size:12px;margin-top:4px;color:rgba(255,255,255,0.7)">'+esc(o.description)+'</div>' : '')
         + '<div style="font-size:11px;color:var(--text-muted);margin-top:4px">'
-        + (o.offerType==='date' ? '⏱️ حتى: '+o.offerEndDate
+        + (o.offerType==='date' ? '⏱️ حتى: '+esc(o.offerEndDate)
           : o.offerType==='qty'
             ? '📦 متبقي: <span style="color:var(--gold);font-weight:900">'+(parseInt(o.offerQtyRemaining)||parseInt(o.offerQty)||0)+'</span>'
               +(o.offerQtyInit?' / '+(parseInt(o.offerQtyInit)||0)+' إجمالي' : '')
             : '')
-        + (o.installOption ? ' | 🔧 '+o.installOption : '')
+        + (o.installOption ? ' | 🔧 '+esc(o.installOption) : '')
         + '</div>'
         + '</div>'
         + '<span style="background:rgba(39,174,96,0.15);color:#27ae60;border:1px solid rgba(39,174,96,0.3);padding:3px 10px;border-radius:20px;font-size:11px;flex-shrink:0">متاح</span>'
@@ -736,22 +778,22 @@ window.loadMemberDashOrders = async function() {
         + '<span style="font-size:13px;font-weight:700;color:white">'+(esc(o.storeName)||esc(o.vendorId)||'')+'</span>'
         + (o.offerTitle?'<div style="display:inline-flex;align-items:center;gap:4px;margin-top:3px;padding:3px 8px;border-radius:6px;background:rgba(201,168,76,0.1);border:1px solid rgba(201,168,76,0.25)">'
           +'<span style="font-size:11px;font-weight:800;color:var(--gold)">🏷️ '+esc(o.offerTitle)+'</span>'
-          +(o.offerDiscount?'<span style="font-size:10px;color:#00C864;font-weight:700"> '+o.offerDiscount+'% خصم</span>':'')
+          +(o.offerDiscount?'<span style="font-size:10px;color:#00C864;font-weight:700"> '+esc(o.offerDiscount)+'% خصم</span>':'')
           +'</div>':'')
         + '</div>'
         + '<span style="font-size:12px;color:'+stColor+';font-weight:700">'+st+'</span>'
         + '</div>'
         + '</div>'
         + '<div style="font-size:12px;color:var(--text-muted)">نوع الطلب: '+(esc(o.orderType)||'')+'</div>'
-        + '<div style="font-size:11px;color:rgba(255,255,255,0.25);margin-top:2px">'+(o.date||'')+'</div>'
+        + '<div style="font-size:11px;color:rgba(255,255,255,0.25);margin-top:2px">'+esc(o.date||'')+'</div>'
         + dlvBadge
         + '<div class="order-detail" style="display:none;margin-top:10px;padding-top:10px;border-top:1px solid rgba(255,255,255,0.06)">'
-        + '<div style="font-size:12px;color:var(--text-muted);margin-bottom:4px">رقم الطلب: <span style="color:white">'+(o.orderId||o.docId||'—')+'</span></div>'
+        + '<div style="font-size:12px;color:var(--text-muted);margin-bottom:4px">رقم الطلب: <span style="color:white">'+esc(o.orderId||o.docId||'—')+'</span></div>'
         + '<div style="font-size:12px;color:var(--text-muted);margin-bottom:4px">التاجر: <span style="color:white">'+(esc(o.storeName)||'—')+'</span></div>'
         + '<div style="font-size:12px;color:var(--text-muted);margin-bottom:4px">نوع الطلب: <span style="color:white">'+(esc(o.orderType)||'—')+'</span></div>'
         + '<div style="font-size:12px;color:var(--text-muted);margin-bottom:4px">الحالة: <span style="color:'+stColor+';font-weight:700">'+st+'</span></div>'
         + (isAcc ? '<div style="font-size:12px;color:var(--text-muted);margin-bottom:4px">التسليم: <span style="color:'+dColor+';font-weight:700">'+dText+'</span></div>' : '')
-        + '<div style="font-size:12px;color:var(--text-muted)">تاريخ الطلب: <span style="color:white">'+(o.date||'—')+'</span></div>'
+        + '<div style="font-size:12px;color:var(--text-muted)">تاريخ الطلب: <span style="color:white">'+esc(o.date||'—')+'</span></div>'
         + '</div>'
         + '</div>';
     }).join('');
@@ -820,7 +862,7 @@ window.loadMemberDashRatings = async function() {
       return;
     }
     container.innerHTML = vendors.map(function(v) {
-      var myStars = myRatings[v.id] || 0;
+      var myStars = parseInt(myRatings[v.id]) || 0;
       var safeVid2 = (v.id||'').replace(/"/g,'');
       var safeVdocId = (v.docId||'').replace(/"/g,'');
       var stars = [1,2,3,4,5].map(function(s){
@@ -862,8 +904,8 @@ window.updateMemberPassword = async function() {
   var sucEl      = document.getElementById('msettings-pass-success');
   errEl.classList.remove('show');
   sucEl.style.display = 'none';
-  if (!newPass || newPass.length < 6) {
-    errEl.textContent = '⚠️ كلمة المرور يجب أن تكون 6 أرقام على الأقل';
+  if (!newPass || newPass.length < 8) {
+    errEl.textContent = '⚠️ كلمة المرور يجب أن تكون 8 أحرف على الأقل';
     errEl.classList.add('show'); return;
   }
   if (newPass !== confirmPass) {
@@ -872,8 +914,14 @@ window.updateMemberPassword = async function() {
   }
   try {
     var hashedNew = await hashPass(newPass);
-    await updateDoc(doc(db,'members',m.docId), { password: hashedNew });
-    window._memberSession.password = hashedNew;
+    if (!hashedNew) throw new Error('المتصفح لا يدعم التشفير');
+    if (await _rulesV2()) {
+      await updateDoc(doc(db,'member_secrets',m.docId), { hash: hashedNew, updatedAt: serverTimestamp() });
+      try { await _bindMemberSession(m.docId, m.id, hashedNew); } catch(_rb) {}
+      try { await updateDoc(doc(db,'members',m.docId), { password: deleteField() }); } catch(_rp) {}
+    } else {
+      await updateDoc(doc(db,'members',m.docId), { password: hashedNew });
+    }
     sucEl.style.display = 'block';
     document.getElementById('msettings-newpass').value     = '';
     document.getElementById('msettings-confirmpass').value = '';
@@ -955,11 +1003,8 @@ async function checkRatingsEnabled() {
   const active = document.getElementById('ratings-active-box');
   var enabled = false;
   try {
-    const res = await fetch('https://firestore.googleapis.com/v1/projects/proton-egypt-official/databases/(default)/documents/app_config/ratingsEnabled?key=AIzaSyAxc-i2-VmE14fhFCdf-vGi2GaRzg1VqoQ&t='+Date.now(), {cache:'no-store'});
-    if(res.ok) {
-      const data = await res.json();
-      enabled = data?.fields?.value?.booleanValue === true;
-    }
+    const _rs = await getDoc(doc(db,'app_config','ratingsEnabled'));
+    enabled = _rs.exists() && _rs.data().value === true;
   } catch(e) { enabled = false; }
   // تحديث UI إذا كانت العناصر موجودة (tab ratings الخارجي)
   if(locked && active) {
@@ -1071,6 +1116,12 @@ function showRatingsError(msg){ const el=document.getElementById('ratings-error'
 window._bioApplyCompleteLogin = async function(pegId){
   try{
     await _authReady;
+    if (await _rulesV2()) {
+      try {
+        const _s = await getDoc(doc(db,'sessions',_auth.currentUser.uid+'_m'));
+        if (!_s.exists() || _s.data().pid !== pegId) return {ok:false, reason:'not_found'};
+      } catch(_se) { return {ok:false, reason:'not_found'}; }
+    }
     const snap = await getDocs(query(collection(db,'members'), where('id','==',pegId)));
     var found = null;
     for (const d of snap.docs) {
@@ -2177,13 +2228,13 @@ function renderVendorsDir() {
   // Render
   var html = '';
   groupOrder.forEach(function(region) {
-    html += '<div class="vdir-region-title">📍 ' + region + '</div>';
+    html += '<div class="vdir-region-title">📍 ' + esc(region) + '</div>';
     groups[region].forEach(function(v) {
       var phone = (v.phone||'').replace(/^20/,'0');
       var _wd = (v.phone||'').replace(/\D/g,''); if(_wd.indexOf('00')===0) _wd=_wd.slice(2); if(_wd.charAt(0)==='0' && _wd.length<=11) _wd='20'+_wd.slice(1); else if(_wd.length===10 && _wd.charAt(0)==='1') _wd='20'+_wd;
       var waLink = 'https://wa.me/' + _wd;
       var mapsLink = (v.lat && v.lng)
-        ? 'https://www.google.com/maps?q=' + v.lat + ',' + v.lng
+        ? 'https://www.google.com/maps?q=' + encodeURIComponent(v.lat) + ',' + encodeURIComponent(v.lng)
         : 'https://www.google.com/maps/search/' + encodeURIComponent(v.storeName||'');
       var icon = VDIR_ICONS[v.category] || '🏪';
       var distBadge = v._dist !== null
@@ -2193,15 +2244,15 @@ function renderVendorsDir() {
         + '<div class="vdir-card-top">'
         + '<div class="vdir-avatar">' + icon + '</div>'
         + '<div style="flex:1">'
-        + '<div class="vdir-name">' + (v.storeName||'') + '</div>'
-        + '<div class="vdir-cat">' + (v.category||'') + '</div>'
+        + '<div class="vdir-name">' + esc(v.storeName||'') + '</div>'
+        + '<div class="vdir-cat">' + esc(v.category||'') + '</div>'
         + '</div>'
         + distBadge
         + '</div>'
         + '<div class="vdir-actions">'
-        + '<a href="' + waLink + '" target="_blank" rel="noopener noreferrer" class="vdir-btn-phone">📞 ' + phone + '</a>'
+        + '<a href="' + esc(waLink) + '" target="_blank" rel="noopener noreferrer" class="vdir-btn-phone">📞 ' + esc(phone) + '</a>'
         + (v.lat && v.lng
-          ? '<a href="' + mapsLink + '" target="_blank" rel="noopener noreferrer" class="vdir-btn-map">📍 الموقع</a>'
+          ? '<a href="' + esc(mapsLink) + '" target="_blank" rel="noopener noreferrer" class="vdir-btn-map">📍 الموقع</a>'
           : '')
         + '</div>'
         + '</div>';

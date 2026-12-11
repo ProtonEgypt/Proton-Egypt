@@ -525,19 +525,23 @@ window.doLogin = async function() {
   if (!pass) { showLoginError(t('error')); return; }
   const bfChk = checkAdminBF();
   if (!bfChk.ok) { showLoginError(bfChk.msg); return; }
-  // تحميل الحسابات من Firestore (hash فقط — بدون كلمات مرور أو حسابات احتياطية في الكود)
-  try {
-    await window._loadAdminAccounts();
-  } catch(_de) {
-    showLoginError('تعذر تحميل حسابات الإدارة. حاول مرة أخرى بعد التحقق من الاتصال ❌');
-    return;
+  // r9: الدخول عبر Firebase Auth أولاً (حساب الأدمن الحقيقي). قائمة الهاشات (adminAccounts)
+  // للحسابات القديمة/المساعدين فقط، ولم تعد مقروءة لغير الأدمن في القواعد الجديدة.
+  let user = null, _secOk = null;
+  try { _secOk = await window._adminSecureSignIn(pass); } catch(_se) { _secOk = false; }
+  if (_secOk === true) {
+    user = { role:'admin', label:'👑 أدمن' };
+    try {
+      await window._loadAdminAccounts();
+      const _a = Object.keys(PASSWORDS).map(function(k){ return PASSWORDS[k]; }).find(function(a){ return a && a.role === 'admin'; });
+      if (_a) user = { role:'admin', label:_a.label || '👑 أدمن' };
+    } catch(_la) {}
+  } else {
+    let _loaded = false;
+    try { await window._loadAdminAccounts(); _loaded = Object.keys(PASSWORDS).length > 0; } catch(_de) {}
+    if (_loaded) user = PASSWORDS[await hashPass(pass)] || null;
+    else if (_secOk === null) { showLoginError('تعذر تحميل حسابات الإدارة. حاول مرة أخرى بعد التحقق من الاتصال ❌'); return; }
   }
-  if (Object.keys(PASSWORDS).length === 0) {
-    showLoginError('لا توجد حسابات إدارة مهيأة في Firebase ❌');
-    return;
-  }
-  const _loginHash = await hashPass(pass);
-  const user = PASSWORDS[_loginHash];
   if (!user) {
     _adminBFAttempts.count++; _bfSaveAdmin();
     try { logActivity('محاولة دخول فاشلة', 'unknown', 'كلمة مرور خاطئة — ' + new Date().toLocaleString('ar-EG')); } catch(e2){}
@@ -561,12 +565,8 @@ window.doLogin = async function() {
       label: user.label
     }));
   } catch(_si){}
-  // الدخول الآمن (Firebase Auth) — خامل ما لم يُنشأ المستند app_config/adminAuth
-  if (user.role === 'admin') {
-    try {
-      const _sec = await window._adminSecureSignIn(pass);
-      if (_sec === false) showToast('⚠️ تعذّر تفعيل الدخول الآمن (Firebase) — تأكد أن كلمة المرور نفسها كلمة حساب Firebase','error');
-    } catch(_se) {}
+  if (user.role === 'admin' && _secOk === false) {
+    showToast('⚠️ تعذّر تفعيل الدخول الآمن (Firebase) — تأكد أن كلمة المرور نفسها كلمة حساب Firebase','error');
   }
   try{if(window.Notification&&Notification.permission==='default')Notification.requestPermission();}catch(_np){}
   showApp(); loadAll(); window.loadRatingsSettings();
@@ -671,10 +671,13 @@ window.verifyAdminPassPhrase = async function() {
   const btn = document.getElementById('cap-verify-btn');
   if (btn) { btn.disabled = true; btn.textContent = '…'; }
   try {
-    // التحقق من الباسورد عبر hash مقارنةً بـ adminAccounts في Firestore
-    await window._loadAdminAccounts();
-    const _phraseHash = await hashPass(phrase);
-    if (!PASSWORDS[_phraseHash] || PASSWORDS[_phraseHash].role !== 'admin') {
+    // r9: التحقق عبر حساب Firebase للأدمن أولاً، ثم عبر hash في adminAccounts
+    let _capOk = false;
+    if (window._adminSecure) { try { _capOk = await window._adminCheckFirebasePass(phrase); } catch(_v) {} }
+    if (!_capOk) {
+      try { await window._loadAdminAccounts(); const _phraseHash = await hashPass(phrase); _capOk = !!(PASSWORDS[_phraseHash] && PASSWORDS[_phraseHash].role === 'admin'); } catch(_lh) {}
+    }
+    if (!_capOk) {
       err.textContent = '❌ الباسورد الحالي غير صحيح';
       err.style.display = 'block';
       document.getElementById('cap-phrase').value = '';
@@ -703,12 +706,14 @@ window.doChangeAdminPass = async function() {
   const err = document.getElementById('cap-error2');
   err.style.display = 'none';
   if (!newPass || !confirmPass) { err.textContent = '⚠️ يرجى تعبئة جميع الحقول'; err.style.display = 'block'; return; }
-  if (newPass.length < 6) { err.textContent = '⚠️ الباسورد يجب أن يكون 6 أحرف على الأقل'; err.style.display = 'block'; return; }
+  if (newPass.length < 10) { err.textContent = '⚠️ الباسورد يجب أن يكون 10 أحرف على الأقل (والأفضل 12 فأكثر)'; err.style.display = 'block'; return; }
   if (newPass !== confirmPass) { err.textContent = '⚠️ الباسورد وتأكيده غير متطابقين'; err.style.display = 'block'; return; }
   try {
+    // تغيير كلمة مرور حساب Firebase للأدمن (نفس كلمة الدخول)
+    if (window._adminSecure) await window._adminUpdateFirebasePass(newPass);
     // حفظ hash الباسورد الجديد في adminAccounts (بدون كلمة مرور نصية)
     const _newAdminHash = await hashPass(newPass);
-    const _acDoc = await _fsGetDocRaw('app_config','adminAccounts').catch(()=>null);
+    const _acDoc = await _fsGetDocRaw('app_config','adminAccounts');
     const _acList = _acDoc ? (_acDoc.accounts||[]) : [];
     const _acIdx  = _acList.findIndex(a => a.role === 'admin');
     if (_acIdx !== -1) { _acList[_acIdx] = { hash:_newAdminHash, role:'admin', label:_acList[_acIdx].label||'👑 أدمن' }; }
@@ -807,6 +812,66 @@ window.verifyDevPassword = async function() {
   } catch(e) { showToast('خطأ في الاتصال: '+e.message,'error'); }
 };
 
+// ══ r9: ترحيل الأمان — ينقل الهاشات إلى *_secrets وصور الرخص إلى member_private ══
+// آمن للتكرار: لا يحذف الحقل القديم إلا بعد نجاح الكتابة في المكان الجديد.
+window.runSecurityMigration = async function() {
+  const out = document.getElementById('secmig-result');
+  const say = function(s){ if(out) out.textContent = s; };
+  if (!window._adminSecure) { showToast('⛔ يتطلب الدخول الآمن 🔐 (Firebase)','error'); return; }
+  if (!(await window._adminRulesV2())) { say('⚠️ القواعد الجديدة (r9) غير منشورة بعد. انشر firestore.rules أولاً ثم أعد المحاولة.'); return; }
+  if (!confirm('نقل هاشات كلمات المرور وصور الرخص إلى المجموعات المحمية؟\n(خذ نسخة احتياطية أولاً)')) return;
+  showLoading(true);
+  const st = { mSec:0, mLic:0, vSec:0, cleaned:0, noPass:0, errors:0 };
+  try {
+    say('جارٍ القراءة…');
+    const [members, vendors, mSecs, vSecs, mPriv] = await Promise.all([
+      _fsGetCollection('members'), _fsGetCollection('vendors'),
+      _fsGetCollection('member_secrets'), _fsGetCollection('vendor_secrets'), _fsGetCollection('member_private')
+    ]);
+    const hasMS = new Set(mSecs.map(d=>d.docId)), hasVS = new Set(vSecs.map(d=>d.docId)), hasMP = new Set(mPriv.map(d=>d.docId));
+    const isHash = function(h){ return typeof h === 'string' && /^[0-9a-f]{32}$/.test(h); };
+    for (const m of members) {
+      try {
+        const drop = [];
+        if (m.password) {
+          if (!hasMS.has(m.docId)) {
+            const h = isHash(m.password) ? m.password : await hashPass(String(m.password));
+            await _fsSet('member_secrets', m.docId, { hash: h, updatedAt: new Date() }); st.mSec++; hasMS.add(m.docId);
+          }
+          drop.push('password');
+        }
+        if (m.licenseData) {
+          if (!hasMP.has(m.docId)) { await _fsSet('member_private', m.docId, { licenseData: m.licenseData, createdAt: new Date() }); st.mLic++; hasMP.add(m.docId); }
+          drop.push('licenseData');
+        }
+        if (drop.length) { await _fsDeleteFields('members', m.docId, drop); st.cleaned++; }
+        if (m.status === 'active' && !hasMS.has(m.docId)) st.noPass++;
+      } catch(e) { st.errors++; }
+      say('أعضاء: ' + st.mSec + ' هاش، ' + st.mLic + ' رخصة…');
+    }
+    for (const v of vendors) {
+      try {
+        if (v.password) {
+          if (!hasVS.has(v.docId)) {
+            const h = isHash(v.password) ? v.password : await hashPass(String(v.password));
+            await _fsSet('vendor_secrets', v.docId, { hash: h, updatedAt: new Date() }); st.vSec++; hasVS.add(v.docId);
+          }
+          await _fsDeleteFields('vendors', v.docId, ['password']); st.cleaned++;
+        } else if (v.password === '') {
+          await _fsDeleteFields('vendors', v.docId, ['password']);
+        }
+      } catch(e) { st.errors++; }
+    }
+    await logActivity('ترحيل الأمان', 'r9', JSON.stringify(st));
+    say('✅ انتهى الترحيل\n• هاشات أعضاء نُقلت: ' + st.mSec + '\n• صور رخص نُقلت: ' + st.mLic
+      + '\n• هاشات تجار نُقلت: ' + st.vSec + '\n• مستندات نُظّفت: ' + st.cleaned
+      + '\n• أعضاء نشطون بلا كلمة مرور: ' + st.noPass + (st.noPass ? ' (يدخلون عبر «نسيت كلمة المرور» ثم Reset من اللوحة)' : '')
+      + '\n• أخطاء: ' + st.errors);
+    await loadAll();
+  } catch(e) { say('❌ خطأ: ' + e.message); }
+  showLoading(false);
+};
+
 window.openFactoryReset = function() {
   closeModal('dev-privacy-modal');
   document.getElementById('fr-step1').style.display = 'block';
@@ -853,7 +918,7 @@ async function executeFactoryReset() {
   document.getElementById('fr-step2').style.display = 'none';
   document.getElementById('fr-step3').style.display = 'block';
   const msg = document.getElementById('fr-progress-msg');
-  const collections = ['members','vendors','offers','offer_requests','activity_log','ratings','notifications'];
+  const collections = ['members','vendors','offers','offer_requests','activity_log','ratings','notifications','member_secrets','vendor_secrets','member_private','sessions'];
   for(const col of collections) {
     msg.textContent = `جارٍ حذف ${col}…`;
     try {
@@ -885,7 +950,7 @@ async function executeFactoryReset() {
 window.doBackup = async function() {
   try {
     showToast('جارٍ تحضير النسخة الاحتياطية...', 'info');
-    const cols = ['members','vendors','offers','offer_requests','activity_log','ratings','settings','notifications'];
+    const cols = ['members','vendors','offers','offer_requests','activity_log','ratings','settings','notifications','member_secrets','vendor_secrets','member_private'];
     const backup = { version: 1, date: new Date().toISOString(), data: {} };
     for (const col of cols) {
       backup.data[col] = [];
@@ -940,13 +1005,13 @@ window.doRestoreBackup = async function(event) {
       } catch(_ge) {}
       for (const item of items) {
         try {
-          const _id = item.docId || item._id || item.id;
-          if (!_id) continue;
+          const _id = item.docId || item._id;
+          if (!_id || !/^[A-Za-z0-9_-]{1,128}$/.test(String(_id))) { skipped++; continue; }
           if (existingIds.includes(_id)) { skipped++; continue; }
-          // كتابة عبر Firestore REST API
+          // كتابة عبر Firestore REST API (الحقل id = رقم العضوية/التاجر ويجب أن يبقى)
           const docData = Object.assign({}, item);
           delete docData._id;
-          delete docData.id;
+          delete docData.docId;
           const writeUrl = _FS_BASE + '/' + col + '/' + _id + '?key=' + _FS_KEY;
           // تحويل البيانات لصيغة Firestore REST
           function toFsValue(v) {
@@ -955,6 +1020,9 @@ window.doRestoreBackup = async function(event) {
             if (typeof v === 'number') return Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v };
             if (typeof v === 'string') return { stringValue: v };
             if (Array.isArray(v)) return { arrayValue: { values: v.map(toFsValue) } };
+            if (typeof v === 'object' && typeof v.seconds === 'number' && Object.keys(v).every(function(k){ return k==='seconds'||k==='nanoseconds'; })) {
+              return { timestampValue: new Date(v.seconds * 1000).toISOString() };
+            }
             if (typeof v === 'object') {
               const fields = {};
               Object.keys(v).forEach(k => { fields[k] = toFsValue(v[k]); });
@@ -966,7 +1034,7 @@ window.doRestoreBackup = async function(event) {
           Object.keys(docData).forEach(k => { fields[k] = toFsValue(docData[k]); });
           const resp = await fetch(writeUrl, {
             method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
+            headers: await _fsHeaders(),
             body: JSON.stringify({ fields })
           });
           if (resp.ok) { restored++; } else { skipped++; }
@@ -1084,6 +1152,29 @@ async function _fsAuthHeaders(){ await _ensureToken(); const ac=await _getAcHead
   async function _fsDelete(col,id){const r=await fetch(_FS_BASE+'/'+col+'/'+id+'?key='+_FS_KEY,{method:'DELETE',headers:await _fsAuthHeaders()});if(!r.ok&&r.status!==404){const e=await r.json().catch(()=>({}));throw new Error((e.error&&e.error.message)||r.status);}}
   async function _fsGetDocRaw(col,id){const r=await fetch(_FS_BASE+'/'+col+'/'+id+'?key='+_FS_KEY,{headers:await _fsAuthHeaders()});if(r.status===404)return null;if(!r.ok)throw new Error('FS HTTP '+r.status);const d=await r.json();return d.fields?_fsParseDoc(d):null;}
   async function _fsGetCollection(collName){const docs=[];let pt=null;const _h=await _fsAuthHeaders();do{let url=_FS_BASE+'/'+collName+'?key='+_FS_KEY+'&pageSize=300';if(pt)url+='&pageToken='+encodeURIComponent(pt);const res=await fetch(url,{headers:_h});if(!res.ok)throw new Error('Firestore HTTP '+res.status+' ('+collName+')');const data=await res.json();(data.documents||[]).forEach(d=>docs.push(_fsParseDoc(d)));pt=data.nextPageToken||null;}while(pt);return docs;}
+  async function _fsDeleteFields(col,id,keys){const mask=keys.map(k=>'updateMask.fieldPaths='+encodeURIComponent(k)).join('&');const r=await fetch(_FS_BASE+'/'+col+'/'+id+'?key='+_FS_KEY+'&'+mask+'&currentDocument.exists=true',{method:'PATCH',headers:await _fsHeaders(),body:JSON.stringify({fields:{}})});if(!r.ok&&r.status!==404&&r.status!==400){const e=await r.json().catch(()=>({}));throw new Error((e.error&&e.error.message)||r.status);}}
+  // r9: هل قواعد Phase B1 منشورة؟ (في القواعد الجديدة يقرأ الأدمن sessions، وفي القديمة تُرفض)
+  let _rulesV2Cache = null;
+  async function _rulesV2(){
+    if(_rulesV2Cache !== null) return _rulesV2Cache;
+    try{
+      const r=await fetch(_FS_BASE+'/sessions/__probe__?key='+_FS_KEY,{headers:await _fsAuthHeaders()});
+      if(r.ok||r.status===404){ _rulesV2Cache=true; return true; }
+      if(r.status===403 && window._adminSecure){ _rulesV2Cache=false; }
+    }catch(e){}
+    return false;
+  }
+  window._adminRulesV2 = _rulesV2;
+  // حفظ هاش كلمة المرور: في القواعد الجديدة داخل *_secrets (للأدمن فقط) وحذفه من المستند العام
+  async function _setSecret(kind, docId, hash){
+    const col = kind==='member' ? 'members' : 'vendors';
+    if(await _rulesV2()){
+      await _fsSet(kind+'_secrets', docId, { hash: hash, updatedAt: new Date() });
+      try { await _fsDeleteFields(col, docId, ['password']); } catch(_df) {}
+    } else {
+      await _fsPatch(col, docId, { password: hash });
+    }
+  }
   async function _fsGetDoc(collName,docId){const url=_FS_BASE+'/'+collName+'/'+docId+'?key='+_FS_KEY;const res=await fetch(url,{headers:await _fsAuthHeaders()});if(res.status===404)return{exists:()=>false,data:()=>({})};if(!res.ok)throw new Error('Firestore HTTP '+res.status);const d=await res.json();const parsed=_fsParseDoc(d);return{exists:()=>true,data:()=>parsed};}
   
 async function loadAll() {
@@ -1095,6 +1186,14 @@ async function loadAll() {
         _fsGetCollection('vendors'),
         _fsGetCollection('offers')
       ]);
+      try {
+        if (await _rulesV2()) {
+          const _priv = await _fsGetCollection('member_private');
+          const _pm = {};
+          _priv.forEach(function(p){ if(p.licenseData) _pm[p.docId] = p.licenseData; });
+          members.forEach(function(m){ if(!m.licenseData && _pm[m.docId]) m.licenseData = _pm[m.docId]; });
+        }
+      } catch(_pv) {}
       window._members = members;
       window._vendors  = vendors;
       window._offers   = offers;
@@ -1895,6 +1994,26 @@ window.viewRequest = function(docId) {
     }
     return ok;
   };
+  // يتحقق من كلمة مرور حساب Firebase للأدمن (ويجدد التوكن، لازم قبل تغيير كلمة المرور)
+  window._adminCheckFirebasePass = async function(pass) {
+    const cfg = await _fsGetDocRaw('app_config','adminAuth');
+    const email = cfg && cfg.email ? String(cfg.email).trim() : '';
+    if(!email) return false;
+    const r = await fetch('https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=AIzaSyAxc-i2-VmE14fhFCdf-vGi2GaRzg1VqoQ', {
+      method:'POST', headers:Object.assign({'Content-Type':'application/json'}, await _getAcHeader()),
+      body:JSON.stringify({ email: email, password: pass, returnSecureToken: true })
+    });
+    if(!r.ok) return false;
+    return await _adminAcceptAuth(await r.json());
+  };
+  window._adminUpdateFirebasePass = async function(newPass) {
+    const r = await fetch('https://identitytoolkit.googleapis.com/v1/accounts:update?key=AIzaSyAxc-i2-VmE14fhFCdf-vGi2GaRzg1VqoQ', {
+      method:'POST', headers:Object.assign({'Content-Type':'application/json'}, await _getAcHeader()),
+      body:JSON.stringify({ idToken: _adminAnonToken, password: newPass, returnSecureToken: true })
+    });
+    if(!r.ok){ const e = await r.json().catch(()=>({})); throw new Error('Firebase: ' + ((e.error&&e.error.message)||r.status)); }
+    await _adminAcceptAuth(await r.json());
+  };
   window._adminSecureReset = function() {
     try { sessionStorage.removeItem('admin_rt'); } catch(_s) {}
     clearInterval(_adminRefreshTimer); _adminRT = null;
@@ -2067,7 +2186,8 @@ window.viewRequest = function(docId) {
     const newId    = 'PEG-'+String(maxNum+1).padStart(5,'0');
     const pass     = generatePassword();
     const passHash = await hashPass(pass);
-    await _fsPatch('members',docId,{ status:'active', id:newId, password:passHash });
+    await _setSecret('member', docId, passHash);
+    await _fsPatch('members',docId,{ status:'active', id:newId });
     await logActivity('قبول عضو', newId, 'تم قبول العضو وتعيين رقم '+newId);
     try{
       await _fsCreate('notifications',{
@@ -2271,7 +2391,8 @@ async function approveVendor(docId) {
     const newId  = 'SRV-'+String(maxNum+1).padStart(5,'0');
     const pass   = generatePassword();
     const passHash = await hashPass(pass);
-    await _fsPatch('vendors',docId,{ status:'active', id:newId, password:passHash });
+    await _setSecret('vendor', docId, passHash);
+    await _fsPatch('vendors',docId,{ status:'active', id:newId });
     await logActivity('قبول تاجر', newId, 'تم قبول التاجر وتعيين رقم '+newId);
     await loadAll();
     const v = window._vendors.find(x=>x.docId===docId);
@@ -2323,7 +2444,8 @@ window.resetVendorPassword = async function(docId) {
     if(!vBefore){ showToast('لم يتم العثور على التاجر','error'); showLoading(false); return; }
     const pass = generatePassword();
     const passHash = await hashPass(pass);
-    await _fsPatch('vendors',docId,{ password:passHash, resetRequest:false });
+    await _setSecret('vendor', docId, passHash);
+    await _fsPatch('vendors',docId,{ resetRequest:false });
     showToast('🔑 تم توليد الباسورد الجديد','success');
     sendVendorWA({...vBefore, password:pass}, true); // WA: plain text مرة واحدة فقط
     await logActivity('Reset باسورد تاجر', vBefore.id, 'تم إعادة تعيين كلمة المرور');
@@ -2341,7 +2463,8 @@ window.approveReset = async function(docId) {
     if(!vBefore){ showToast('لم يتم العثور على التاجر','error'); showLoading(false); return; }
     const pass = generatePassword();
     const passHash = await hashPass(pass);
-    await _fsPatch('vendors',docId,{ password:passHash, resetRequest:false });
+    await _setSecret('vendor', docId, passHash);
+    await _fsPatch('vendors',docId,{ resetRequest:false });
     showToast('✅ تم إرسال الباسورد الجديد','success');
     sendVendorWA({...vBefore, password:pass}, true);
     await loadAll();
@@ -2367,13 +2490,14 @@ window.resetMemberPassword = async function(docId) {
       if (!mData) { showToast('لم يتم العثور على العضو','error'); showLoading(false); return; }
       const newPass = generatePassword();
       const newHash = await hashPass(newPass);
-      await _fsPatch('members',docId, { passwordResetRequest: false, password: newHash });
+      await _setSecret('member', docId, newHash);
+      await _fsPatch('members',docId, { passwordResetRequest: false });
       await logActivity('Reset باسورد', mData.id||docId, 'تم Reset باسورد العضو وإرسال الباسورد الجديد');
       try {
         await _fsCreate('notifications',{
           target: mData.id||docId,
           title: '🔑 تم تغيير كلمة المرور',
-          body: 'كلمة مرورك الجديدة: '+newPass+' | ادخل من رابط: https://protonegypt.github.io/Proton-Egypt/',
+          body: 'تم إرسال كلمة مرورك الجديدة على واتساب | ادخل من رابط: https://protonegypt.github.io/Proton-Egypt/',
           type: 'password_reset', read: false, createdAt: new Date().toISOString()
         });
       } catch(_ne){}
@@ -2527,11 +2651,17 @@ window.registerMemberFB = async function() {
     if(phoneExists){ showToast('⚠️ رقم الهاتف مسجل مسبقاً','error'); showLoading(false); return; }
     let licenseData='';
     if(window._licenseBase64) licenseData = await compressImage(window._licenseBase64);
-    await _fsCreate('members',{
-      id:'', name, phone, model, year, plate, email, licenseData,
+    const _v2 = await _rulesV2();
+    const _newM = {
+      id:'', name, phone, model, year, plate, email,
       status:'pending', source:'admin-panel',
       createdAt:new Date().toISOString(), date:new Date().toISOString().split('T')[0]
-    });
+    };
+    if(!_v2) _newM.licenseData = licenseData;
+    const _created = await _fsCreate('members', _newM);
+    if(_v2 && licenseData && _created && _created.name){
+      await _fsSet('member_private', _created.name.split('/').pop(), { licenseData: licenseData, createdAt: new Date() });
+    }
     await logActivity('تسجيل عضو', phone, 'تسجيل عضو جديد: '+name);
     showToast('✅ تم إضافة الطلب','success');
     resetForm(); await loadAll();
@@ -2550,14 +2680,18 @@ window.addEventListener('load', async ()=>{
       const { token, role, label, ts } = JSON.parse(saved);
       if (token && role && label && !(ts && Date.now() - ts > 8*60*60*1000)) {
         // إعادة التحقق من أن الدور/الاسم ما زالا موجودين في حسابات الإدارة (بحد أقصى 8 ثوانٍ)
+        try { await Promise.race([window._adminRestoreSecure(), new Promise(function(r){ setTimeout(r, 6000); })]); } catch(_rs) {}
+        let _accLoaded = false;
         try {
           await Promise.race([window._loadAdminAccounts(), new Promise(function(r){ setTimeout(r, 8000); })]);
           const _accs = Object.keys(PASSWORDS).map(function(k){ return PASSWORDS[k]; });
-          if (_accs.length > 0 && !_accs.some(function(u){ return u && u.role === role && u.label === label; })) {
+          _accLoaded = _accs.length > 0;
+          if (_accLoaded && !_accs.some(function(u){ return u && u.role === role && (u.label === label || role === 'admin'); })) {
             sessionStorage.removeItem('admin_logged_in'); return;
           }
         } catch(_rv) {}
-        try { await Promise.race([window._adminRestoreSecure(), new Promise(function(r){ setTimeout(r, 6000); })]); } catch(_rs) {}
+        // لا جلسة آمنة ولا حسابات مقروءة (القواعد الجديدة) → اطلب الدخول من جديد
+        if (!window._adminSecure && !_accLoaded) { sessionStorage.removeItem('admin_logged_in'); return; }
         _adminSessionToken = token;
         window._currentRole  = role;
         window._currentLabel = label;
@@ -3236,6 +3370,10 @@ nav{position:sticky;top:0;z-index:100;background:rgba(10,10,10,0.92);backdrop-fi
           📥 استعادة نسخة احتياطية
         </button>
         <input type="file" id="restore-file-input" accept=".json" style="display:none" onchange="window.doRestoreBackup(event)">
+        <button class="btn" style="width:100%;background:linear-gradient(135deg,#1d4d2b,#27ae60);border:none;color:white;padding:14px;border-radius:12px;font-size:14px;font-weight:900;cursor:pointer;margin-bottom:8px" onclick="window.runSecurityMigration()">
+          🔐 ترحيل الأمان (كلمات المرور وصور الرخص)
+        </button>
+        <div id="secmig-result" style="white-space:pre-line;font-size:11px;line-height:1.7;color:rgba(237,224,196,0.75);margin-bottom:8px"></div>
         <button class="btn" style="width:100%;background:linear-gradient(135deg,#8B0000,#c0392b);border:none;color:white;padding:14px;border-radius:12px;font-size:14px;font-weight:900;cursor:pointer;margin-bottom:8px" onclick="openFactoryReset()">
           🏭 Factory Reset — إعادة ضبط المصنع
           </button>
@@ -3263,7 +3401,7 @@ nav{position:sticky;top:0;z-index:100;background:rgba(10,10,10,0.92);backdrop-fi
             <div id="sa-test-result" style="white-space:pre-wrap;direction:rtl;text-align:right;font-size:11px;line-height:1.7;color:#EDE0C4;margin-top:8px;word-break:break-word"></div>
           </div>
           <div id="secure-status" style="text-align:center;font-size:11px;margin-top:12px;color:rgba(237,224,196,0.5)">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" style="text-align:center;font-size:10px;color:rgba(255,255,255,0.3);margin-top:10px;direction:ltr">build r8 · 2026-10-31</div>
+          <div id="build-stamp" style="text-align:center;font-size:10px;color:rgba(255,255,255,0.3);margin-top:10px;direction:ltr">build r9 · 2026-12-11</div>
         </div>
     </div>
   </div>
@@ -4201,58 +4339,286 @@ window.loadStatistics = async function() {
 
 // Firestore Rules Template
 const FIRESTORE_RULES_TEMPLATE = `rules_version = '2';
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Proton Egypt — Firestore rules, PHASE B1 (build r9, 2026-12-11)
+// مجانية بالكامل (خطة Spark): لا Cloud Functions ولا أي خدمة مدفوعة.
+//
+// الفكرة:
+//  • هاش كلمة مرور العضو/التاجر في member_secrets / vendor_secrets — لا يقرؤه إلا الأدمن.
+//  • الدخول = كتابة sessions/<uid>_m أو <uid>_v ومعها proof؛ القاعدة تقارنه بالهاش.
+//    نجاح الكتابة يعني أن كلمة المرور صحيحة، فيُربط جهاز الزائر (uid المجهول) بالحساب.
+//  • كل كتابة باسم عضو/تاجر تشترط جلسة صحيحة (تسقط تلقائياً عند تغيير كلمة المرور
+//    أو تجميد الحساب أو بعد 30 يوماً).
+//  • صور الرخص في member_private (للأدمن فقط).
+//  • حالة القبول (status) ورقم العضوية (id) لا يغيّرها إلا الأدمن.
+//
+// ما زالت مقروءة لأي مستخدم مسجّل (المرحلة B2 لاحقاً): members (الاسم/الهاتف/اللوحة)،
+// offer_requests، notifications — لأن صفحات التحقق والاستعلام تعتمد عليها حالياً.
+// ═══════════════════════════════════════════════════════════════════════════
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // settings — قراءة عامة، كتابة ممنوعة
-    match /settings/{d} {
-      allow read:  if true;
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function onlyChanged(keys) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
+    }
+
+    // ── جلسة العضو ─────────────────────────────────────────────
+    function mSessPath() {
+      return /databases/$(database)/documents/sessions/$(request.auth.uid + '_m');
+    }
+    function mSess() {
+      return get(mSessPath()).data;
+    }
+    function isMember() {
+      return signedIn()
+        && exists(mSessPath())
+        && mSess().kind == 'member'
+        && exists(/databases/$(database)/documents/member_secrets/$(mSess().docId))
+        && get(/databases/$(database)/documents/member_secrets/$(mSess().docId)).data.hash == mSess().proof
+        && get(/databases/$(database)/documents/members/$(mSess().docId)).data.status == 'active'
+        && get(/databases/$(database)/documents/members/$(mSess().docId)).data.id == mSess().pid
+        && request.time < mSess().at + duration.value(30, 'd');
+    }
+
+    // ── جلسة التاجر ────────────────────────────────────────────
+    function vSessPath() {
+      return /databases/$(database)/documents/sessions/$(request.auth.uid + '_v');
+    }
+    function vSess() {
+      return get(vSessPath()).data;
+    }
+    function isVendor() {
+      return signedIn()
+        && exists(vSessPath())
+        && vSess().kind == 'vendor'
+        && exists(/databases/$(database)/documents/vendor_secrets/$(vSess().docId))
+        && get(/databases/$(database)/documents/vendor_secrets/$(vSess().docId)).data.hash == vSess().proof
+        && get(/databases/$(database)/documents/vendors/$(vSess().docId)).data.status == 'active'
+        && get(/databases/$(database)/documents/vendors/$(vSess().docId)).data.id == vSess().pid
+        && request.time < vSess().at + duration.value(30, 'd');
+    }
+
+    // كتابة الجلسة = التحقق من كلمة المرور
+    function sessionShapeOk() {
+      return request.resource.data.keys().hasOnly(['kind', 'docId', 'pid', 'proof', 'at'])
+        && request.resource.data.keys().hasAll(['kind', 'docId', 'pid', 'proof', 'at'])
+        && request.resource.data.docId is string
+        && request.resource.data.pid is string
+        && request.resource.data.proof is string
+        && request.resource.data.at == request.time;
+    }
+    function memberSessionWriteOk(sid) {
+      return request.resource.data.kind == 'member'
+        && sid == request.auth.uid + '_m'
+        && exists(/databases/$(database)/documents/member_secrets/$(request.resource.data.docId))
+        && get(/databases/$(database)/documents/member_secrets/$(request.resource.data.docId)).data.hash == request.resource.data.proof
+        && get(/databases/$(database)/documents/members/$(request.resource.data.docId)).data.status == 'active'
+        && get(/databases/$(database)/documents/members/$(request.resource.data.docId)).data.id == request.resource.data.pid;
+    }
+    function vendorSessionWriteOk(sid) {
+      return request.resource.data.kind == 'vendor'
+        && sid == request.auth.uid + '_v'
+        && exists(/databases/$(database)/documents/vendor_secrets/$(request.resource.data.docId))
+        && get(/databases/$(database)/documents/vendor_secrets/$(request.resource.data.docId)).data.hash == request.resource.data.proof
+        && get(/databases/$(database)/documents/vendors/$(request.resource.data.docId)).data.status == 'active'
+        && get(/databases/$(database)/documents/vendors/$(request.resource.data.docId)).data.id == request.resource.data.pid;
+    }
+
+    match /sessions/{sid} {
+      allow read, delete: if isAdmin()
+        || (signedIn() && (sid == request.auth.uid + '_m' || sid == request.auth.uid + '_v'));
+      allow create, update: if signedIn() && sessionShapeOk()
+        && (memberSessionWriteOk(sid) || vendorSessionWriteOk(sid));
+    }
+
+    // قائمة الأدمن: يقرأ الحساب مستنده فقط، والإنشاء من لوحة Firebase
+    match /admins/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
       allow write: if false;
     }
 
-    // members — قراءة عامة، كتابة للأعضاء المصادق عليهم
-    match /members/{d} {
-      allow read:  if true;
-      allow create: if true;
-      allow update: if resource.data.status == request.resource.data.status
-                    || request.resource.data.keys().hasOnly(['password','passwordResetRequest','pendingChanges','changeStatus','lastLogin']);
-      allow delete: if false;
+    // إعدادات التطبيق: ثلاث وثائق عامة فقط؛ الباقي (adminAccounts, developerPassword...) للأدمن
+    match /app_config/{docId} {
+      allow read: if isAdmin()
+        || (signedIn() && docId in ['ratingsEnabled', 'fcm', 'adminAuth']);
+      allow write: if isAdmin();
     }
 
-    // vendors — قراءة عامة، كتابة محدودة
-    match /vendors/{d} {
-      allow read:  if true;
-      allow write: if true;
+    // مجموعة قديمة (قد تحتوي باسورد المطور القديم): للأدمن فقط
+    match /settings/{docId} {
+      allow read, write: if isAdmin();
     }
 
-    // offers — قراءة عامة، كتابة للتجار
-    match /offers/{d} {
-      allow read:  if true;
-      allow write: if true;
+    // ── الأعضاء ────────────────────────────────────────────────
+    match /members/{id} {
+      allow read: if signedIn();
+      allow create: if isAdmin()
+        || (signedIn()
+            && request.resource.data.status == 'pending'
+            && request.resource.data.id == ''
+            && !request.resource.data.keys().hasAny(['password', 'licenseData', 'passwordResetRequest',
+                                                     'changeStatus', 'pendingChanges', 'privacyAccepted']));
+      allow update: if isAdmin()
+        // طلب نسيت كلمة المرور (أي زائر، علامة فقط)
+        || (signedIn() && onlyChanged(['passwordResetRequest'])
+            && request.resource.data.passwordResetRequest == true)
+        // العضو نفسه: الموافقة على الخصوصية، طلب تعديل البيانات، حذف الهاش القديم
+        || (isMember() && mSess().docId == id
+            && onlyChanged(['privacyAccepted', 'privacyAcceptedAt', 'pendingChanges', 'changeStatus', 'password'])
+            && (!('password' in request.resource.data) || request.resource.data.password == resource.data.get('password', null))
+            && request.resource.data.get('changeStatus', '') in ['pending', resource.data.get('changeStatus', '')]);
+      allow delete: if isAdmin();
     }
 
-    // offer_requests — قراءة وكتابة
-    match /offer_requests/{d} {
-      allow read:  if true;
-      allow write: if true;
+    match /member_secrets/{id} {
+      allow read, delete: if isAdmin();
+      // ترحيل تلقائي عند أول دخول: مسموح فقط بنفس الهاش القديم الموجود في members
+      allow create: if isAdmin()
+        || (signedIn()
+            && request.resource.data.keys().hasOnly(['hash', 'updatedAt'])
+            && request.resource.data.hash is string
+            && request.resource.data.hash.size() == 32
+            && get(/databases/$(database)/documents/members/$(id)).data.get('password', '') == request.resource.data.hash);
+      // تغيير كلمة المرور: العضو بجلسة صحيحة (أثبت كلمة المرور الحالية)
+      allow update: if isAdmin()
+        || (isMember() && mSess().docId == id
+            && request.resource.data.keys().hasOnly(['hash', 'updatedAt'])
+            && request.resource.data.hash is string
+            && request.resource.data.hash.matches('^[0-9a-f]{32}$'));
     }
 
-    // notifications — قراءة وكتابة
-    match /notifications/{d} {
-      allow read:  if true;
-      allow write: if true;
+    // صورة الرخصة: يرفعها صاحب الطلب مرة واحدة، ويقرؤها الأدمن فقط
+    match /member_private/{id} {
+      allow read, update, delete: if isAdmin();
+      allow create: if isAdmin()
+        || (signedIn()
+            && request.resource.data.keys().hasOnly(['licenseData', 'createdAt'])
+            && request.resource.data.licenseData is string
+            && request.resource.data.licenseData.size() < 900000
+            && get(/databases/$(database)/documents/members/$(id)).data.status == 'pending');
     }
 
-    // activity_log — كتابة فقط (لا قراءة من العميل)
-    match /activity_log/{d} {
-      allow read:  if false;
-      allow write: if true;
+    // ── التجار ─────────────────────────────────────────────────
+    match /vendors/{id} {
+      allow read: if signedIn();
+      allow create: if isAdmin()
+        || (signedIn()
+            && request.resource.data.status == 'pending'
+            && request.resource.data.id == ''
+            && request.resource.data.get('password', '') == ''
+            && request.resource.data.get('resetRequest', false) == false);
+      allow update: if isAdmin()
+        || (signedIn() && onlyChanged(['resetRequest'])
+            && request.resource.data.resetRequest == true)
+        || (isVendor() && vSess().docId == id
+            && onlyChanged(['storeName', 'manager', 'phone', 'location', 'lat', 'lng', 'password'])
+            && (!('password' in request.resource.data) || request.resource.data.password == resource.data.get('password', '')));
+      allow delete: if isAdmin();
     }
 
-    // ratings — قراءة وكتابة
-    match /ratings/{d} {
-      allow read:  if true;
-      allow write: if true;
+    match /vendor_secrets/{id} {
+      allow read, delete: if isAdmin();
+      allow create: if isAdmin()
+        || (signedIn()
+            && request.resource.data.keys().hasOnly(['hash', 'updatedAt'])
+            && request.resource.data.hash is string
+            && request.resource.data.hash.size() == 32
+            && get(/databases/$(database)/documents/vendors/$(id)).data.get('password', '') == request.resource.data.hash);
+      allow update: if isAdmin()
+        || (isVendor() && vSess().docId == id
+            && request.resource.data.keys().hasOnly(['hash', 'updatedAt'])
+            && request.resource.data.hash is string
+            && request.resource.data.hash.matches('^[0-9a-f]{32}$'));
+    }
+
+    // ── العروض: التاجر يضيف (معلّق) ويعدّل ويحذف عروضه، والموافقة للأدمن ──
+    match /offers/{id} {
+      allow read: if signedIn();
+      allow create: if isAdmin()
+        || (isVendor()
+            && request.resource.data.vendorId == vSess().pid
+            && request.resource.data.status == 'pending');
+      allow update: if isAdmin()
+        || (isVendor()
+            && resource.data.vendorId == vSess().pid
+            && request.resource.data.vendorId == vSess().pid
+            && (request.resource.data.status == resource.data.status
+                || request.resource.data.status in ['pending', 'expired']));
+      allow delete: if isAdmin()
+        || (isVendor() && resource.data.vendorId == vSess().pid);
+    }
+
+    // ── طلبات الاستفادة ────────────────────────────────────────
+    match /offer_requests/{id} {
+      allow read: if signedIn();
+      allow create: if isAdmin()
+        || (isMember()
+            && request.resource.data.memberId == mSess().pid
+            && request.resource.data.status == 'pending'
+            && request.resource.data.offerId is string
+            && get(/databases/$(database)/documents/offers/$(request.resource.data.offerId)).data.status == 'active'
+            && get(/databases/$(database)/documents/offers/$(request.resource.data.offerId)).data.vendorId == request.resource.data.vendorId);
+      allow update: if isAdmin()
+        || (isMember() && resource.data.memberId == mSess().pid
+            && onlyChanged(['status'])
+            && request.resource.data.status == 'cancelled')
+        || (isVendor() && resource.data.vendorId == vSess().pid
+            && onlyChanged(['status', 'delivered'])
+            && request.resource.data.status in ['pending', 'accepted', 'approved', 'rejected', 'cancelled', 'completed']);
+      allow delete: if isAdmin()
+        || (isVendor() && resource.data.vendorId == vSess().pid);
+    }
+
+    // ── التقييمات: العضو بجلسته فقط، من 1 إلى 5 ─────────────────
+    match /ratings/{id} {
+      allow read: if signedIn();
+      allow create: if isAdmin()
+        || (isMember()
+            && request.resource.data.memberId == mSess().pid
+            && request.resource.data.stars is int
+            && request.resource.data.stars >= 1 && request.resource.data.stars <= 5);
+      allow update: if isAdmin()
+        || (isMember()
+            && resource.data.memberId == mSess().pid
+            && onlyChanged(['stars', 'date'])
+            && request.resource.data.stars is int
+            && request.resource.data.stars >= 1 && request.resource.data.stars <= 5);
+      allow delete: if isAdmin();
+    }
+
+    // ── الإشعارات: أي مستخدم ينشئ، والتعديل = "مقروء" فقط ────────
+    match /notifications/{id} {
+      allow read, create: if signedIn();
+      allow update: if isAdmin()
+        || (signedIn() && onlyChanged(['read']) && request.resource.data.read == true);
+      allow delete: if isAdmin();
+    }
+
+    // سجل النشاط: يضيف إليه الجميع ويقرؤه الأدمن فقط
+    match /activity_log/{id} {
+      allow create: if signedIn();
+      allow read, update, delete: if isAdmin();
+    }
+
+    // توكنات الإشعارات: الصفحة الرئيسية تكتبها، والأدمن يقرأ/يحذف
+    match /fcm_tokens/{id} {
+      allow create, update: if signedIn();
+      allow read, delete: if isAdmin();
+    }
+
+    // أي مجموعة غير مذكورة ممنوعة (users و backup_metadata القديمتان غير مستخدمتين)
+    match /{document=**} {
+      allow read, write: if false;
     }
   }
 }`;
@@ -4320,7 +4686,6 @@ window.loadSecurityReport = async function() {
 };
 
 // ══ FORGOT PASSWORD ════════════════════════════════════════════════
-window._FP_CODE    = 'PEOG@Recovery2026';
 window._FP_APIKEY  = 'AIzaSyAxc-i2-VmE14fhFCdf-vGi2GaRzg1VqoQ';
 window._FP_PROJECT = 'proton-egypt-official';
 
@@ -4347,24 +4712,25 @@ window.closeForgotPass = function() {
   if (m) m.style.display = 'none';
 };
 
-window.verifyFPCode = function() {
-  var val = (document.getElementById('fp-recovery-inp').value || '').trim();
+// r9: رابط إعادة تعيين من Firebase Auth إلى بريد حساب الأدمن (مجاني)، بدل رمز استرداد مكتوب داخل الكود
+window.verifyFPCode = async function() {
+  var val = (document.getElementById('fp-recovery-inp').value || '').trim().toLowerCase();
   var err = document.getElementById('fp-err1');
-  if (!val) { err.textContent='⚠️ أدخل رمز الاسترداد'; err.style.display='block'; return; }
-  if (val !== window._FP_CODE) {
-    err.textContent='❌ رمز الاسترداد غير صحيح';
-    err.style.display='block';
-    document.getElementById('fp-recovery-inp').value='';
-    document.getElementById('fp-recovery-inp').focus();
-    return;
-  }
+  if (!val || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val)) { err.textContent='⚠️ أدخل البريد الإلكتروني لحساب الأدمن'; err.style.display='block'; return; }
   err.style.display='none';
+  try {
+    await fetch('https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key=' + window._FP_APIKEY, {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ requestType:'PASSWORD_RESET', email: val })
+    });
+  } catch(e) {}
+  // نفس الرسالة دائماً حتى لا نكشف إن كان البريد مسجلاً
   document.getElementById('fp-step1').style.display='none';
-  document.getElementById('fp-step2').style.display='block';
-  setTimeout(function(){ var i=document.getElementById('fp-new-inp'); if(i)i.focus(); }, 100);
+  document.getElementById('fp-step3').style.display='block';
 };
 
-window.saveFPPass = async function() {
+window.saveFPPass = async function() { return; }; // أُلغي — الاستعادة عبر رابط Firebase
+window._legacySaveFPPassUnused = async function() {
   var newPass  = (document.getElementById('fp-new-inp').value || '').trim();
   var confirm  = (document.getElementById('fp-confirm-inp').value || '').trim();
   var err      = document.getElementById('fp-err2');
@@ -4443,13 +4809,13 @@ window.saveFPPass = async function() {
       <div style="font-family:'Rajdhani',sans-serif;font-size:18px;font-weight:700;
                   color:#C9A84C;letter-spacing:1px;">استعادة كلمة المرور</div>
       <div style="font-size:11px;color:rgba(255,255,255,0.28);margin-top:5px;">
-        أدخل رمز الاسترداد لتعيين كلمة مرور جديدة</div>
+        أدخل بريد حساب الأدمن وسيصلك رابط لتعيين كلمة مرور جديدة</div>
     </div>
     <!-- step 1: recovery code -->
     <div id="fp-step1">
       <label style="font-size:11px;color:rgba(201,168,76,0.7);display:block;
-                    margin-bottom:7px;letter-spacing:.4px;">رمز الاسترداد</label>
-      <input id="fp-recovery-inp" type="password" placeholder="أدخل رمز الاسترداد"
+                    margin-bottom:7px;letter-spacing:.4px;">البريد الإلكتروني</label>
+      <input id="fp-recovery-inp" type="email" autocomplete="email" dir="ltr" placeholder="admin@example.com"
         onkeydown="if(event.key==='Enter')window.verifyFPCode()"
         style="width:100%;background:rgba(255,255,255,0.05);border:1px solid rgba(201,168,76,0.22);
                border-radius:12px;padding:13px 16px;color:#E8E0D0;font-family:'Cairo',sans-serif;
@@ -4460,7 +4826,7 @@ window.saveFPPass = async function() {
       <button onclick="window.verifyFPCode()"
         style="width:100%;background:linear-gradient(135deg,#9A7A32,#C9A84C);color:#111;border:none;
                border-radius:12px;padding:14px;font-family:'Cairo',sans-serif;
-               font-size:15px;font-weight:900;cursor:pointer;">تحقق ←</button>
+               font-size:15px;font-weight:900;cursor:pointer;">إرسال الرابط ←</button>
     </div>
     <!-- step 2: new password -->
     <div id="fp-step2" style="display:none;">
@@ -4491,9 +4857,9 @@ window.saveFPPass = async function() {
     <!-- step 3: success -->
     <div id="fp-step3" style="display:none;text-align:center;padding:14px 0;">
       <div style="font-size:52px;margin-bottom:14px;">✅</div>
-      <div style="color:#64D864;font-size:17px;font-weight:700;margin-bottom:8px;">تم التغيير بنجاح!</div>
-      <div style="color:rgba(255,255,255,0.35);font-size:12px;margin-bottom:22px;">
-        سجّل الدخول الآن بكلمة المرور الجديدة</div>
+      <div style="color:#64D864;font-size:17px;font-weight:700;margin-bottom:8px;">تم الإرسال</div>
+      <div style="color:rgba(255,255,255,0.35);font-size:12px;margin-bottom:22px;line-height:1.8">
+        إذا كان البريد هو بريد حساب الأدمن ستصلك رسالة من Firebase خلال دقائق (راجع Spam).<br>بعد تعيين كلمة المرور الجديدة سجّل الدخول بها.</div>
       <button onclick="window.closeForgotPass()"
         style="background:linear-gradient(135deg,#9A7A32,#C9A84C);color:#111;border:none;
                border-radius:12px;padding:13px 36px;font-family:'Cairo',sans-serif;
