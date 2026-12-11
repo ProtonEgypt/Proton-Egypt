@@ -56,6 +56,14 @@ function _rulesV2(){
 async function _bindMemberSession(docId, pid, proof){
   await setDoc(doc(db,'sessions',_auth.currentUser.uid+'_m'), { kind:'member', docId:docId, pid:pid, proof:proof, at:serverTimestamp() });
 }
+// جلسة آمنة غير صالحة → دخول من جديد بدل رسالة "Missing or insufficient permissions"
+function _mPermFail(e){
+  if(!_isPermErr(e) || !window._memberSession) return false;
+  showToast('🔐 انتهت الجلسة الآمنة — سجّل الدخول مرة أخرى ثم أعد المحاولة');
+  setTimeout(function(){ try{ window.doMemberLogout(); }catch(_l){} }, 1800);
+  return true;
+}
+window._mPermFail = _mPermFail;
 window._unbindMemberSession = async function(){
   try{ if(_auth.currentUser && (await _rulesV2())) await deleteDoc(doc(db,'sessions',_auth.currentUser.uid+'_m')); }catch(e){}
 };
@@ -358,7 +366,7 @@ window.submitOfferRequest=async function(){
     closeOfferRequest();
     showToast('✅ تم إرسال طلبك! رقم الطلب: '+orderId);
     setTimeout(()=>window.checkMemberOffers(),800);
-  }catch(e){document.getElementById('req-modal-error').textContent='خطأ: '+e.message;document.getElementById('req-modal-error').style.display='block';}
+  }catch(e){if(_mPermFail(e)){closeOfferRequest();return;}document.getElementById('req-modal-error').textContent='خطأ: '+e.message;document.getElementById('req-modal-error').style.display='block';}
 };
 window.cancelOfferRequest=async function(reqDocId,offerId){
   await _authReady;
@@ -367,7 +375,7 @@ window.cancelOfferRequest=async function(reqDocId,offerId){
     await updateDoc(doc(db,'offer_requests',reqDocId),{status:'cancelled'});
     showToast('✅ تم إلغاء الطلب');
     setTimeout(()=>window.checkMemberOffers(),800);
-  }catch(e){showToast('خطأ: '+e.message);}
+  }catch(e){if(_mPermFail(e))return;showToast('خطأ: '+e.message);}
 };
 window.checkOrderStatus=async function(){
   await _authReady;
@@ -892,7 +900,7 @@ window.submitMemberRating = async function(vendorId, vendorDocId, stars) {
       await addDoc(collection(db,'ratings'), { vendorId, memberId:m.id, stars, date:new Date().toISOString().split('T')[0] });
     }
     await window.loadMemberDashRatings();
-  } catch(e) { console.error(e); }
+  } catch(e) { if(!_mPermFail(e)) console.error(e); }
 };
 
 window.updateMemberPassword = async function() {
@@ -927,6 +935,7 @@ window.updateMemberPassword = async function() {
     document.getElementById('msettings-confirmpass').value = '';
     setTimeout(function(){ sucEl.style.display='none'; }, 3000);
   } catch(e) {
+    if (_mPermFail(e)) return;
     errEl.textContent = '❌ خطأ: ' + e.message;
     errEl.classList.add('show');
   }
@@ -989,7 +998,8 @@ window.requestMemberDataChange = async function() {
         );
       } catch(ne) {}
     } catch(e) {
-      errEl.textContent = '❌ خطأ: ' + e.message;
+      if (_mPermFail(e)) return;
+    errEl.textContent = '❌ خطأ: ' + e.message;
       errEl.classList.add('show');
     }
   };

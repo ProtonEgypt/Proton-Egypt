@@ -783,8 +783,21 @@ async function _vendorVerifyAndBind(docId, data, vid, proof){
 }
 async function _vendorSessionMatches(docId){
   if(!(await _vRulesV2())) return true;
-  try { const s = await _fbGetDoc(_fbDoc(db,'sessions',_fbAuth.currentUser.uid+'_v')); return s.exists() && s.data().docId === docId; }
-  catch(e){ return false; }
+  try {
+    const s = await _fbGetDoc(_fbDoc(db,'sessions',_fbAuth.currentUser.uid+'_v'));
+    if (!s.exists() || s.data().docId !== docId) return false;
+    // إعادة كتابة الجلسة بنفس الـ proof: تنجح فقط إذا كانت ما زالت صالحة (وتجدد مدتها)
+    await _bindVendorSession(docId, s.data().pid, s.data().proof);
+    window._vendorProof = s.data().proof;
+    return true;
+  } catch(e){ return false; }
+}
+// جلسة آمنة غير صالحة (بدأت قبل نشر القواعد/الترحيل، أو تغيّرت كلمة المرور) → دخول من جديد
+function _vPermFail(e){
+  if(!_isPermErrV(e) || !_vendor) return false;
+  showToast('🔐 انتهت الجلسة الآمنة — سجّل الدخول مرة أخرى ثم أعد المحاولة','error');
+  setTimeout(function(){ try{ doVendorLogout(); }catch(_l){} }, 1800);
+  return true;
 }
 const _vLoginAttempts = (function(){ try { return JSON.parse(localStorage.getItem('bf_v')||'{}') || {}; } catch(e) { return {}; } })();
 function _bfSaveV(){ try { localStorage.setItem('bf_v', JSON.stringify(_vLoginAttempts)); } catch(e) {} }
@@ -1235,7 +1248,7 @@ window.deleteSelectedOrders = async function() {
     await Promise.all(selected.map(id => _fbDeleteDoc(_fbDoc(db,'offer_requests',id))));
     showToast('✅ تم حذف ' + selected.length + ' طلب', 'success');
     await loadVendorOrders();
-  } catch(e) { showToast('❌ خطأ: ' + e.message, 'error'); }
+  } catch(e) { if(_vPermFail(e)) return; showToast('❌ خطأ: ' + e.message, 'error'); }
 };
 
 window.exportOrdersExcel = function(filter) {
@@ -1278,7 +1291,7 @@ async function markOrderDelivered(docId, delivered) {
       bdg.textContent=next; bdg.style.display=next>0?'inline-flex':'none';
     }
     await loadVendorOrders();
-  } catch(e){ showToast('خطأ: '+e.message,'error'); }
+  } catch(e){ if(_vPermFail(e)) return; showToast('خطأ: '+e.message,'error'); }
 }
 
 async function respondToOrder(docId, status, memberPhone, memberName, orderId, orderType, offerTitle, offerDiscount) {
@@ -1329,7 +1342,7 @@ async function respondToOrder(docId, status, memberPhone, memberName, orderId, o
     window.open('https://wa.me/'+phone+'?text='+msg, '_blank');
     showToast(status==='accepted'?'✅ تم قبول الطلب':'✅ تم رفض الطلب','success');
     await loadVendorOrders();
-  } catch(e){ showToast('خطأ: '+e.message,'error'); }
+  } catch(e){ if(_vPermFail(e)) return; showToast('خطأ: '+e.message,'error'); }
 }
 
 // ── إعدادات التاجر ───────────────────────────────────────────
@@ -1718,7 +1731,7 @@ async function deleteOffer(docId, idx) {
     await _fbDeleteDoc(_fbDoc(db, 'offers', docId));
     showToast('✅ تم حذف العرض', 'success');
     await loadVendorOffers();
-  } catch(e) { showToast('خطأ: '+e.message, 'error'); }
+  } catch(e) { if(_vPermFail(e)) return; showToast('خطأ: '+e.message, 'error'); }
 }
 
 async function deleteSelectedOffers() {
@@ -1733,7 +1746,7 @@ async function deleteSelectedOffers() {
     }
     showToast('✅ تم حذف العروض المحددة', 'success');
     await loadVendorOffers();
-  } catch(e) { showToast('خطأ: '+e.message, 'error'); }
+  } catch(e) { if(_vPermFail(e)) return; showToast('خطأ: '+e.message, 'error'); }
 }
 
 function editOffer(idx) {
@@ -1823,7 +1836,7 @@ async function saveEditedOffer(docId) {
     switchDashTab('offers', document.getElementById('dtab-offers'));
     document.getElementById('dtab-offers').classList.add('active');
     document.getElementById('dtab-add').classList.remove('active');
-  } catch(e) { showErr('offer-error','خطأ في الحفظ: '+e.message); }
+  } catch(e) { if(!_vPermFail(e)) showErr('offer-error','خطأ في الحفظ: '+e.message); }
   setBtn('offer-btn', false, '💾 حفظ التعديل');
 }
 
@@ -1882,7 +1895,7 @@ async function doSubmitOffer() {
     switchDashTab('offers', document.getElementById('dtab-offers'));
     document.getElementById('dtab-offers').classList.add('active');
     document.getElementById('dtab-add').classList.remove('active');
-  } catch(e) { showErr('offer-error','خطأ في الحفظ: '+e.message); }
+  } catch(e) { if(!_vPermFail(e)) showErr('offer-error','خطأ في الحفظ: '+e.message); }
   setBtn('offer-btn', false, '➕ إضافة العرض');
 }
 
