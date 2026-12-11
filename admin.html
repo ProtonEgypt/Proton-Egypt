@@ -1099,7 +1099,7 @@ window.openSettings = function() {
     if (_sac) {
       const _isA = window._currentRole === 'admin';
       _sac.innerHTML = '<div class="sac-ic">' + (_isA ? '👑' : '🤝') + '</div><div><div class="sac-name">' + esc(String(window._currentLabel||'').replace(/^(?:👑|🤝)\s*/u,'') || (_isA?'أدمن':'مساعد')) + '</div>'
-        + '<div class="sac-sub">' + (_isA ? 'أدمن — صلاحيات كاملة' : 'مساعد — عرض البيانات وإدارة العروض والإشعارات') + ' · ' + (window._adminSecure ? '🔐 دخول آمن' : '⚪ دخول غير آمن') + '</div></div>';
+        + '<div class="sac-sub">' + (_isA ? 'أدمن — صلاحيات كاملة' : 'مساعد — قبول/رفض طلبات الأعضاء والتجار والعروض') + ' · ' + (window._adminSecure ? '🔐 دخول آمن' : '⚪ دخول غير آمن') + '</div></div>';
     }
   } catch(_sa) {}
   // r11.1: كل ما ليس للأدمن يُخفى بالكلاس role-hidden (display:none !important) لأن أزرار الإعدادات عليها display:flex !important
@@ -1236,7 +1236,7 @@ async function _fsAuthHeaders(){ await _ensureToken(); const ac=await _getAcHead
   const _first = function(n){ return String(n||'').trim().split(/\s+/)[0] || ''; };
   const _same = function(a, b, keys){ return keys.every(function(k){ return String(a[k]==null?'':a[k]) === String(b[k]==null?'':b[k]); }); };
   async function _syncPublicData(report){
-    if(_syncRunning || !window._adminSecure || window._currentRole !== 'admin') return null;
+    if(_syncRunning || !window._adminSecure || (window._currentRole !== 'admin' && window._currentRole !== 'assistant')) return null;
     _syncRunning = true;
     const st = { cards:0, cardsDel:0, reqs:0, phones:0, phonesDel:0, errors:0 };
     try {
@@ -1412,7 +1412,7 @@ function renderPendingOffers() {
 }
 
 async function approveOffer(docId, vendorId) {
-  if(window._currentRole!=='admin'){ showToast('⛔ للأدمن فقط','error'); return; }
+  if(window._currentRole!=='admin' && window._currentRole!=='assistant'){ showToast('⛔ غير مسموح','error'); return; }
   try {
     await _fsPatch('offers',docId,{ status:'active' });
     await logActivity('قبول عرض', docId, 'تم قبول العرض ونشره');
@@ -1424,7 +1424,7 @@ async function approveOffer(docId, vendorId) {
 window.approveOffer = approveOffer;
 
 async function rejectOffer(docId) {
-  if(window._currentRole!=='admin'){ showToast('⛔ للأدمن فقط','error'); return; }
+  if(window._currentRole!=='admin' && window._currentRole!=='assistant'){ showToast('⛔ غير مسموح','error'); return; }
   if(!confirm('هل تريد رفض وحذف هذا العرض؟')) return;
   try {
     await _fsDelete('offers',docId);
@@ -2281,7 +2281,7 @@ window.viewRequest = function(docId) {
 
 
   async function approveMember(docId) {
-  if(window._currentRole!=='admin'){ showToast('⛔ للأدمن فقط','error'); return; }
+  if(window._currentRole!=='admin' && window._currentRole!=='assistant'){ showToast('⛔ غير مسموح','error'); return; }
   showLoading(true);
   try {
     const _mDocs = await _fsGetCollection('members').catch(()=>[]);
@@ -2314,7 +2314,7 @@ window.approveMember = approveMember;
 
 // ── رفض عضو ─────────────────────────────────────────────────
 async function rejectMember(docId) {
-  if(window._currentRole!=='admin'){ showToast('⛔ للأدمن فقط','error'); return; }
+  if(window._currentRole!=='admin' && window._currentRole!=='assistant'){ showToast('⛔ غير مسموح','error'); return; }
   showLoading(true);
   try {
     const _mBefore = window._members.find(x=>x.docId===docId);
@@ -2486,7 +2486,7 @@ window.viewVendorRequest = function(docId) {
 
 // ── VENDOR: قبول التاجر ─────────────────────────────────────
 async function approveVendor(docId) {
-  if(window._currentRole!=='admin'){ showToast('⛔ للأدمن فقط','error'); return; }
+  if(window._currentRole!=='admin' && window._currentRole!=='assistant'){ showToast('⛔ غير مسموح','error'); return; }
   showLoading(true);
   try {
     const _vDocs = await _fsGetCollection('vendors').catch(()=>[]);
@@ -2517,7 +2517,7 @@ async function deleteVendorOffers(vendorId) {
 
 // ── VENDOR: رفض التاجر ──────────────────────────────────────
 async function rejectVendor(docId) {
-  if(window._currentRole!=='admin'){ showToast('⛔ للأدمن فقط','error'); return; }
+  if(window._currentRole!=='admin' && window._currentRole!=='assistant'){ showToast('⛔ غير مسموح','error'); return; }
   showLoading(true);
   try {
     const v = window._vendors.find(x=>x.docId===docId);
@@ -3489,7 +3489,7 @@ nav{position:sticky;top:0;z-index:100;background:rgba(10,10,10,0.92);backdrop-fi
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r11.1 · 2026-12-11</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r11.2 · 2026-12-11</div>
         </div>
 
         <div class="dv-sec">
@@ -3519,7 +3519,7 @@ nav{position:sticky;top:0;z-index:100;background:rgba(10,10,10,0.92);backdrop-fi
             <div class="dv-form-title">➕ إضافة حساب</div>
             <input id="sa-new-label" class="dv-input" type="text" maxlength="40" placeholder="اسم الحساب (مثال: أحمد)">
             <select id="sa-new-role" class="dv-input">
-              <option value="assistant">🤝 مساعد — صلاحيات محدودة</option>
+              <option value="assistant">🤝 مساعد — قبول الطلبات والعروض</option>
               <option value="admin">👑 أدمن — صلاحيات كاملة</option>
             </select>
             <input id="sa-new-pass" class="dv-input" type="password" autocomplete="new-password" placeholder="كلمة المرور (10 أحرف على الأقل)">
@@ -3706,7 +3706,7 @@ select.dv-input{background:#17121f;}
       <button class="nav-tab active" onclick="showPage('dashboard',this)" data-t="dashboard">📊 لوحة التحكم</button>
       <button class="nav-tab" onclick="showPage('members',this)" data-t="members">👥 الأعضاء</button>
       <button class="nav-tab" onclick="showPage('vendors',this)">🏪 <span data-t="vendors">التجار ومقدمو الخدمات</span> <span class="notif-badge" id="reset-badge">0</span></button>
-      <button class="nav-tab admin-only" onclick="showPage('offers-admin',this)">🎁 العروض <span class="notif-badge" id="offers-badge">0</span></button>
+      <button class="nav-tab" onclick="showPage('offers-admin',this)">🎁 العروض <span class="notif-badge" id="offers-badge">0</span></button>
       <button class="nav-tab admin-only" onclick="showPage('ratings-admin',this)">⭐ التقييمات</button>
       <button class="nav-tab" onclick="showPage('activity-log',this)">📋 السجل</button>
       <button class="nav-tab admin-only" onclick="showPage('statistics',this)">📈 الإحصائيات</button>
@@ -4146,7 +4146,7 @@ select.dv-input{background:#17121f;}
         <div class="detail-item full"><label>التاريخ</label><span id="req-date"></span></div>
         <div class="detail-item full"><label>صورة الرخصة</label><img id="req-license" class="license-preview" src="" alt=""></div>
       </div>
-      <div class="modal-actions admin-only">
+      <div class="modal-actions">
         <button class="btn btn-approve" id="req-approve-btn" style="flex:1;padding:12px">✅ قبول وإصدار العضوية</button>
         <button class="btn btn-reject"  id="req-reject-btn"  style="flex:1;padding:12px">❌ رفض وحذف</button>
       </div>
@@ -4189,7 +4189,7 @@ select.dv-input{background:#17121f;}
         <div class="detail-item"><label>التاريخ</label><span id="vreq-date"></span></div>
         <div class="detail-item full"><label>الموقع</label><span id="vreq-location"></span><br><button class="btn btn-view" id="vreq-map-btn" style="margin-top:8px;display:none">📍 فتح في Google Maps</button></div>
       </div>
-      <div class="modal-actions admin-only">
+      <div class="modal-actions">
         <button class="btn btn-approve" id="vreq-approve-btn" style="flex:1;padding:12px">✅ قبول وإرسال الباسورد</button>
         <button class="btn btn-reject"  id="vreq-reject-btn"  style="flex:1;padding:12px">❌ رفض وحذف</button>
       </div>
@@ -4334,7 +4334,7 @@ window._members=[];window._vendors=[];window._licenseBase64='';window._currentCa
 const pageHistory=[];
 
 function showPage(name,btn){
-  if (window._currentRole !== 'admin' && ['statistics','offers-admin','ratings-admin'].indexOf(name) !== -1) { showToast('⛔ للأدمن فقط','error'); return; }
+  if (window._currentRole !== 'admin' && ['statistics','ratings-admin'].indexOf(name) !== -1) { showToast('⛔ للأدمن فقط','error'); return; }
   if (name === 'statistics') { setTimeout(window.loadStatistics, 50); }
   const cur=document.querySelector('.page.active');
   if(cur) pageHistory.push(cur.id.replace('page-',''));
@@ -4512,7 +4512,7 @@ window.loadStatistics = async function() {
 const FIRESTORE_RULES_TEMPLATE = `rules_version = '2';
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة (build r11, 2026-12-11)
+// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة (build r11.2, 2026-12-11)
 // مجانية بالكامل (خطة Spark): لا Cloud Functions ولا أي خدمة مدفوعة.
 //
 // الفكرة:
@@ -4656,6 +4656,11 @@ service cloud.firestore {
             && !request.resource.data.keys().hasAny(['password', 'licenseData', 'passwordResetRequest',
                                                      'changeStatus', 'pendingChanges', 'privacyAccepted']));
       allow update: if isAdmin()
+        // المساعد: قبول الطلب المعلّق فقط (الحالة + رقم العضوية + حذف الهاش القديم)
+        || (isStaff() && resource.data.status == 'pending'
+            && onlyChanged(['status', 'id', 'password'])
+            && request.resource.data.status == 'active'
+            && request.resource.data.id is string && request.resource.data.id.matches('^PEG-[0-9]{5}$'))
         // طلب نسيت كلمة المرور (أي زائر، علامة فقط)
         || (signedIn() && onlyChanged(['passwordResetRequest'])
             && request.resource.data.passwordResetRequest == true)
@@ -4666,13 +4671,18 @@ service cloud.firestore {
             && isMember() && mSess().docId == id
             && (!('password' in request.resource.data) || request.resource.data.password == resource.data.get('password', null))
             && request.resource.data.get('changeStatus', '') in ['pending', resource.data.get('changeStatus', '')]);
-      allow delete: if isAdmin();
+      allow delete: if isAdmin()
+        || (isStaff() && resource.data.status == 'pending');
     }
 
     match /member_secrets/{id} {
       allow read, delete: if isAdmin();
       // ترحيل تلقائي عند أول دخول: مسموح فقط بنفس الهاش القديم الموجود في members
       allow create: if isAdmin()
+        || (isStaff()
+            && request.resource.data.keys().hasOnly(['hash', 'updatedAt'])
+            && request.resource.data.hash.matches('^[0-9a-f]{32}$')
+            && get(/databases/$(database)/documents/members/$(id)).data.status == 'pending')
         || (signedIn()
             && request.resource.data.keys().hasOnly(['hash', 'updatedAt'])
             && request.resource.data.hash is string
@@ -4708,17 +4718,26 @@ service cloud.firestore {
             && request.resource.data.get('password', '') == ''
             && request.resource.data.get('resetRequest', false) == false);
       allow update: if isAdmin()
+        || (isStaff() && resource.data.status == 'pending'
+            && onlyChanged(['status', 'id', 'password'])
+            && request.resource.data.status == 'active'
+            && request.resource.data.id is string && request.resource.data.id.matches('^SRV-[0-9]{5}$'))
         || (signedIn() && onlyChanged(['resetRequest'])
             && request.resource.data.resetRequest == true)
         || (onlyChanged(['storeName', 'manager', 'phone', 'location', 'lat', 'lng', 'password'])
             && isVendor() && vSess().docId == id
             && (!('password' in request.resource.data) || request.resource.data.password == resource.data.get('password', '')));
-      allow delete: if isAdmin();
+      allow delete: if isAdmin()
+        || (isStaff() && resource.data.status == 'pending');
     }
 
     match /vendor_secrets/{id} {
       allow read, delete: if isAdmin();
       allow create: if isAdmin()
+        || (isStaff()
+            && request.resource.data.keys().hasOnly(['hash', 'updatedAt'])
+            && request.resource.data.hash.matches('^[0-9a-f]{32}$')
+            && get(/databases/$(database)/documents/vendors/$(id)).data.status == 'pending')
         || (signedIn()
             && request.resource.data.keys().hasOnly(['hash', 'updatedAt'])
             && request.resource.data.hash is string
@@ -4805,14 +4824,14 @@ service cloud.firestore {
     // بطاقة العضو العامة: قراءة مستند واحد برقم العضوية فقط (بدون سرد)، والكتابة للأدمن
     match /public_cards/{pid} {
       allow get: if signedIn();
-      allow list, write: if isAdmin();
+      allow list, write: if isAdmin() || isStaff();
     }
 
     // حالة طلب العضوية برقم المرجع: ينشئها صاحب الطلب عند التسجيل، ويحدّثها الأدمن
     match /request_status/{ref} {
       allow get: if signedIn();
-      allow list, update, delete: if isAdmin();
-      allow create: if isAdmin()
+      allow list, update, delete: if isAdmin() || isStaff();
+      allow create: if isAdmin() || isStaff()
         || (signedIn()
             && request.resource.data.keys().hasOnly(['reqRef', 'mdoc', 'name', 'model', 'year', 'date', 'status', 'id'])
             && request.resource.data.reqRef == ref
@@ -4825,8 +4844,8 @@ service cloud.firestore {
 
     // فهرس أرقام الهواتف لمنع التكرار: الإنشاء مرة واحدة فقط لكل رقم، ولا قراءة إلا للأدمن
     match /phone_index/{phone} {
-      allow read, update, delete: if isAdmin();
-      allow create: if isAdmin()
+      allow read, update, delete: if isAdmin() || isStaff();
+      allow create: if isAdmin() || isStaff()
         || (signedIn()
             && request.resource.data.keys().hasOnly(['kind', 'at'])
             && request.resource.data.kind == 'member'
