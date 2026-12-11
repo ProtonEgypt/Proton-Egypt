@@ -818,7 +818,16 @@ window.runSecurityMigration = async function() {
   const out = document.getElementById('secmig-result');
   const say = function(s){ if(out) out.textContent = s; };
   if (!window._adminSecure) { showToast('⛔ يتطلب الدخول الآمن 🔐 (Firebase)','error'); return; }
-  if (!(await window._adminRulesV2())) { say('⚠️ القواعد الجديدة (r9) غير منشورة بعد. انشر firestore.rules أولاً ثم أعد المحاولة.'); return; }
+  if (!(await window._adminRulesV2())) {
+    let _diag = '';
+    try {
+      const _r = await fetch(_FS_BASE + '/sessions/__probe__?key=' + _FS_KEY, { headers: await _fsAuthHeaders() });
+      const _j = await _r.json().catch(function(){ return {}; });
+      _diag = 'HTTP ' + _r.status + ' — ' + ((_j.error && (_j.error.status + ': ' + _j.error.message)) || '');
+    } catch(_de) { _diag = 'خطأ اتصال: ' + _de.message; }
+    say('⚠️ القواعد الجديدة (r9) غير منشورة بعد. انشر firestore.rules أولاً ثم أعد المحاولة.\n🔎 تشخيص: ' + _diag + '\nسرّي: ' + (window._adminSecure ? 'نعم' : 'لا'));
+    return;
+  }
   if (!confirm('نقل هاشات كلمات المرور وصور الرخص إلى المجموعات المحمية؟\n(خذ نسخة احتياطية أولاً)')) return;
   showLoading(true);
   const st = { mSec:0, mLic:0, vSec:0, cleaned:0, noPass:0, errors:0 };
@@ -3401,7 +3410,7 @@ nav{position:sticky;top:0;z-index:100;background:rgba(10,10,10,0.92);backdrop-fi
             <div id="sa-test-result" style="white-space:pre-wrap;direction:rtl;text-align:right;font-size:11px;line-height:1.7;color:#EDE0C4;margin-top:8px;word-break:break-word"></div>
           </div>
           <div id="secure-status" style="text-align:center;font-size:11px;margin-top:12px;color:rgba(237,224,196,0.5)">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" style="text-align:center;font-size:10px;color:rgba(255,255,255,0.3);margin-top:10px;direction:ltr">build r9.1 · 2026-12-11</div>
+          <div id="build-stamp" style="text-align:center;font-size:10px;color:rgba(255,255,255,0.3);margin-top:10px;direction:ltr">build r9.2 · 2026-12-11</div>
         </div>
     </div>
   </div>
