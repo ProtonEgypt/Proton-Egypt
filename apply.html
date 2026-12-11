@@ -289,6 +289,7 @@ window.submitOfferRequest=async function(){
     ? window._memberSession
     : window._currentMember;
   window._offerRequestFromDash = false;
+  if (window._memberSubExpired && window._memberSubExpired()) { showToast('⛔ اشتراكك منتهٍ — جدّد اشتراكك من «الإعدادات» لطلب العروض'); return; }
   if(!orderType){document.getElementById('req-modal-error').style.display='block';document.getElementById('req-modal-error').textContent='⚠️ يرجى اختيار نوع الطلب';return;}
   if(!member){closeOfferRequest();return;}
   const orderId='ORD-'+Date.now().toString().slice(-6);
@@ -578,6 +579,7 @@ window.openMemberDashboard = async function(fromLogin) {
   if (pendEl2) pendEl2.style.display = (m.changeStatus === 'pending') ? 'block' : 'none';
   if (dataBtn) dataBtn.disabled = (m.changeStatus === 'pending');
   try { window._applyDeletionUI(); } catch(_du) {}
+  try { window._loadMemberSub(); } catch(_ms) {}
   // load offers
   await window.loadMemberDashOffers();
   // load ratings state
@@ -840,6 +842,7 @@ window.loadMemberDashRatings = async function() {
 
 window.submitMemberRating = async function(vendorId, vendorDocId, stars) {
   await _authReady;
+  if (window._memberSubExpired && window._memberSubExpired()) { showToast('⛔ اشتراكك منتهٍ — جدّد اشتراكك من «الإعدادات» للتقييم'); return; }
   var m = window._memberSession;
   if (!m) return;
   try {
@@ -953,6 +956,84 @@ window.requestMemberDataChange = async function() {
       errEl.classList.add('show');
     }
   };
+
+
+// ══ r12: الاشتراك — عرض الحالة ورفع مستند الدفع ══════════════
+// الحساب بدون subEnd = تجريبي/قديم: ساري دائماً. المهلة بعد الانتهاء 7 أيام (نفس القواعد).
+window._memberSubEnd = function() { var m = window._memberSession || {}; var e = m.subEnd; return e ? (e.toDate ? e.toDate() : new Date(e)) : null; };
+window._memberSubExpired = function() { var e = window._memberSubEnd(); return !!e && (e.getTime() + 7*86400000) < Date.now(); };
+function _subEsc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+window._loadMemberSub = async function() {
+  await _authReady;
+  var m = window._memberSession; if (!m) return;
+  var box = document.getElementById('msub-box'), banner = document.getElementById('msub-banner');
+  var f = {}, p = {};
+  try { var fs = await getDoc(doc(db,'app_config','features')); f = fs.exists() ? fs.data() : {}; } catch(e) {}
+  var end = window._memberSubEnd();
+  if (!f.subscriptions && !end) { box.style.display = 'none'; banner.style.display = 'none'; return; }
+  box.style.display = 'block';
+  if (!end) {
+    document.getElementById('msub-status').innerHTML = '<div class="msub-st msub-test">🧪 حساب تجريبي — لا يخضع للاشتراك</div>';
+    document.getElementById('msub-pay').style.display = 'none'; banner.style.display = 'none'; return;
+  }
+  try { var ps = await getDoc(doc(db,'app_config','plans')); p = ps.exists() ? ps.data() : {}; } catch(e) {}
+  var days = Math.ceil((end - new Date()) / 86400000), lbl = end.toLocaleDateString('ar-EG');
+  var st;
+  if (m.plan === 'unpaid' && days <= 0) st = '<div class="msub-st msub-exp">⏳ عضويتك مقبولة — بانتظار دفع الاشتراك لتفعيل المزايا</div>';
+  else if (days < 0) st = '<div class="msub-st msub-exp">⛔ انتهى اشتراكك في ' + lbl + '</div>';
+  else st = '<div class="msub-st ' + (m.founder ? 'msub-found' : 'msub-ok') + '">' + (m.founder ? '⭐ عضو مؤسس — ' : '✅ ') + 'اشتراكك ساري حتى ' + lbl + ' (' + days + ' يوم)</div>';
+  document.getElementById('msub-status').innerHTML = st;
+  var showPay = days <= 30;
+  document.getElementById('msub-pay').style.display = showPay ? 'block' : 'none';
+  if (showPay) document.getElementById('msub-payinfo').textContent = '💵 قيمة الاشتراك: ' + (p.memberPrice || '—') + ' جنيه لمدة ' + (p.memberMonths || 12) + ' شهر' + (p.payInfo ? '\n' + p.payInfo : '') + '\nبعد التحويل ارفع صورة الإيصال هنا، وستتم المراجعة من الإدارة.';
+  if (days <= 14) {
+    banner.style.display = 'block';
+    banner.className = days < 0 ? 'msub-banner msub-banner-exp' : 'msub-banner';
+    banner.innerHTML = (days < 0 ? '⛔ اشتراكك منتهٍ — بعض المزايا متوقفة. ' : '⏰ اشتراكك ينتهي خلال ' + Math.max(days,0) + ' يوم. ') + '<b>اضغط للتجديد</b>';
+  } else banner.style.display = 'none';
+  try {
+    var hs = await getDocs(query(collection(db,'payment_proofs'), where('kind','==','member'), where('docId','==',m.docId)));
+    var rows = []; hs.forEach(function(d){ rows.push(d.data()); });
+    rows.sort(function(a,b){ var ta=a.createdAt&&a.createdAt.toMillis?a.createdAt.toMillis():0, tb=b.createdAt&&b.createdAt.toMillis?b.createdAt.toMillis():0; return tb-ta; });
+    window._memberHasPendingProof = rows.some(function(r){ return r.status === 'pending'; });
+    document.getElementById('msub-history').innerHTML = rows.slice(0,5).map(function(r){
+      var s = r.status === 'pending' ? '⏳ قيد المراجعة' : (r.status === 'approved' ? '✅ مقبول' : '❌ مرفوض' + (r.reason ? ' — ' + _subEsc(r.reason) : ''));
+      var d = r.createdAt && r.createdAt.toDate ? r.createdAt.toDate().toLocaleDateString('ar-EG') : '';
+      return '<div class="msub-h">' + _subEsc(r.amount) + ' ج · ' + _subEsc(r.method) + ' · ' + d + '<br>' + s + '</div>';
+    }).join('');
+  } catch(e) {}
+};
+function _readFileB64(file) { return new Promise(function(res, rej){ var fr = new FileReader(); fr.onload = function(){ res(fr.result); }; fr.onerror = rej; fr.readAsDataURL(file); }); }
+window._compressProof = async function(file) {
+  var b = await _readFileB64(file);
+  var out = await compressImage(b, 1100);
+  if (out.length > 650000) out = await compressImage(b, 800);
+  if (out.length > 650000) out = await compressImage(b, 600);
+  return out;
+};
+window.submitMemberPayment = async function() {
+  await _authReady;
+  var m = window._memberSession; if (!m) return;
+  var err = document.getElementById('msub-error'); err.classList.remove('show');
+  var amount = parseInt(document.getElementById('msub-amount').value, 10);
+  var method = document.getElementById('msub-method').value;
+  var ref = document.getElementById('msub-ref').value.trim().slice(0, 60);
+  var file = document.getElementById('msub-file').files[0];
+  if (!amount || amount <= 0) { err.textContent = '⚠️ أدخل المبلغ المدفوع'; err.classList.add('show'); return; }
+  if (!file || !/^image\//.test(file.type)) { err.textContent = '⚠️ اختر صورة الإيصال'; err.classList.add('show'); return; }
+  if (window._memberHasPendingProof) { err.textContent = '⏳ لديك مستند قيد المراجعة بالفعل — انتظر رد الإدارة'; err.classList.add('show'); return; }
+  var btn = document.getElementById('msub-btn'); btn.disabled = true; btn.textContent = '⏳ جارٍ الإرسال…';
+  try {
+    var img = await window._compressProof(file);
+    var ref1 = await addDoc(collection(db,'payment_proofs'), { kind:'member', docId:m.docId, pid:m.id, name:m.name||'', amount:amount, method:method, ref:ref, status:'pending', createdAt:serverTimestamp() });
+    await setDoc(doc(db,'payment_proof_images', ref1.id), { image: img });
+    try { await sendNotification('admin', '💳 مستند دفع اشتراك عضو', 'العضو: ' + m.id + ' | ' + (m.name||'') + ' | ' + amount + ' ج (' + method + ')', { type:'payment_proof', kind:'member', pegId:m.id }); } catch(_n) {}
+    document.getElementById('msub-amount').value = ''; document.getElementById('msub-ref').value = ''; document.getElementById('msub-file').value = '';
+    showToast('✅ تم إرسال مستند الدفع — ستتم المراجعة قريباً');
+    await window._loadMemberSub();
+  } catch(e) { if (!_mPermFail(e)) { err.textContent = '❌ خطأ: ' + e.message; err.classList.add('show'); } }
+  btn.disabled = false; btn.textContent = '📤 إرسال مستند الدفع';
+};
 
 // ── r11: طلب حذف بيانات العضو (ينفذه الأدمن) ─────────────────
 window.requestMemberDeletion = async function() {
@@ -1079,6 +1160,14 @@ body::before{content:'';position:fixed;inset:0;background-image:linear-gradient(
 .tab-btn{flex-shrink:0;padding:10px 18px;border-radius:12px;border:1px solid rgba(201,168,76,0.12);background:rgba(201,168,76,0.04);color:var(--text-muted);font-family:'Cairo',sans-serif;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;transition:all 0.2s;}
 .tab-btn.active{background:linear-gradient(135deg,var(--gold-dark),var(--gold));color:#111;border-color:transparent;}
 /* r11: تبويبات شبكية احترافية (أيقونة فوق العنوان) — نفس الأزرار والمعرّفات */
+.msub-st{padding:12px;border-radius:12px;font-weight:800;font-size:13px;text-align:center}
+.msub-ok{background:rgba(39,174,96,.12);color:#2ecc71;border:1px solid rgba(39,174,96,.3)}
+.msub-found{background:rgba(201,168,76,.12);color:#E2C472;border:1px solid rgba(201,168,76,.35)}
+.msub-exp{background:rgba(231,76,60,.12);color:#e57373;border:1px solid rgba(231,76,60,.35)}
+.msub-test{background:rgba(100,180,255,.1);color:#64B4FF;border:1px solid rgba(100,180,255,.3)}
+.msub-h{font-size:12px;color:var(--text-muted);padding:8px 10px;border-radius:10px;background:rgba(255,255,255,.03);margin-bottom:6px;line-height:1.7}
+.msub-banner{margin-bottom:12px;padding:12px 14px;border-radius:14px;cursor:pointer;font-size:13px;color:#E2C472;background:rgba(201,168,76,.1);border:1px solid rgba(201,168,76,.4)}
+.msub-banner-exp{color:#e57373;background:rgba(231,76,60,.1);border-color:rgba(231,76,60,.4)}
 .tabs-grid{display:grid;gap:8px;overflow:visible;padding:8px 14px 14px;}
 .tabs-grid-4{grid-template-columns:repeat(4,minmax(0,1fr));}
 .tabs-grid .tab-btn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:62px;padding:9px 4px;white-space:normal;text-align:center;line-height:1.25;border-radius:14px;box-shadow:0 2px 10px rgba(0,0,0,0.18);}
@@ -1492,6 +1581,8 @@ body::before{content:'';position:fixed;inset:0;background-image:linear-gradient(
   </div>
   <!-- حالة: مسجل الدخول — لوحة العضو -->
   <div id="member-dashboard" style="display:none">
+      <!-- r12: تنبيه الاشتراك -->
+      <div id="msub-banner" style="display:none" onclick="window.switchMemberDash('mdash-settings',document.getElementById('mdash-tab-settings-btn'));setTimeout(function(){var b=document.getElementById('msub-box');if(b)b.scrollIntoView({behavior:'smooth'});},120)"></div>
       <!-- Notification Banner للعضو -->
       <div id="member-notif-banner" style="display:none;margin-bottom:12px;background:linear-gradient(135deg,rgba(201,168,76,0.15),rgba(201,168,76,0.05));border:1px solid rgba(201,168,76,0.4);border-radius:12px;padding:12px 14px">
         <div style="display:flex;align-items:flex-start;gap:10px">
@@ -1736,6 +1827,28 @@ body::before{content:'';position:fixed;inset:0;background-image:linear-gradient(
       <div style="text-align:center;font-size:11px;color:var(--text-muted);margin-top:8px;line-height:1.8">أي شخص يمسح الـ QR أو يفتح الرابط يرى حالة عضويتك فقط<br>(بدون رقم هاتفك أو بياناتك الخاصة)</div>
     </div>
     <div id="mdash-settings" class="mdash-section" style="display:none">
+      <!-- r12: اشتراكي -->
+      <div class="card-box" id="msub-box" style="display:none;margin-bottom:14px">
+        <div class="sec-head">💳 اشتراكي</div>
+        <div id="msub-status"></div>
+        <div id="msub-pay" style="display:none">
+          <div class="notice-box" id="msub-payinfo" style="margin:12px 0;white-space:pre-line"></div>
+          <div class="err-box" id="msub-error"></div>
+          <label class="fl" style="margin-bottom:6px;display:block">المبلغ المدفوع (جنيه) <span class="req">*</span></label>
+          <input class="fi" id="msub-amount" type="number" min="1" inputmode="numeric" style="margin-bottom:10px">
+          <label class="fl" style="margin-bottom:6px;display:block">طريقة الدفع <span class="req">*</span></label>
+          <select class="fs" id="msub-method" style="margin-bottom:10px">
+            <option value="InstaPay">InstaPay</option><option value="Vodafone Cash">فودافون كاش</option>
+            <option value="تحويل بنكي">تحويل بنكي</option><option value="أخرى">أخرى</option>
+          </select>
+          <label class="fl" style="margin-bottom:6px;display:block">رقم العملية / المرجع</label>
+          <input class="fi" id="msub-ref" type="text" maxlength="60" placeholder="اختياري" style="margin-bottom:10px">
+          <label class="fl" style="margin-bottom:6px;display:block">صورة إيصال التحويل <span class="req">*</span></label>
+          <input class="fi" id="msub-file" type="file" accept="image/*" style="margin-bottom:14px">
+          <button class="submit-btn" id="msub-btn" onclick="window.submitMemberPayment()">📤 إرسال مستند الدفع</button>
+        </div>
+        <div id="msub-history" style="margin-top:12px"></div>
+      </div>
       <!-- تغيير كلمة المرور -->
       <div class="card-box" style="margin-bottom:14px">
         <div class="sec-head">🔑 تغيير كلمة المرور</div>

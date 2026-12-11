@@ -1721,7 +1721,7 @@ function renderMembersTable() {
         <td><span class="member-id">${esc(m.id||'—')}</span></td>
         <td><div class="member-name">${esc(m.name)}</div><div style="font-size:11px;color:var(--text-muted)">${maskPhone(m.phone,window._currentRole)}</div></td>
         <td>${esc(m.model)}</td><td>${esc(m.date)}</td>
-        <td><span class="status-badge status-${esc(m.status)}">${esc(t(m.status)||m.status)}</span></td>
+        <td><span class="status-badge status-${esc(m.status)}">${esc(t(m.status)||m.status)}</span>${window._subBadge(m)}</td>
         <td style="display:flex;gap:5px;flex-wrap:wrap">
           <button class="btn btn-view" onclick="viewMemberDetails('${jsq(m.docId)}')">👁</button>
           <button class="btn btn-view" onclick="viewCard('${jsq(m.docId)}')">🪪</button>
@@ -1758,7 +1758,7 @@ function renderActiveVendors() {
         <td><span class="member-id">${esc(v.id||'—')}</span></td>
         <td><div class="member-name">${esc(v.storeName)}</div><div style="font-size:11px;color:var(--text-muted)">${esc(v.manager)}</div></td>
         <td>${esc(v.category)}</td><td>${maskPhone(v.phone,window._currentRole)}</td><td>${esc(v.date)}</td>
-        <td><span class="status-badge status-${esc(v.status)}">${esc(t(v.status)||v.status)}</span></td>
+        <td><span class="status-badge status-${esc(v.status)}">${esc(t(v.status)||v.status)}</span>${window._subBadge(v)}</td>
         <td style="display:flex;gap:5px;flex-wrap:wrap">
           ${v.status==='pending'
             ? `<button class="btn btn-view" onclick="viewVendorRequest('${jsq(v.docId)}')">🔍</button>`
@@ -2285,14 +2285,14 @@ window.viewRequest = function(docId) {
   showLoading(true);
   try {
     const _mDocs = await _fsGetCollection('members').catch(()=>[]);
-    let maxNum = 0;
-    _mDocs.forEach(d => { const mm=( d.id||'').match(/^PEG-(\d+)$/); if(mm) maxNum=Math.max(maxNum,parseInt(mm[1])); });
-    const newId    = 'PEG-'+String(maxNum+1).padStart(5,'0');
+    // r12: رقم عشوائي من 6 أرقام غير مكرر + حقول الاشتراك (عند تشغيل نظام الاشتراكات)
+    const newId    = window._randId6('PEG', _mDocs.map(function(d){ return d.id; }));
     const pass     = generatePassword();
     const passHash = await hashPass(pass);
+    const _sub     = await window._subFieldsOnApprove('members');
     await _setSecret('member', docId, passHash);
-    await _fsPatch('members',docId,{ status:'active', id:newId });
-    await logActivity('قبول عضو', newId, 'تم قبول العضو وتعيين رقم '+newId);
+    await _fsPatch('members',docId,Object.assign({ status:'active', id:newId }, _sub));
+    await logActivity('قبول عضو', newId, 'تم قبول العضو وتعيين رقم '+newId + window._subNote(_sub));
     try{
       await _fsCreate('notifications',{
         target:newId, title:'🎉 تم قبول عضويتك',
@@ -2490,14 +2490,13 @@ async function approveVendor(docId) {
   showLoading(true);
   try {
     const _vDocs = await _fsGetCollection('vendors').catch(()=>[]);
-    let maxNum = 0;
-    _vDocs.forEach(d => { const m=(d.id||'').match(/^SRV-(\d+)$/); if(m) maxNum=Math.max(maxNum,parseInt(m[1])); });
-    const newId  = 'SRV-'+String(maxNum+1).padStart(5,'0');
+    const newId  = window._randId6('SRV', _vDocs.map(function(d){ return d.id; }));
     const pass   = generatePassword();
     const passHash = await hashPass(pass);
+    const _sub   = await window._subFieldsOnApprove('vendors');
     await _setSecret('vendor', docId, passHash);
-    await _fsPatch('vendors',docId,{ status:'active', id:newId });
-    await logActivity('قبول تاجر', newId, 'تم قبول التاجر وتعيين رقم '+newId);
+    await _fsPatch('vendors',docId,Object.assign({ status:'active', id:newId }, _sub));
+    await logActivity('قبول تاجر', newId, 'تم قبول التاجر وتعيين رقم '+newId + window._subNote(_sub));
     await loadAll();
     const v = window._vendors.find(x=>x.docId===docId);
     if(v) sendVendorWA({...v, id:newId, password:pass}); // WA: plain text مرة واحدة فقط
@@ -2583,6 +2582,171 @@ window.rejectReset = async function(docId) {
   await logActivity('رفض Reset تاجر', _vReset?.id||docId, 'تم رفض طلب Reset');
   showToast('تم رفض طلب Reset','success'); await loadAll();
   if(_vReset && _vReset.id) window.deleteNotifByRef('reset_request', _vReset.id);
+  showLoading(false);
+};
+
+// ══ r12: الاشتراكات (المرحلة 1أ) ══════════════════════════════
+// app_config/features {subscriptions, store, market} — مفاتيح تشغيل منفصلة (افتراضياً مطفأة)
+// app_config/plans   — الأسعار والمدد والمؤسسون وبيانات الدفع (يحررها الأدمن)
+// counters/{members|vendors} {n} — عدّاد القبول لتحديد المؤسسين (الحسابات القديمة/التجريبية لا تُحسب)
+// members/vendors: subStart, subEnd (Timestamp), plan ('founder'|'paid'|'unpaid'), founder, seq
+// الحساب بلا subEnd = تجريبي/قديم → ساري دائماً (في القواعد والواجهة)
+const _PLAN_DEFAULTS = { memberMonths:12, memberPrice:0, vendorMonths:12, vendorPrice:0,
+  founderMembers:500, founderMemberMonths:12, founderVendors:10, founderVendorMonths:6, payInfo:'' };
+window._randId6 = function(prefix, takenList) {
+  const taken = new Set(takenList || []);
+  for (let i = 0; i < 60; i++) {
+    const a = new Uint32Array(1); crypto.getRandomValues(a);
+    const id = prefix + '-' + (100000 + (a[0] % 900000));
+    if (!taken.has(id)) return id;
+  }
+  throw new Error('تعذّر توليد رقم فريد — حاول مرة أخرى');
+};
+window._getFeatures = async function() {
+  try { return (await _fsGetDocRaw('app_config','features')) || {}; } catch(e) { return {}; }
+};
+window._getPlans = async function() {
+  let p = null; try { p = await _fsGetDocRaw('app_config','plans'); } catch(e) {}
+  return Object.assign({}, _PLAN_DEFAULTS, p || {});
+};
+window._addMonths = function(d, m) { const x = new Date(d.getTime()); x.setMonth(x.getMonth() + (parseInt(m)||0)); return x; };
+window._tsDate = function(v) { if(!v) return null; if(v.toDate) return v.toDate(); const d = new Date(v); return isNaN(d) ? null : d; };
+async function _bumpCounter(kind) {
+  let c = null; try { c = await _fsGetDocRaw('counters', kind); } catch(e) {}
+  const n = (c && typeof c.n === 'number') ? c.n : 0;
+  if (c) await _fsPatch('counters', kind, { n: n + 1 }); else await _fsSet('counters', kind, { n: 1 });
+  return n + 1;
+}
+window._subFieldsOnApprove = async function(kind) {
+  const f = await window._getFeatures();
+  if (!f.subscriptions) return {};
+  const p = await window._getPlans();
+  const n = await _bumpCounter(kind);
+  const now = new Date();
+  const lim = kind === 'members' ? p.founderMembers : p.founderVendors;
+  const mon = kind === 'members' ? p.founderMemberMonths : p.founderVendorMonths;
+  if (n <= (parseInt(lim)||0)) return { plan:'founder', founder:true, subStart:now, subEnd:window._addMonths(now, mon), seq:n };
+  return { plan:'unpaid', founder:false, subStart:now, subEnd:now, seq:n };
+};
+window._subNote = function(s) {
+  if (!s || !s.plan) return '';
+  return s.plan === 'founder' ? (' | مؤسس رقم ' + s.seq + ' — مجاني حتى ' + s.subEnd.toLocaleDateString('ar-EG')) : ' | بانتظار دفع الاشتراك';
+};
+// شارة حالة الاشتراك في الجداول
+window._subBadge = function(x) {
+  const end = window._tsDate(x && x.subEnd);
+  if (!end) return /^(PEG|SRV)-\d{5}$/.test(String(x && x.id || '')) ? '<div class="sub-badge sb-test">🧪 تجريبي</div>' : '';
+  const days = Math.ceil((end - new Date()) / 86400000);
+  const lbl = end.toLocaleDateString('ar-EG');
+  if (days < 0) return '<div class="sub-badge sb-exp">⛔ منتهٍ ' + lbl + '</div>';
+  return '<div class="sub-badge ' + (x.founder ? 'sb-found' : 'sb-ok') + '">' + (x.founder ? '⭐ مؤسس' : '✅ ساري') + ' حتى ' + lbl + '</div>';
+};
+
+// ── صفحة الاشتراكات ──
+window.loadSubscriptionsPage = async function() {
+  const isAdm = window._currentRole === 'admin';
+  const [f, p] = await Promise.all([window._getFeatures(), window._getPlans()]);
+  const set = function(id, v){ const el = document.getElementById(id); if(!el) return; if(el.type === 'checkbox') el.checked = !!v; else el.value = (v == null ? '' : v); };
+  set('ft-subscriptions', f.subscriptions); set('ft-store', f.store); set('ft-market', f.market);
+  Object.keys(_PLAN_DEFAULTS).forEach(function(k){ set('pl-' + k, p[k]); });
+  try {
+    const [cm, cv] = await Promise.all([_fsGetDocRaw('counters','members').catch(function(){return null;}), _fsGetDocRaw('counters','vendors').catch(function(){return null;})]);
+    const el = document.getElementById('sub-counters');
+    if (el) el.innerHTML = 'أعضاء مقبولون في النظام: <b>' + ((cm&&cm.n)||0) + '</b> (أول ' + p.founderMembers + ' مؤسسون) — تجار: <b>' + ((cv&&cv.n)||0) + '</b> (أول ' + p.founderVendors + ' مؤسسون)';
+  } catch(e) {}
+  document.querySelectorAll('#page-subscriptions .admin-only').forEach(function(el){ el.classList.toggle('role-hidden', !isAdm); });
+  await window.loadPaymentProofs();
+};
+window.saveFeatures = async function() {
+  if (window._currentRole !== 'admin') { showToast('⛔ للأدمن فقط','error'); return; }
+  const data = { subscriptions: document.getElementById('ft-subscriptions').checked,
+                 store: document.getElementById('ft-store').checked,
+                 market: document.getElementById('ft-market').checked, updatedAt: new Date() };
+  try { await _fsSet('app_config','features', data); await logActivity('تعديل مفاتيح التشغيل', 'features', JSON.stringify({s:data.subscriptions,st:data.store,m:data.market})); showToast('✅ تم حفظ مفاتيح التشغيل','success'); }
+  catch(e) { showToast('خطأ: ' + e.message,'error'); }
+};
+window.savePlans = async function() {
+  if (window._currentRole !== 'admin') { showToast('⛔ للأدمن فقط','error'); return; }
+  const d = {};
+  for (const k of Object.keys(_PLAN_DEFAULTS)) {
+    const el = document.getElementById('pl-' + k); if (!el) continue;
+    if (k === 'payInfo') d[k] = String(el.value || '').slice(0, 500);
+    else { const n = parseInt(el.value, 10); if (isNaN(n) || n < 0) { showToast('⚠️ قيمة غير صحيحة: ' + k,'error'); return; } d[k] = n; }
+  }
+  d.updatedAt = new Date();
+  try { await _fsSet('app_config','plans', d); await logActivity('تعديل خطط الاشتراك', 'plans', ''); showToast('✅ تم حفظ الخطط والأسعار','success'); }
+  catch(e) { showToast('خطأ: ' + e.message,'error'); }
+};
+window.loadPaymentProofs = async function() {
+  const box = document.getElementById('pay-proofs-list'); if (!box) return;
+  box.innerHTML = '<div class="loading-spinner">⏳ جارٍ التحميل…</div>';
+  try {
+    const all = await _fsGetCollection('payment_proofs');
+    window._payProofs = all;
+    const pend = all.filter(function(x){ return x.status === 'pending'; });
+    const done = all.filter(function(x){ return x.status !== 'pending'; }).sort(function(a,b){ return (window._tsDate(b.createdAt)||0) - (window._tsDate(a.createdAt)||0); }).slice(0, 15);
+    const pb = document.getElementById('subs-badge'); if (pb) { pb.textContent = pend.length; pb.style.display = pend.length ? 'inline-block' : 'none'; }
+    const row = function(x, actions) {
+      const dt = window._tsDate(x.createdAt);
+      return '<div class="pp-card"><div class="pp-head"><b>' + (x.kind === 'vendor' ? '🏪 تاجر' : '👤 عضو') + ' ' + esc(x.pid||'') + '</b> — ' + esc(x.name||'') + '</div>'
+        + '<div class="pp-meta">💵 ' + esc(String(x.amount)) + ' ج · ' + esc(x.method||'') + (x.ref ? ' · مرجع: ' + esc(x.ref) : '') + (dt ? ' · ' + dt.toLocaleString('ar-EG') : '') + '</div>'
+        + (x.status !== 'pending' ? '<div class="pp-meta">' + (x.status === 'approved' ? '✅ مقبول' : '❌ مرفوض' + (x.reason ? ': ' + esc(x.reason) : '')) + (x.reviewer ? ' — ' + esc(x.reviewer) : '') + '</div>' : '')
+        + '<div class="pp-actions"><button class="btn btn-view" onclick="window.viewPaymentImage(\'' + jsq(x.docId) + '\')">🖼️ المستند</button>' + actions + '</div></div>';
+    };
+    box.innerHTML = (pend.length ? pend.map(function(x){ return row(x,
+        '<button class="btn btn-approve" onclick="window.approvePaymentProof(\'' + jsq(x.docId) + '\')">✅ قبول وتجديد</button>'
+      + '<button class="btn btn-reject" onclick="window.rejectPaymentProof(\'' + jsq(x.docId) + '\')">❌ رفض</button>'); }).join('')
+      : '<div style="color:var(--text-muted);padding:14px;text-align:center">لا توجد مستندات دفع معلّقة ✓</div>')
+      + (done.length ? '<div class="section-title" style="margin-top:16px;font-size:13px">آخر المراجعات</div>' + done.map(function(x){ return row(x, ''); }).join('') : '');
+  } catch(e) { box.innerHTML = '<div style="color:#e57373;padding:12px">تعذّر التحميل: ' + esc(e.message) + ' — تأكد من نشر قواعد r12</div>'; }
+};
+window.viewPaymentImage = async function(id) {
+  showLoading(true);
+  try {
+    const d = await _fsGetDocRaw('payment_proof_images', id);
+    showLoading(false);
+    if (!d || !d.image || !/^data:image\//.test(d.image)) { showToast('لا توجد صورة لهذا المستند','error'); return; }
+    const w = document.getElementById('pp-img-modal'); document.getElementById('pp-img').src = d.image; w.classList.add('active');
+  } catch(e) { showLoading(false); showToast('خطأ: ' + e.message,'error'); }
+};
+window.approvePaymentProof = async function(id) {
+  if (window._currentRole !== 'admin' && window._currentRole !== 'assistant') return;
+  const x = (window._payProofs||[]).find(function(p){ return p.docId === id; }); if (!x) return;
+  const col = x.kind === 'vendor' ? 'vendors' : 'members';
+  const list = x.kind === 'vendor' ? (window._vendors||[]) : (window._members||[]);
+  const acc = list.find(function(a){ return a.docId === x.docId; });
+  if (!acc) { showToast('الحساب غير موجود','error'); return; }
+  const p = await window._getPlans();
+  const months = x.kind === 'vendor' ? p.vendorMonths : p.memberMonths;
+  const now = new Date(); const cur = window._tsDate(acc.subEnd);
+  const base = (cur && cur > now) ? cur : now;
+  const newEnd = window._addMonths(base, months);
+  if (!confirm('قبول الدفع وتجديد اشتراك ' + (acc.id||'') + ' لمدة ' + months + ' شهر حتى ' + newEnd.toLocaleDateString('ar-EG') + '؟')) return;
+  showLoading(true);
+  try {
+    const upd = { subEnd: newEnd, plan: 'paid' }; if (!cur || cur <= now) upd.subStart = now;
+    await _fsPatch(col, acc.docId, upd);
+    await _fsPatch('payment_proofs', id, { status:'approved', reviewer: window._currentLabel || '', reviewedAt: now, newEnd: newEnd });
+    try { await _fsCreate('notifications', { target: acc.id, title:'✅ تم تجديد اشتراكك', body:'تم قبول مستند الدفع — اشتراكك ساري حتى ' + newEnd.toLocaleDateString('ar-EG'), type:'sub_renewed', read:false, createdAt:new Date().toISOString() }); } catch(_n) {}
+    await logActivity('قبول دفع اشتراك', acc.id||'', x.amount + ' ج — حتى ' + newEnd.toLocaleDateString('ar-EG'));
+    showToast('✅ تم التجديد حتى ' + newEnd.toLocaleDateString('ar-EG'),'success');
+    await loadAll(); await window.loadPaymentProofs();
+  } catch(e) { showToast('خطأ: ' + e.message,'error'); }
+  showLoading(false);
+};
+window.rejectPaymentProof = async function(id) {
+  if (window._currentRole !== 'admin' && window._currentRole !== 'assistant') return;
+  const x = (window._payProofs||[]).find(function(p){ return p.docId === id; }); if (!x) return;
+  const reason = prompt('سبب الرفض (سيظهر للعضو/التاجر):', 'المبلغ غير مطابق أو المستند غير واضح');
+  if (reason === null) return;
+  showLoading(true);
+  try {
+    await _fsPatch('payment_proofs', id, { status:'rejected', reason: String(reason).slice(0,200), reviewer: window._currentLabel || '', reviewedAt: new Date() });
+    try { await _fsCreate('notifications', { target: x.pid, title:'❌ لم يتم قبول مستند الدفع', body: String(reason).slice(0,200) + ' — يمكنك رفع مستند جديد', type:'sub_rejected', read:false, createdAt:new Date().toISOString() }); } catch(_n) {}
+    await logActivity('رفض دفع اشتراك', x.pid||'', String(reason).slice(0,100));
+    showToast('تم الرفض وإبلاغ صاحب الحساب','success');
+    await window.loadPaymentProofs();
+  } catch(e) { showToast('خطأ: ' + e.message,'error'); }
   showLoading(false);
 };
 
@@ -3489,7 +3653,7 @@ nav{position:sticky;top:0;z-index:100;background:rgba(10,10,10,0.92);backdrop-fi
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r11.3 · 2026-12-11</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r12 · 2026-12-11</div>
         </div>
 
         <div class="dv-sec">
@@ -3574,6 +3738,31 @@ select.dv-input{background:#17121f;}
 .settings-account-card .sac-ic{font-size:26px;}
 .settings-account-card .sac-name{font-size:14px;font-weight:900;color:#EDE0C4;}
 .settings-account-card .sac-sub{font-size:11px;color:rgba(201,168,76,0.7);margin-top:2px;}
+</style>
+
+  <div class="modal-overlay" id="pp-img-modal" onclick="if(event.target===this)closeModal('pp-img-modal')">
+    <div class="modal" style="max-width:520px">
+      <button class="modal-close" onclick="closeModal('pp-img-modal')">✕</button>
+      <div style="font-weight:800;color:var(--gold);margin-bottom:10px">🖼️ مستند الدفع</div>
+      <img id="pp-img" src="" alt="" style="width:100%;border-radius:10px;background:#111">
+    </div>
+  </div>
+<style>
+.sub-badge{display:inline-block;margin-top:4px;font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:10px;white-space:nowrap}
+.sb-ok{background:rgba(39,174,96,.15);color:#2ecc71}.sb-found{background:rgba(201,168,76,.15);color:#E2C472}
+.sb-exp{background:rgba(231,76,60,.15);color:#e57373}.sb-test{background:rgba(100,180,255,.12);color:#64B4FF}
+.ft-row{display:flex;gap:10px;align-items:flex-start;padding:10px;border:1px solid rgba(201,168,76,.15);border-radius:12px;margin-bottom:8px;cursor:pointer}
+.ft-row input{width:20px;height:20px;accent-color:#C9A84C;flex-shrink:0;margin-top:2px}
+.ft-row small{display:block;color:var(--text-muted);font-size:11px;line-height:1.6;margin-top:2px}
+.pl-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.pl-grid label{min-width:0;line-height:1.5}
+.pl-grid input,.pl-full textarea{width:100%;box-sizing:border-box}
+.pl-grid label,.pl-full{display:flex;flex-direction:column;gap:5px;font-size:11.5px;color:var(--text-muted)}
+.pl-full{margin-top:10px}
+.pl-grid input,.pl-full textarea{background:rgba(255,255,255,.05);border:1px solid rgba(201,168,76,.25);border-radius:9px;padding:9px;color:#fff;font-family:'Cairo',sans-serif;font-size:13px}
+.pp-card{border:1px solid rgba(201,168,76,.18);border-radius:12px;padding:12px;margin-bottom:10px;background:rgba(255,255,255,.02)}
+.pp-head{font-size:13px;margin-bottom:4px}.pp-meta{font-size:11.5px;color:var(--text-muted);margin-bottom:4px}
+.pp-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
 </style>
 
   <!-- MODAL: تغيير باسورد الأدمن -->
@@ -3708,6 +3897,7 @@ select.dv-input{background:#17121f;}
       <button class="nav-tab" onclick="showPage('vendors',this)">🏪 <span data-t="vendors">التجار ومقدمو الخدمات</span> <span class="notif-badge" id="reset-badge">0</span></button>
       <button class="nav-tab" onclick="showPage('offers-admin',this)">🎁 العروض <span class="notif-badge" id="offers-badge">0</span></button>
       <button class="nav-tab admin-only" onclick="showPage('ratings-admin',this)">⭐ التقييمات</button>
+      <button class="nav-tab" onclick="showPage('subscriptions',this)">💳 الاشتراكات <span class="notif-badge" id="subs-badge" style="display:none">0</span></button>
       <button class="nav-tab" onclick="showPage('activity-log',this)">📋 السجل</button>
       <button class="nav-tab admin-only" onclick="showPage('statistics',this)">📈 الإحصائيات</button>
       <button class="nav-tab" onclick="showPage('card-preview',this)" data-t="card">🪪 البطاقة</button>
@@ -3821,6 +4011,38 @@ select.dv-input{background:#17121f;}
       <div class="section">
         <div class="section-title">العروض النشطة المعتمدة</div>
         <div id="active-offers-list"><div class="loading-spinner">⏳ جارٍ التحميل…</div></div>
+      </div>
+    </div>
+
+    <!-- SUBSCRIPTIONS (r12) -->
+    <div class="page" id="page-subscriptions">
+      <div class="page-header"><div class="badge">SUBSCRIPTIONS</div><h1>💳 الاشتراكات</h1></div>
+      <div class="section">
+        <div class="section-title">مستندات الدفع بانتظار المراجعة</div>
+        <div id="pay-proofs-list"><div class="loading-spinner">⏳ جارٍ التحميل…</div></div>
+      </div>
+      <div class="section admin-only">
+        <div class="section-title">🔌 مفاتيح التشغيل (منفصلة)</div>
+        <label class="ft-row"><input type="checkbox" id="ft-subscriptions"><span><b>نظام الاشتراكات</b><small>عند التشغيل: الأعضاء والتجار الجدد يحصلون على تاريخ انتهاء، وتظهر لهم صفحة الاشتراك ورفع مستند الدفع. الحسابات التجريبية الحالية لا تتأثر.</small></span></label>
+        <label class="ft-row"><input type="checkbox" id="ft-store"><span><b>متجر قطع الغيار</b><small>المرحلة 2 — لم يُبنَ بعد</small></span></label>
+        <label class="ft-row"><input type="checkbox" id="ft-market"><span><b>سوق السيارات</b><small>المرحلة 3 — لم يُبنَ بعد</small></span></label>
+        <button class="btn btn-approve" style="width:100%;padding:12px;margin-top:6px" onclick="window.saveFeatures()">💾 حفظ مفاتيح التشغيل</button>
+      </div>
+      <div class="section admin-only">
+        <div class="section-title">📋 الخطط والأسعار</div>
+        <div id="sub-counters" style="font-size:12px;color:var(--text-muted);margin-bottom:12px"></div>
+        <div class="pl-grid">
+          <label>مدة اشتراك العضو (شهر)<input id="pl-memberMonths" type="number" min="1"></label>
+          <label>سعر اشتراك العضو (ج)<input id="pl-memberPrice" type="number" min="0"></label>
+          <label>مدة اشتراك التاجر (شهر)<input id="pl-vendorMonths" type="number" min="1"></label>
+          <label>سعر اشتراك التاجر (ج)<input id="pl-vendorPrice" type="number" min="0"></label>
+          <label>عدد الأعضاء المؤسسين<input id="pl-founderMembers" type="number" min="0"></label>
+          <label>مدة مجانية للعضو المؤسس (شهر)<input id="pl-founderMemberMonths" type="number" min="0"></label>
+          <label>عدد التجار المؤسسين<input id="pl-founderVendors" type="number" min="0"></label>
+          <label>مدة مجانية للتاجر المؤسس (شهر)<input id="pl-founderVendorMonths" type="number" min="0"></label>
+        </div>
+        <label class="pl-full">بيانات الدفع التي تظهر للأعضاء والتجار (رقم إنستاباي / فودافون كاش…)<textarea id="pl-payInfo" rows="3" maxlength="500"></textarea></label>
+        <button class="btn btn-approve" style="width:100%;padding:12px;margin-top:6px" onclick="window.savePlans()">💾 حفظ الخطط والأسعار</button>
       </div>
     </div>
 
@@ -4345,6 +4567,7 @@ function showPage(name,btn){
   if(name==='card-preview') generateQR();
   if(name==='dashboard') syncVendorsDash();
   if(name==='activity-log') loadActivityLog();
+  if(name==='subscriptions') window.loadSubscriptionsPage();
   if(name==='offers-admin') renderPendingOffers();
   if(name==='ratings-admin'){ loadRatingsSettings(); window.loadRatingsReport(); }
 }
@@ -4512,7 +4735,7 @@ window.loadStatistics = async function() {
 const FIRESTORE_RULES_TEMPLATE = `rules_version = '2';
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة (build r11.2, 2026-12-11)
+// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات 1أ (build r12, 2026-12-11)
 // مجانية بالكامل (خطة Spark): لا Cloud Functions ولا أي خدمة مدفوعة.
 //
 // الفكرة:
@@ -4585,6 +4808,20 @@ service cloud.firestore {
     }
 
     // كتابة الجلسة = التحقق من كلمة المرور
+    // r12: الاشتراك — الحساب بدون subEnd (الحسابات التجريبية/القديمة) يعتبر ساري دائماً؛ مهلة 7 أيام بعد الانتهاء
+    function mSubOk() {
+      let m = get(/databases/$(database)/documents/members/$(mSess().docId)).data;
+      return !('subEnd' in m) || m.subEnd > request.time - duration.value(7, 'd');
+    }
+    function vSubOk() {
+      let v = get(/databases/$(database)/documents/vendors/$(vSess().docId)).data;
+      return !('subEnd' in v) || v.subEnd > request.time - duration.value(7, 'd');
+    }
+    function subFieldsOk(prefix) {
+      return request.resource.data.id is string
+        && request.resource.data.id.matches('^' + prefix + '-[0-9]{5,6}$');
+    }
+
     function sessionShapeOk() {
       return request.resource.data.keys().hasOnly(['kind', 'docId', 'pid', 'proof', 'at'])
         && request.resource.data.keys().hasAll(['kind', 'docId', 'pid', 'proof', 'at'])
@@ -4635,7 +4872,7 @@ service cloud.firestore {
     // إعدادات التطبيق: ثلاث وثائق عامة فقط؛ الباقي (adminAccounts, developerPassword...) للأدمن
     match /app_config/{docId} {
       allow read: if isAdmin()
-        || (signedIn() && docId in ['ratingsEnabled', 'fcm', 'adminAuth']);
+        || (signedIn() && docId in ['ratingsEnabled', 'fcm', 'adminAuth', 'features', 'plans']);
       allow write: if isAdmin();
     }
 
@@ -4658,9 +4895,12 @@ service cloud.firestore {
       allow update: if isAdmin()
         // المساعد: قبول الطلب المعلّق فقط (الحالة + رقم العضوية + حذف الهاش القديم)
         || (isStaff() && resource.data.status == 'pending'
-            && onlyChanged(['status', 'id', 'password'])
+            && onlyChanged(['status', 'id', 'password', 'subStart', 'subEnd', 'plan', 'founder', 'seq'])
             && request.resource.data.status == 'active'
-            && request.resource.data.id is string && request.resource.data.id.matches('^PEG-[0-9]{5}$'))
+            && subFieldsOk('PEG'))
+        || (isStaff() && resource.data.status == 'active'
+            && onlyChanged(['subStart', 'subEnd', 'plan'])
+            && request.resource.data.subEnd is timestamp)
         // طلب نسيت كلمة المرور (أي زائر، علامة فقط)
         || (signedIn() && onlyChanged(['passwordResetRequest'])
             && request.resource.data.passwordResetRequest == true)
@@ -4719,9 +4959,12 @@ service cloud.firestore {
             && request.resource.data.get('resetRequest', false) == false);
       allow update: if isAdmin()
         || (isStaff() && resource.data.status == 'pending'
-            && onlyChanged(['status', 'id', 'password'])
+            && onlyChanged(['status', 'id', 'password', 'subStart', 'subEnd', 'plan', 'founder', 'seq'])
             && request.resource.data.status == 'active'
-            && request.resource.data.id is string && request.resource.data.id.matches('^SRV-[0-9]{5}$'))
+            && subFieldsOk('SRV'))
+        || (isStaff() && resource.data.status == 'active'
+            && onlyChanged(['subStart', 'subEnd', 'plan'])
+            && request.resource.data.subEnd is timestamp)
         || (signedIn() && onlyChanged(['resetRequest'])
             && request.resource.data.resetRequest == true)
         || (onlyChanged(['storeName', 'manager', 'phone', 'location', 'lat', 'lng', 'password'])
@@ -4754,7 +4997,7 @@ service cloud.firestore {
     match /offers/{id} {
       allow read: if signedIn();
       allow create: if isAdmin()
-        || (isVendor()
+        || (isVendor() && vSubOk()
             && request.resource.data.vendorId == vSess().pid
             && request.resource.data.status == 'pending');
       allow update: if isAdmin() || isStaff()
@@ -4774,7 +5017,7 @@ service cloud.firestore {
         || (isVendor() && resource.data.vendorId == vSess().pid)
         || isStaff();
       allow create: if isAdmin()
-        || (isMember()
+        || (isMember() && mSubOk()
             && request.resource.data.memberId == mSess().pid
             && request.resource.data.status == 'pending'
             && request.resource.data.offerId is string
@@ -4786,7 +5029,7 @@ service cloud.firestore {
             && isMember() && resource.data.memberId == mSess().pid)
         || (onlyChanged(['status', 'delivered'])
             && request.resource.data.status in ['pending', 'accepted', 'approved', 'rejected', 'cancelled', 'completed']
-            && isVendor() && resource.data.vendorId == vSess().pid);
+            && isVendor() && resource.data.vendorId == vSess().pid && vSubOk());
       allow delete: if isAdmin()
         || (isVendor() && resource.data.vendorId == vSess().pid);
     }
@@ -4795,12 +5038,12 @@ service cloud.firestore {
     match /ratings/{id} {
       allow read: if signedIn();
       allow create: if isAdmin()
-        || (isMember()
+        || (isMember() && mSubOk()
             && request.resource.data.memberId == mSess().pid
             && request.resource.data.stars is int
             && request.resource.data.stars >= 1 && request.resource.data.stars <= 5);
       allow update: if isAdmin()
-        || (isMember()
+        || (isMember() && mSubOk()
             && resource.data.memberId == mSess().pid
             && onlyChanged(['stars', 'date'])
             && request.resource.data.stars is int
@@ -4853,6 +5096,41 @@ service cloud.firestore {
     }
 
     // سجل النشاط: يضيف إليه الجميع ويقرؤه الأدمن فقط
+    // ── r12: الاشتراكات ─────────────────────────────────────────
+    // عدّاد القبول (لتحديد المؤسسين): يزيد بواحد فقط
+    match /counters/{kind} {
+      allow read: if isAdmin() || isStaff();
+      allow create: if (isAdmin() || isStaff()) && request.resource.data.n == 1;
+      allow update: if (isAdmin() || isStaff()) && request.resource.data.n == resource.data.n + 1;
+      allow delete: if isAdmin();
+    }
+
+    // مستند تأكيد الدفع (بيانات) + صورته في مستند منفصل بنفس المعرّف
+    match /payment_proofs/{id} {
+      allow read: if isAdmin() || isStaff()
+        || (isMember() && resource.data.kind == 'member' && resource.data.docId == mSess().docId)
+        || (isVendor() && resource.data.kind == 'vendor' && resource.data.docId == vSess().docId);
+      allow create: if request.resource.data.keys().hasOnly(['kind', 'docId', 'pid', 'name', 'amount', 'method', 'ref', 'status', 'createdAt'])
+        && request.resource.data.status == 'pending'
+        && request.resource.data.amount is number && request.resource.data.amount > 0
+        && request.resource.data.ref is string && request.resource.data.ref.size() <= 60
+        && ((request.resource.data.kind == 'member' && isMember()
+              && request.resource.data.docId == mSess().docId && request.resource.data.pid == mSess().pid)
+            || (request.resource.data.kind == 'vendor' && isVendor()
+              && request.resource.data.docId == vSess().docId && request.resource.data.pid == vSess().pid));
+      allow update: if isAdmin() || isStaff();
+      allow delete: if isAdmin();
+    }
+    match /payment_proof_images/{id} {
+      allow read: if isAdmin() || isStaff();
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['image'])
+        && request.resource.data.image is string
+        && request.resource.data.image.size() < 700000
+        && get(/databases/$(database)/documents/payment_proofs/$(id)).data.status == 'pending';
+      allow delete: if isAdmin();
+    }
+
     match /activity_log/{id} {
       allow create: if signedIn();
       allow read: if isAdmin() || isStaff();
