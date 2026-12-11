@@ -1375,6 +1375,8 @@ function updateStats() {
   const pendingOffers = o.filter(x=>x.status==='pending').length;
   const ob = document.getElementById('offers-badge');
   if(ob){ ob.style.display = pendingOffers>0?'inline-block':'none'; ob.textContent = pendingOffers; }
+  try { window._refreshSectionBadges(); } catch(_b) {}
+  try { window._refreshSubsBadge(); } catch(_s) {}
 }
 
 // ── OFFERS ADMIN ─────────────────────────────────────────────
@@ -2727,10 +2729,13 @@ window.loadSubscriptionsPage = async function() {
   try {
     const [cm, cv] = await Promise.all([_fsGetDocRaw('counters','members').catch(function(){return null;}), _fsGetDocRaw('counters','vendors').catch(function(){return null;})]);
     const el = document.getElementById('sub-counters');
-    if (el) el.innerHTML = 'أعضاء مقبولون في النظام: <b>' + ((cm&&cm.n)||0) + '</b> (أول ' + p.founderMembers + ' مؤسسون) — تجار: <b>' + ((cv&&cv.n)||0) + '</b> (أول ' + p.founderVendors + ' مؤسسون)';
+    if (el) el.innerHTML = '👤 أعضاء مقبولون في النظام: <b>' + ((cm&&cm.n)||0) + '</b> (أول ' + p.founderMembers + ' مؤسسون) — تجار: <b>' + ((cv&&cv.n)||0) + '</b> (أول ' + p.founderVendors + ' مؤسسون)';
   } catch(e) {}
   document.querySelectorAll('#page-subscriptions .admin-only').forEach(function(el){ el.classList.toggle('role-hidden', !isAdm); });
+  const ss = document.getElementById('subs-sys-state');
+  if (ss) ss.innerHTML = f.subscriptions ? '<span style="color:#2ecc71">● نظام الاشتراكات مُفعّل</span>' : '<span style="color:#e5a54b">● نظام الاشتراكات مُطفأ' + (isAdm ? ' — فعّله من «الإعدادات»' : '') + '</span>';
   await window.loadPaymentProofs();
+  if (document.getElementById('sx-pane-people').style.display !== 'none') window._renderSubsPeople();
 };
 window.saveFeatures = async function() {
   if (window._currentRole !== 'admin') { showToast('⛔ للأدمن فقط','error'); return; }
@@ -2754,6 +2759,7 @@ window.savePlans = async function() {
 };
 window.loadPaymentProofs = async function() {
   const box = document.getElementById('pay-proofs-list'); if (!box) return;
+  const hist = document.getElementById('pay-history-list');
   box.innerHTML = '<div class="loading-spinner">⏳ جارٍ التحميل…</div>';
   try {
     // r12.6: مستند الدفع فيه حقل اسمه docId (معرّف حساب العضو/التاجر) يغطي معرّف المستند في _fsParseDoc،
@@ -2766,22 +2772,118 @@ window.loadPaymentProofs = async function() {
            (data.documents || []).forEach(function(d){ const o = _fsParseDoc(d); o._id = d.name.split('/').pop(); all.push(o); });
            pt = data.nextPageToken; } while (pt); }
     window._payProofs = all;
-    const pend = all.filter(function(x){ return x.status === 'pending'; });
-    const done = all.filter(function(x){ return x.status !== 'pending'; }).sort(function(a,b){ return (window._tsDate(b.createdAt)||0) - (window._tsDate(a.createdAt)||0); }).slice(0, 15);
-    const pb = document.getElementById('subs-badge'); if (pb) { pb.textContent = pend.length; pb.style.display = pend.length ? 'inline-block' : 'none'; }
-    const row = function(x, actions) {
+    const byTime = function(a,b){ return (window._tsDate(b.createdAt)||0) - (window._tsDate(a.createdAt)||0); };
+    const pend = all.filter(function(x){ return x.status === 'pending'; }).sort(byTime);
+    const done = all.filter(function(x){ return x.status !== 'pending'; }).sort(byTime).slice(0, 40);
+    window._setNavBadge('subs-badge', pend.length);
+    const card = function(x, withActions) {
       const dt = window._tsDate(x.createdAt);
-      return '<div class="pp-card"><div class="pp-head"><b>' + (x.kind === 'vendor' ? '🏪 تاجر' : '👤 عضو') + ' ' + esc(x.pid||'') + '</b> — ' + esc(x.name||'') + '</div>'
-        + '<div class="pp-meta">💵 ' + esc(String(x.amount)) + ' ج · ' + esc(x.method||'') + (x.ref ? ' · مرجع: ' + esc(x.ref) : '') + (dt ? ' · ' + dt.toLocaleString('ar-EG') : '') + '</div>'
-        + (x.status !== 'pending' ? '<div class="pp-meta">' + (x.status === 'approved' ? '✅ مقبول' : '❌ مرفوض' + (x.reason ? ': ' + esc(x.reason) : '')) + (x.reviewer ? ' — ' + esc(x.reviewer) : '') + '</div>' : '')
-        + '<div class="pp-actions"><button class="btn btn-view" onclick="window.viewPaymentImage(\'' + jsq(x._id) + '\')">🖼️ المستند</button>' + actions + '</div></div>';
+      const list = x.kind === 'vendor' ? (window._vendors||[]) : (window._members||[]);
+      const acc = list.find(function(a){ return a.docId === x.docId; });
+      const st = acc ? window._subState(acc) : null;
+      return '<div class="pp-card"><div class="pp-top"><div class="sx-av">' + (x.kind === 'vendor' ? '🏪' : '👤') + '</div>'
+        + '<div class="pp-who"><div class="pp-name">' + esc(x.name||'') + '</div><div class="pp-id">' + esc(x.pid||'') + '</div></div>'
+        + '<div class="pp-amount">' + esc(String(x.amount)) + ' <small>جنيه</small></div></div>'
+        + '<div class="pp-tags"><span class="pp-tag">💳 ' + esc(x.method||'') + '</span>' + (x.ref ? '<span class="pp-tag">🔖 ' + esc(x.ref) + '</span>' : '')
+        + (dt ? '<span class="pp-tag">🕒 ' + dt.toLocaleString('ar-EG') + '</span>' : '') + (st ? '<span class="pp-tag">' + st.label + '</span>' : '') + '</div>'
+        + (withActions
+            ? '<div class="pp-actions"><button class="btn btn-view" onclick="window.viewPaymentImage(\'' + jsq(x._id) + '\')">🖼️ الإيصال</button>'
+              + '<button class="btn btn-approve" onclick="window.approvePaymentProof(\'' + jsq(x._id) + '\')">✅ قبول</button>'
+              + '<button class="btn btn-reject" onclick="window.rejectPaymentProof(\'' + jsq(x._id) + '\')">❌ رفض</button></div>'
+            : '<div class="pp-res ' + (x.status === 'approved' ? 'ok">✅ مقبول' + (x.newEnd ? ' — حتى ' + window._tsDate(x.newEnd).toLocaleDateString('ar-EG') : '') : 'no">❌ مرفوض' + (x.reason ? ': ' + esc(x.reason) : '')) + (x.reviewer ? ' · ' + esc(x.reviewer) : '') + '</div>'
+              + '<div class="pp-actions" style="grid-template-columns:1fr;margin-top:6px"><button class="btn btn-view" onclick="window.viewPaymentImage(\'' + jsq(x._id) + '\')">🖼️ الإيصال</button></div>')
+        + '</div>';
     };
-    box.innerHTML = (pend.length ? pend.map(function(x){ return row(x,
-        '<button class="btn btn-approve" onclick="window.approvePaymentProof(\'' + jsq(x._id) + '\')">✅ قبول وتجديد</button>'
-      + '<button class="btn btn-reject" onclick="window.rejectPaymentProof(\'' + jsq(x._id) + '\')">❌ رفض</button>'); }).join('')
-      : '<div style="color:var(--text-muted);padding:14px;text-align:center">لا توجد مستندات دفع معلّقة ✓</div>')
-      + (done.length ? '<div class="section-title" style="margin-top:16px;font-size:13px">آخر المراجعات</div>' + done.map(function(x){ return row(x, ''); }).join('') : '');
-  } catch(e) { box.innerHTML = '<div style="color:#e57373;padding:12px">تعذّر التحميل: ' + esc(e.message) + ' — تأكد من نشر قواعد r12</div>'; }
+    box.innerHTML = pend.length ? pend.map(function(x){ return card(x, true); }).join('') : '<div class="sx-empty">✓ لا توجد مستندات دفع بانتظار المراجعة</div>';
+    if (hist) hist.innerHTML = done.length ? done.map(function(x){ return card(x, false); }).join('') : '<div class="sx-empty">لا توجد مراجعات سابقة</div>';
+    window._renderSubsKpis();
+  } catch(e) { box.innerHTML = '<div class="sx-empty" style="color:#e57373">تعذّر التحميل: ' + esc(e.message) + '</div>'; }
+};
+// ── r13: حالة اشتراك موحّدة لأي حساب ──
+window._subState = function(x) {
+  const end = window._tsDate(x && x.subEnd), start = window._tsDate(x && x.subStart);
+  if (!end) return { key:'test', label:'🧪 تجريبي', end:null };
+  if (x.plan === 'unpaid') return { key:'unpaid', label:'⏳ بانتظار الدفع', end:end };
+  const now = new Date(), days = Math.ceil((end - now) / 86400000);
+  let pct = null; if (start && end > start) pct = Math.max(0, Math.min(100, Math.round((end - now) / (end - start) * 100)));
+  if (end < now) return { key:'expired', label:'⛔ منتهٍ', end:end, days:days, pct:0 };
+  if (days <= 14) return { key:'soon', label:'⏰ ينتهي خلال ' + days + ' يوم', end:end, days:days, pct:pct, founder:!!x.founder };
+  return { key: x.founder ? 'founder' : 'active', label: x.founder ? '⭐ مؤسس' : '✅ ساري', end:end, days:days, pct:pct, founder:!!x.founder };
+};
+window._subsTab = function(name, btn) {
+  document.querySelectorAll('#page-subscriptions .sx-pane').forEach(function(p){ p.style.display = 'none'; });
+  document.querySelectorAll('#page-subscriptions .sx-tab').forEach(function(b){ b.classList.remove('active'); });
+  const pane = document.getElementById('sx-pane-' + name); if (pane) pane.style.display = 'block';
+  if (btn) btn.classList.add('active');
+  if (name === 'people') window._renderSubsPeople();
+};
+window._subsFilterKey = 'all';
+window._subsFilter = function(k, btn) {
+  window._subsFilterKey = k;
+  document.querySelectorAll('#sx-filters .sx-chip').forEach(function(c){ c.classList.toggle('active', c === btn); });
+  window._renderSubsPeople();
+};
+function _subsAccounts() {
+  const out = [];
+  (window._members || []).forEach(function(m){ if (m.status === 'active' || m.status === 'frozen') out.push({ kind:'m', x:m, name:m.name, id:m.id }); });
+  (window._vendors || []).forEach(function(v){ if (v.status === 'active' || v.status === 'frozen') out.push({ kind:'v', x:v, name:v.storeName, id:v.id }); });
+  out.forEach(function(a){ a.st = window._subState(a.x); });
+  return out;
+}
+window._renderSubsKpis = function() {
+  const box = document.getElementById('subs-kpis'); if (!box) return;
+  const acc = _subsAccounts();
+  const c = function(k){ return acc.filter(function(a){ return a.st.key === k; }).length; };
+  const pend = (window._payProofs || []).filter(function(p){ return p.status === 'pending'; }).length;
+  const valid = c('active') + c('founder') + c('soon');
+  const k = function(cls, n, lbl, go, f){ return '<div class="sx-kpi ' + cls + '" onclick="' + go + '"><b>' + n + '</b><span>' + lbl + '</span></div>'; };
+  box.innerHTML =
+      k(pend ? 'k-warn' : '', pend, 'مستندات للمراجعة', "window._subsTab('review',document.getElementById('sx-tab-review'))")
+    + k('k-ok', valid, 'اشتراكات سارية', "window._subsTab('people',document.getElementById('sx-tab-people'));window._subsFilter('active',document.querySelector('#sx-filters [data-f=active]'))")
+    + k(c('soon') ? 'k-warn' : '', c('soon'), 'تنتهي خلال 14 يوم', "window._subsTab('people',document.getElementById('sx-tab-people'));window._subsFilter('soon',document.querySelector('#sx-filters [data-f=soon]'))")
+    + k(c('unpaid') ? 'k-bad' : '', c('unpaid'), 'بانتظار الدفع', "window._subsTab('people',document.getElementById('sx-tab-people'));window._subsFilter('unpaid',document.querySelector('#sx-filters [data-f=unpaid]'))")
+    + k(c('expired') ? 'k-bad' : '', c('expired'), 'منتهية', "window._subsTab('people',document.getElementById('sx-tab-people'));window._subsFilter('expired',document.querySelector('#sx-filters [data-f=expired]'))")
+    + k('k-gold', acc.filter(function(a){ return a.x.founder; }).length, 'مؤسسون', "window._subsTab('people',document.getElementById('sx-tab-people'));window._subsFilter('founder',document.querySelector('#sx-filters [data-f=founder]'))");
+  const rb = document.getElementById('sx-b-review'); if (rb) { rb.textContent = pend; rb.style.display = pend ? 'inline-block' : 'none'; }
+};
+window._renderSubsPeople = function() {
+  const box = document.getElementById('sx-people-list'); if (!box) return;
+  const f = window._subsFilterKey || 'all';
+  const q = String((document.getElementById('sx-search') || {}).value || '').trim().toLowerCase();
+  let acc = _subsAccounts().filter(function(a){
+    if (f === 'all') return true;
+    if (f === 'active') return a.st.key === 'active' || a.st.key === 'founder' || a.st.key === 'soon';
+    if (f === 'founder') return !!a.x.founder;
+    return a.st.key === f;
+  });
+  if (q) acc = acc.filter(function(a){ return String(a.name||'').toLowerCase().indexOf(q) !== -1 || String(a.id||'').toLowerCase().indexOf(q) !== -1; });
+  const order = { unpaid:0, expired:1, soon:2, active:3, founder:4, test:5 };
+  acc.sort(function(a,b){ return (order[a.st.key] - order[b.st.key]) || ((a.st.end||0) - (b.st.end||0)); });
+  box.innerHTML = acc.length ? acc.map(function(a){
+    const s = a.st, end = s.end ? s.end.toLocaleDateString('ar-EG') : '';
+    const tone = (s.key === 'expired' || s.key === 'unpaid') ? 'sb-exp' : (s.key === 'test' ? 'sb-test' : (s.key === 'founder' ? 'sb-found' : 'sb-ok'));
+    return '<div class="sx-person"><div class="sx-av">' + (a.kind === 'v' ? '🏪' : '👤') + '</div>'
+      + '<div class="sx-pmain"><div class="sx-pname">' + esc(a.name || '') + '</div><div class="sx-pid">' + esc(a.id || '') + '</div>'
+      + (s.pct != null ? '<div class="sx-bar"><i style="width:' + s.pct + '%"></i></div>' : '') + '</div>'
+      + '<div class="sx-pend"><span class="sub-badge ' + tone + '">' + s.label + '</span>' + (end && s.key !== 'unpaid' ? '<div style="margin-top:4px">حتى ' + end + '</div>' : '') + '</div></div>';
+  }).join('') : '<div class="sx-empty">لا توجد حسابات في هذا التصنيف</div>';
+};
+// ── r13: شارات الأقسام في شريط التنقل ──
+window._setNavBadge = function(id, n) { const b = document.getElementById(id); if (!b) return; b.textContent = n; b.style.display = n > 0 ? 'inline-block' : 'none'; };
+window._refreshSectionBadges = function() {
+  const m = window._members || [], v = window._vendors || [];
+  window._setNavBadge('dash-badge', m.filter(function(x){ return x.status === 'pending'; }).length + v.filter(function(x){ return x.status === 'pending'; }).length);
+  window._setNavBadge('members-badge', m.filter(function(x){ return x.passwordResetRequest || x.deletionRequest || x.changeStatus === 'pending'; }).length);
+};
+window._refreshSubsBadge = async function() {
+  try {
+    const all = []; let pt = null; const h = await _fsAuthHeaders();
+    do { let url = _FS_BASE + '/payment_proofs?key=' + _FS_KEY + '&pageSize=300'; if (pt) url += '&pageToken=' + encodeURIComponent(pt);
+         const r = await fetch(url, { headers:h }); if (!r.ok) return; const d = await r.json();
+         (d.documents || []).forEach(function(doc){ const o = _fsParseDoc(doc); o._id = doc.name.split('/').pop(); all.push(o); }); pt = d.nextPageToken; } while (pt);
+    window._payProofs = all;
+    window._setNavBadge('subs-badge', all.filter(function(p){ return p.status === 'pending'; }).length);
+  } catch(e) {}
 };
 window.viewPaymentImage = async function(id) {
   showLoading(true);
@@ -3734,7 +3836,7 @@ nav{position:sticky;top:0;z-index:100;background:rgba(10,10,10,0.92);backdrop-fi
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r12.7 · 2026-12-11</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r13 · 2026-12-11</div>
         </div>
 
         <div class="dv-sec">
@@ -3841,9 +3943,40 @@ select.dv-input{background:#17121f;}
 .pl-grid label,.pl-full{display:flex;flex-direction:column;gap:5px;font-size:11.5px;color:var(--text-muted)}
 .pl-full{margin-top:10px}
 .pl-grid input,.pl-full textarea{background:rgba(255,255,255,.05);border:1px solid rgba(201,168,76,.25);border-radius:9px;padding:9px;color:#fff;font-family:'Cairo',sans-serif;font-size:13px}
-.pp-card{border:1px solid rgba(201,168,76,.18);border-radius:12px;padding:12px;margin-bottom:10px;background:rgba(255,255,255,.02)}
-.pp-head{font-size:13px;margin-bottom:4px}.pp-meta{font-size:11.5px;color:var(--text-muted);margin-bottom:4px}
-.pp-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+/* r13: صفحة الاشتراكات */
+.sx-sys{font-size:12px;margin-top:4px}
+.sx-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:14px}
+.sx-kpi{background:linear-gradient(160deg,#151515,#0e0e0e);border:1px solid rgba(201,168,76,.16);border-radius:14px;padding:12px 8px;text-align:center;cursor:pointer}
+.sx-kpi b{display:block;font-size:22px;font-weight:900;line-height:1.2}
+.sx-kpi span{font-size:10.5px;color:var(--text-muted)}
+.sx-kpi.k-warn b{color:#E2C472}.sx-kpi.k-bad b{color:#e57373}.sx-kpi.k-ok b{color:#2ecc71}.sx-kpi.k-gold b{color:#C9A84C}
+.sx-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-bottom:14px}
+.sx-tab{position:relative;padding:10px 4px;border-radius:12px;border:1px solid rgba(201,168,76,.15);background:rgba(201,168,76,.04);color:var(--text-muted);font-family:'Cairo',sans-serif;font-size:12px;font-weight:800;cursor:pointer}
+.sx-tab.active{background:linear-gradient(135deg,#9A7A32,#C9A84C);color:#111;border-color:transparent}
+.sx-tab .notif-badge{position:absolute;top:-6px;left:-4px}
+.sx-filters{display:flex;gap:6px;overflow-x:auto;padding-bottom:6px;margin-bottom:8px;scrollbar-width:none}
+.sx-chip{flex-shrink:0;padding:6px 12px;border-radius:20px;border:1px solid rgba(201,168,76,.2);background:transparent;color:var(--text-muted);font-family:'Cairo',sans-serif;font-size:11.5px;font-weight:700;cursor:pointer}
+.sx-chip.active{background:rgba(201,168,76,.18);color:#E2C472;border-color:rgba(201,168,76,.45)}
+.sx-search{width:100%;box-sizing:border-box;background:rgba(255,255,255,.05);border:1px solid rgba(201,168,76,.2);border-radius:12px;padding:10px 12px;color:#fff;font-family:'Cairo',sans-serif;font-size:13px;margin-bottom:10px;outline:none}
+.sx-person{display:flex;align-items:center;gap:10px;padding:11px 12px;border:1px solid rgba(255,255,255,.06);border-radius:14px;background:rgba(255,255,255,.025);margin-bottom:8px}
+.sx-av{width:38px;height:38px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:18px;background:rgba(201,168,76,.1);flex-shrink:0}
+.sx-pmain{flex:1;min-width:0}.sx-pname{font-size:13px;font-weight:800;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sx-pid{font-size:11px;color:var(--text-muted);direction:ltr;text-align:right}
+.sx-pend{text-align:left;font-size:10.5px;color:var(--text-muted);white-space:nowrap}
+.sx-bar{height:4px;border-radius:4px;background:rgba(255,255,255,.08);margin-top:6px;overflow:hidden}.sx-bar i{display:block;height:100%;border-radius:4px;background:linear-gradient(90deg,#9A7A32,#E2C472)}
+.sx-empty{color:var(--text-muted);padding:22px;text-align:center;font-size:13px;border:1px dashed rgba(201,168,76,.2);border-radius:14px}
+.pp-card{border:1px solid rgba(201,168,76,.2);border-radius:16px;padding:14px;margin-bottom:12px;background:linear-gradient(160deg,#151515,#0d0d0d)}
+.pp-top{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.pp-who{flex:1;min-width:0}.pp-name{font-size:14px;font-weight:900;color:#fff}.pp-id{font-size:11px;color:var(--text-muted);direction:ltr;text-align:right}
+.pp-amount{font-size:20px;font-weight:900;color:#E2C472;white-space:nowrap}.pp-amount small{font-size:11px;color:var(--text-muted);font-weight:700}
+.pp-tags{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.pp-tag{font-size:11px;padding:3px 9px;border-radius:10px;background:rgba(255,255,255,.05);color:rgba(237,224,196,.8)}
+.pp-actions{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}.pp-actions .btn{padding:10px 4px;font-size:12px}
+.pp-res{font-size:12px;padding:8px 10px;border-radius:10px;margin-top:2px}.pp-res.ok{background:rgba(39,174,96,.1);color:#2ecc71}.pp-res.no{background:rgba(231,76,60,.1);color:#e57373}
+.sx-counters{font-size:12px;color:var(--text-muted);margin-bottom:12px;line-height:1.8}
+.sx-group-t{font-size:12.5px;font-weight:800;color:#E2C472;margin:10px 0 8px}
+.sx-save{width:100%;padding:12px;margin-top:10px}
+
 </style>
 
   <div class="modal-overlay" id="creds-modal">
@@ -4001,8 +4134,8 @@ select.dv-input{background:#17121f;}
       <div class="nav-logo-text"><div class="title">PROTON EGYPT</div><div class="subtitle">OFFICIAL GROUP</div></div>
     </div>
     <div class="nav-center">
-      <button class="nav-tab active" onclick="showPage('dashboard',this)" data-t="dashboard">📊 لوحة التحكم</button>
-      <button class="nav-tab" onclick="showPage('members',this)" data-t="members">👥 الأعضاء</button>
+      <button class="nav-tab active" onclick="showPage('dashboard',this)"><span data-t="dashboard">📊 لوحة التحكم</span> <span class="notif-badge" id="dash-badge" style="display:none">0</span></button>
+      <button class="nav-tab" onclick="showPage('members',this)"><span data-t="members">👥 الأعضاء</span> <span class="notif-badge" id="members-badge" style="display:none">0</span></button>
       <button class="nav-tab" onclick="showPage('vendors',this)">🏪 <span data-t="vendors">التجار ومقدمو الخدمات</span> <span class="notif-badge" id="reset-badge">0</span></button>
       <button class="nav-tab" onclick="showPage('offers-admin',this)">🎁 العروض <span class="notif-badge" id="offers-badge">0</span></button>
       <button class="nav-tab admin-only" onclick="showPage('ratings-admin',this)">⭐ التقييمات</button>
@@ -4123,35 +4256,67 @@ select.dv-input{background:#17121f;}
       </div>
     </div>
 
-    <!-- SUBSCRIPTIONS (r12) -->
+    <!-- SUBSCRIPTIONS (r13) -->
     <div class="page" id="page-subscriptions">
-      <div class="page-header"><div class="badge">SUBSCRIPTIONS</div><h1>💳 الاشتراكات</h1></div>
-      <div class="section">
-        <div class="section-title">مستندات الدفع بانتظار المراجعة</div>
+      <div class="page-header"><div class="badge">SUBSCRIPTIONS</div><h1>💳 الاشتراكات</h1><p id="subs-sys-state" class="sx-sys"></p></div>
+      <div class="sx-kpis" id="subs-kpis"></div>
+      <div class="sx-tabs">
+        <button class="sx-tab active" id="sx-tab-review" onclick="window._subsTab('review',this)">🧾 المراجعة <span class="notif-badge" id="sx-b-review" style="display:none">0</span></button>
+        <button class="sx-tab" id="sx-tab-people" onclick="window._subsTab('people',this)">👥 المشتركون</button>
+        <button class="sx-tab" id="sx-tab-log" onclick="window._subsTab('log',this)">🗂️ السجل</button>
+        <button class="sx-tab admin-only" id="sx-tab-settings" onclick="window._subsTab('settings',this)">⚙️ الإعدادات</button>
+      </div>
+
+      <div class="sx-pane" id="sx-pane-review">
         <div id="pay-proofs-list"><div class="loading-spinner">⏳ جارٍ التحميل…</div></div>
       </div>
-      <div class="section admin-only">
-        <div class="section-title">🔌 مفاتيح التشغيل (منفصلة)</div>
-        <label class="ft-row"><input type="checkbox" id="ft-subscriptions"><span><b>نظام الاشتراكات</b><small>عند التشغيل: الأعضاء والتجار الجدد يحصلون على تاريخ انتهاء، وتظهر لهم صفحة الاشتراك ورفع مستند الدفع. الحسابات التجريبية الحالية لا تتأثر.</small></span></label>
-        <label class="ft-row"><input type="checkbox" id="ft-store"><span><b>متجر قطع الغيار</b><small>المرحلة 2 — لم يُبنَ بعد</small></span></label>
-        <label class="ft-row"><input type="checkbox" id="ft-market"><span><b>سوق السيارات</b><small>المرحلة 3 — لم يُبنَ بعد</small></span></label>
-        <button class="btn btn-approve" style="width:100%;padding:12px;margin-top:6px" onclick="window.saveFeatures()">💾 حفظ مفاتيح التشغيل</button>
-      </div>
-      <div class="section admin-only">
-        <div class="section-title">📋 الخطط والأسعار</div>
-        <div id="sub-counters" style="font-size:12px;color:var(--text-muted);margin-bottom:12px"></div>
-        <div class="pl-grid">
-          <label>مدة اشتراك العضو (شهر)<input id="pl-memberMonths" type="number" min="1"></label>
-          <label>سعر اشتراك العضو (ج)<input id="pl-memberPrice" type="number" min="0"></label>
-          <label>مدة اشتراك التاجر (شهر)<input id="pl-vendorMonths" type="number" min="1"></label>
-          <label>سعر اشتراك التاجر (ج)<input id="pl-vendorPrice" type="number" min="0"></label>
-          <label>عدد الأعضاء المؤسسين<input id="pl-founderMembers" type="number" min="0"></label>
-          <label>مدة مجانية للعضو المؤسس (شهر)<input id="pl-founderMemberMonths" type="number" min="0"></label>
-          <label>عدد التجار المؤسسين<input id="pl-founderVendors" type="number" min="0"></label>
-          <label>مدة مجانية للتاجر المؤسس (شهر)<input id="pl-founderVendorMonths" type="number" min="0"></label>
+
+      <div class="sx-pane" id="sx-pane-people" style="display:none">
+        <div class="sx-filters" id="sx-filters">
+          <button class="sx-chip active" data-f="all" onclick="window._subsFilter('all',this)">الكل</button>
+          <button class="sx-chip" data-f="soon" onclick="window._subsFilter('soon',this)">⏰ قريب الانتهاء</button>
+          <button class="sx-chip" data-f="unpaid" onclick="window._subsFilter('unpaid',this)">⏳ بانتظار الدفع</button>
+          <button class="sx-chip" data-f="expired" onclick="window._subsFilter('expired',this)">⛔ منتهٍ</button>
+          <button class="sx-chip" data-f="founder" onclick="window._subsFilter('founder',this)">⭐ مؤسسون</button>
+          <button class="sx-chip" data-f="active" onclick="window._subsFilter('active',this)">✅ ساري</button>
+          <button class="sx-chip" data-f="test" onclick="window._subsFilter('test',this)">🧪 تجريبي</button>
         </div>
-        <label class="pl-full">بيانات الدفع التي تظهر للأعضاء والتجار (رقم إنستاباي / فودافون كاش…)<textarea id="pl-payInfo" rows="3" maxlength="500"></textarea></label>
-        <button class="btn btn-approve" style="width:100%;padding:12px;margin-top:6px" onclick="window.savePlans()">💾 حفظ الخطط والأسعار</button>
+        <input class="sx-search" id="sx-search" type="text" placeholder="🔍 بحث بالاسم أو الرقم…" oninput="window._renderSubsPeople()">
+        <div id="sx-people-list"></div>
+      </div>
+
+      <div class="sx-pane" id="sx-pane-log" style="display:none">
+        <div id="pay-history-list"></div>
+      </div>
+
+      <div class="sx-pane admin-only" id="sx-pane-settings" style="display:none">
+        <div class="section">
+          <div class="section-title">🔌 مفاتيح التشغيل (منفصلة)</div>
+          <label class="ft-row"><input type="checkbox" id="ft-subscriptions"><span><b>نظام الاشتراكات</b><small>الأعضاء والتجار الجدد يحصلون على تاريخ انتهاء، وتظهر لهم صفحة الاشتراك ورفع مستند الدفع. الحسابات التجريبية لا تتأثر.</small></span></label>
+          <label class="ft-row"><input type="checkbox" id="ft-store"><span><b>متجر قطع الغيار</b><small>المرحلة 2 — لم يُبنَ بعد</small></span></label>
+          <label class="ft-row"><input type="checkbox" id="ft-market"><span><b>سوق السيارات</b><small>المرحلة 3 — لم يُبنَ بعد</small></span></label>
+          <button class="btn btn-approve sx-save" onclick="window.saveFeatures()">💾 حفظ مفاتيح التشغيل</button>
+        </div>
+        <div class="section">
+          <div class="section-title">📋 الخطط والأسعار</div>
+          <div id="sub-counters" class="sx-counters"></div>
+          <div class="sx-group-t">👤 الأعضاء</div>
+          <div class="pl-grid">
+            <label>مدة الاشتراك (شهر)<input id="pl-memberMonths" type="number" min="1"></label>
+            <label>السعر (جنيه)<input id="pl-memberPrice" type="number" min="0"></label>
+            <label>عدد المؤسسين<input id="pl-founderMembers" type="number" min="0"></label>
+            <label>المدة المجانية للمؤسس (شهر)<input id="pl-founderMemberMonths" type="number" min="0"></label>
+          </div>
+          <div class="sx-group-t">🏪 التجار</div>
+          <div class="pl-grid">
+            <label>مدة الاشتراك (شهر)<input id="pl-vendorMonths" type="number" min="1"></label>
+            <label>السعر (جنيه)<input id="pl-vendorPrice" type="number" min="0"></label>
+            <label>عدد المؤسسين<input id="pl-founderVendors" type="number" min="0"></label>
+            <label>المدة المجانية للمؤسس (شهر)<input id="pl-founderVendorMonths" type="number" min="0"></label>
+          </div>
+          <label class="pl-full">بيانات الدفع التي تظهر للأعضاء والتجار (رقم إنستاباي / فودافون كاش…)<textarea id="pl-payInfo" rows="3" maxlength="500"></textarea></label>
+          <button class="btn btn-approve sx-save" onclick="window.savePlans()">💾 حفظ الخطط والأسعار</button>
+        </div>
       </div>
     </div>
 

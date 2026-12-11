@@ -63,6 +63,40 @@ body::before{content:'';position:fixed;inset:0;background-image:linear-gradient(
 .order-card.order-accepted{border-color:rgba(0,200,100,0.3);}
 .order-card.order-rejected{border-color:rgba(220,50,50,0.2);}
 .dash-tab.active{background:linear-gradient(135deg,var(--gold-dark),var(--gold));color:#111;border-color:transparent;}
+/* r13: بطاقة الاشتراك */
+.sub-card{padding:18px 16px}
+.sub-top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
+.sub-ttl{font-size:14px;font-weight:900;color:var(--gold)}
+.sub-plan{font-size:11px;font-weight:800;padding:4px 10px;border-radius:20px;background:rgba(201,168,76,.12);color:#E2C472;border:1px solid rgba(201,168,76,.3)}
+.sub-plan:empty{display:none}
+.sub-hero{display:flex;gap:12px;align-items:center;padding:14px;border-radius:16px;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.03)}
+.sh-icon{width:48px;height:48px;border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:24px;flex-shrink:0;background:rgba(255,255,255,.05)}
+.sh-body{flex:1;min-width:0}.sh-title{font-size:15px;font-weight:900;color:#fff;line-height:1.5}.sh-sub{font-size:12px;color:var(--text-muted);margin-top:2px;line-height:1.6}
+.sh-bar{height:6px;border-radius:6px;background:rgba(255,255,255,.08);margin-top:10px;overflow:hidden}.sh-bar i{display:block;height:100%;border-radius:6px}
+.sh-dates{display:flex;justify-content:space-between;font-size:10.5px;color:var(--text-muted);margin-top:5px}
+.sh-ok{border-color:rgba(39,174,96,.3);background:linear-gradient(135deg,rgba(39,174,96,.1),rgba(39,174,96,.02))}.sh-ok .sh-bar i{background:linear-gradient(90deg,#1e8449,#2ecc71)}.sh-ok .sh-icon{background:rgba(39,174,96,.15)}
+.sh-found{border-color:rgba(201,168,76,.4);background:linear-gradient(135deg,rgba(201,168,76,.14),rgba(201,168,76,.02))}.sh-found .sh-bar i{background:linear-gradient(90deg,#9A7A32,#E2C472)}.sh-found .sh-icon{background:rgba(201,168,76,.18)}
+.sh-warn{border-color:rgba(229,165,75,.45);background:linear-gradient(135deg,rgba(229,165,75,.12),rgba(229,165,75,.02))}.sh-warn .sh-bar i{background:linear-gradient(90deg,#b9770e,#f5b041)}
+.sh-bad{border-color:rgba(231,76,60,.45);background:linear-gradient(135deg,rgba(231,76,60,.12),rgba(231,76,60,.02))}.sh-bad .sh-icon{background:rgba(231,76,60,.15)}
+.sh-test{border-color:rgba(100,180,255,.3);background:rgba(100,180,255,.06)}
+.sub-note{margin-top:10px;padding:10px 12px;border-radius:12px;font-size:12.5px;font-weight:700;line-height:1.7}
+.sub-note.no{background:rgba(231,76,60,.1);color:#ff8a80;border:1px solid rgba(231,76,60,.3)}.sub-note.wait{background:rgba(201,168,76,.1);color:#E2C472;border:1px solid rgba(201,168,76,.3)}
+.sub-sec-t{font-size:12.5px;font-weight:900;color:var(--gold);margin:18px 0 10px;padding-top:14px;border-top:1px solid rgba(201,168,76,.12)}
+.sub-steps{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:12px}
+.sub-steps div{text-align:center;font-size:10.5px;color:var(--text-muted);padding:8px 4px;border-radius:12px;background:rgba(255,255,255,.03);line-height:1.5}
+.sub-steps b{display:flex;align-items:center;justify-content:center;width:22px;height:22px;margin:0 auto 4px;border-radius:50%;background:rgba(201,168,76,.18);color:#E2C472;font-size:12px}
+.sub-payinfo{padding:12px;border-radius:12px;background:rgba(201,168,76,.06);border:1px dashed rgba(201,168,76,.35);margin-bottom:12px}
+.sub-payinfo>div{white-space:pre-line;font-size:12.5px;line-height:1.9;color:var(--text)}
+.sub-copy{margin-top:8px;width:100%;padding:8px;border-radius:10px;border:1px solid rgba(201,168,76,.35);background:rgba(201,168,76,.1);color:#E2C472;font-family:'Cairo',sans-serif;font-size:12px;font-weight:800;cursor:pointer}
+.sub-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.sub-grid .fl{display:block;margin-bottom:6px}
+.sub-file{display:block;margin:12px 0 14px;padding:14px;border-radius:12px;border:1px dashed rgba(201,168,76,.4);text-align:center;font-size:12.5px;font-weight:700;color:#E2C472;cursor:pointer;background:rgba(201,168,76,.04)}
+.sub-file input{display:none}
+.sub-h{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.03);margin-bottom:6px;font-size:12px}
+.sub-h .shi{font-size:16px}.sub-h .shm{flex:1;min-width:0;color:var(--text);line-height:1.6}.sub-h .shm small{display:block;color:var(--text-muted);font-size:10.5px}
+.sub-h .sha{font-weight:900;color:#E2C472;white-space:nowrap}
+.tb-dot{position:absolute;top:6px;left:8px;width:9px;height:9px;border-radius:50%;background:#e74c3c;box-shadow:0 0 0 2px #0A0A0A;display:none}
+
+
 .vsub-st{padding:12px;border-radius:12px;font-weight:800;font-size:13px;text-align:center;line-height:1.7}
 .vsub-ok{background:rgba(39,174,96,.12);color:#2ecc71;border:1px solid rgba(39,174,96,.3)}
 .vsub-found{background:rgba(201,168,76,.12);color:#E2C472;border:1px solid rgba(201,168,76,.35)}
@@ -474,21 +508,27 @@ body::before{content:'';position:fixed;inset:0;background-image:linear-gradient(
     </div>
   </div>
 
-  <!-- r12: اشتراك التاجر -->
-  <div class="card-box" id="vsub-box" style="display:none;margin-bottom:14px">
-    <div class="sec-head">💳 اشتراك المتجر</div>
+  <!-- r13: اشتراك التاجر -->
+  <div class="card-box sub-card" id="vsub-box" style="display:none;margin-bottom:14px">
+    <div class="sub-top"><div class="sub-ttl">💳 اشتراك المتجر</div><span class="sub-plan" id="vsub-plan"></span></div>
     <div id="vsub-status"></div>
     <div id="vsub-pay" style="display:none">
-      <div id="vsub-payinfo" style="margin:12px 0;white-space:pre-line;font-size:12.5px;line-height:1.8;color:var(--text-muted);background:rgba(201,168,76,.06);border:1px solid rgba(201,168,76,.2);border-radius:12px;padding:12px"></div>
-      <div id="vsub-error" style="display:none;color:#e57373;font-size:12px;margin-bottom:8px"></div>
-      <div class="fg full" style="margin-bottom:10px"><label class="fl">المبلغ المدفوع (جنيه) *</label><input class="fi" id="vsub-amount" type="number" min="1" inputmode="numeric"></div>
-      <div class="fg full" style="margin-bottom:10px"><label class="fl">طريقة الدفع *</label>
-        <select class="fi" id="vsub-method"><option value="InstaPay">InstaPay</option><option value="Vodafone Cash">فودافون كاش</option><option value="تحويل بنكي">تحويل بنكي</option><option value="أخرى">أخرى</option></select></div>
-      <div class="fg full" style="margin-bottom:10px"><label class="fl">رقم العملية / المرجع</label><input class="fi" id="vsub-ref" type="text" maxlength="60" placeholder="اختياري"></div>
-      <div class="fg full" style="margin-bottom:14px"><label class="fl">صورة إيصال التحويل *</label><input class="fi" id="vsub-file" type="file" accept="image/*"></div>
+      <div class="sub-sec-t">تجديد / تفعيل الاشتراك</div>
+      <div class="sub-steps"><div><b>1</b>حوّل قيمة الاشتراك</div><div><b>2</b>ارفع صورة الإيصال</div><div><b>3</b>التفعيل بعد المراجعة</div></div>
+      <div class="sub-payinfo"><div id="vsub-payinfo"></div><button type="button" class="sub-copy" onclick="_vCopySubInfo()">📋 نسخ بيانات الدفع</button></div>
+      <div id="vsub-error" style="display:none;color:#ff8a80;font-size:12.5px;font-weight:700;margin-bottom:10px;padding:10px 12px;border-radius:12px;background:rgba(231,76,60,.1);border:1px solid rgba(231,76,60,.3)"></div>
+      <div class="sub-grid">
+        <div><label class="fl">المبلغ المدفوع (جنيه) *</label><input class="fi" id="vsub-amount" type="number" min="1" inputmode="numeric"></div>
+        <div><label class="fl">طريقة الدفع *</label>
+          <select class="fi" id="vsub-method"><option value="InstaPay">InstaPay</option><option value="Vodafone Cash">فودافون كاش</option><option value="تحويل بنكي">تحويل بنكي</option><option value="أخرى">أخرى</option></select></div>
+      </div>
+      <label class="fl" style="margin:10px 0 6px;display:block">رقم العملية / المرجع</label>
+      <input class="fi" id="vsub-ref" type="text" maxlength="60" placeholder="اختياري — يساعد في سرعة المراجعة">
+      <label class="sub-file" for="vsub-file"><span id="vsub-file-lbl">📎 اختر صورة إيصال التحويل *</span><input id="vsub-file" type="file" accept="image/*" onchange="document.getElementById('vsub-file-lbl').textContent = this.files[0] ? '✅ ' + this.files[0].name : '📎 اختر صورة إيصال التحويل *'"></label>
       <button class="submit-btn" id="vsub-btn" onclick="submitVendorPayment()">📤 إرسال مستند الدفع</button>
     </div>
-    <div id="vsub-history" style="margin-top:12px"></div>
+    <div class="sub-sec-t" id="vsub-hist-t" style="display:none">سجل المدفوعات</div>
+    <div id="vsub-history"></div>
   </div>
 
   <div class="dash-tabs" role="tablist">
@@ -1189,6 +1229,17 @@ function _vSubEnd() { const e = _vendor && _vendor.subEnd; return e ? (e.toDate 
 function _vSubExpired() { if (_vendor && _vendor.plan === 'unpaid') return true; const e = _vSubEnd(); return !!e && (e.getTime() + 7*86400000) < Date.now(); }
 function _vEsc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
 let _vHasPendingProof = false;
+function _vHero(o) {
+  const dts = (o.start || o.end) ? '<div class="sh-dates"><span>' + (o.start ? 'من ' + o.start.toLocaleDateString('ar-EG') : '') + '</span><span>' + (o.end ? 'حتى ' + o.end.toLocaleDateString('ar-EG') : '') + '</span></div>' : '';
+  return '<div class="sub-hero sh-' + o.tone + '"><div class="sh-icon">' + o.icon + '</div><div class="sh-body"><div class="sh-title">' + o.title + '</div><div class="sh-sub">' + o.sub + '</div>'
+    + (o.pct != null ? '<div class="sh-bar"><i style="width:' + o.pct + '%"></i></div>' : '') + dts + '</div></div>';
+}
+function _vCopySubInfo() {
+  const txt = (document.getElementById('vsub-payinfo') || {}).textContent || '';
+  const ok = function(){ showToast('✅ تم نسخ بيانات الدفع', 'success'); };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(ok).catch(function(){});
+  else { try { const ta = document.createElement('textarea'); ta.value = txt; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); ok(); } catch(e) {} }
+}
 async function loadVendorSub() {
   if (!_vendor) return;
   if (!db) await initFirebase();
@@ -1198,27 +1249,33 @@ async function loadVendorSub() {
   const end = _vSubEnd();
   if (!f.subscriptions && !end) { box.style.display = 'none'; return; }
   box.style.display = 'block';
-  const stEl = document.getElementById('vsub-status');
-  if (!end) { stEl.innerHTML = '<div class="vsub-st vsub-test">🧪 حساب تجريبي — لا يخضع للاشتراك</div>'; document.getElementById('vsub-pay').style.display = 'none'; return; }
+  const stEl = document.getElementById('vsub-status'), planEl = document.getElementById('vsub-plan');
+  if (!end) { planEl.textContent = '🧪 حساب تجريبي'; stEl.innerHTML = _vHero({ tone:'test', icon:'🧪', title:'حساب تجريبي', sub:'هذا المتجر لا يخضع لنظام الاشتراكات' }); document.getElementById('vsub-pay').style.display = 'none'; return; }
   try { const ps = await _fbGetDoc(_fbDoc(db,'app_config','plans')); p = ps.exists() ? ps.data() : {}; } catch(e) {}
-  const days = Math.ceil((end - new Date()) / 86400000), lbl = end.toLocaleDateString('ar-EG');
-  if (_vendor.plan === 'unpaid') stEl.innerHTML = '<div class="vsub-st vsub-exp">⏳ تم قبول متجرك — بانتظار دفع الاشتراك لنشر العروض واستقبال الطلبات</div>';
-  else if (days < 0) stEl.innerHTML = '<div class="vsub-st vsub-exp">⛔ انتهى اشتراك المتجر في ' + lbl + ' — إضافة العروض والرد على الطلبات متوقفة</div>';
-  else stEl.innerHTML = '<div class="vsub-st ' + (_vendor.founder ? 'vsub-found' : 'vsub-ok') + '">' + (_vendor.founder ? '⭐ تاجر مؤسس — ' : '✅ ') + 'الاشتراك ساري حتى ' + lbl + ' (' + days + ' يوم)</div>';
-  const showPay = days <= 30;
+  const st = _vendor.subStart ? (_vendor.subStart.toDate ? _vendor.subStart.toDate() : new Date(_vendor.subStart)) : null;
+  const now = new Date(), days = Math.ceil((end - now) / 86400000), lbl = end.toLocaleDateString('ar-EG');
+  const pct = (st && end > st) ? Math.max(0, Math.min(100, Math.round((end - now) / (end - st) * 100))) : null;
+  planEl.textContent = _vendor.plan === 'founder' ? '⭐ تاجر مؤسس' : (_vendor.plan === 'paid' ? '💎 اشتراك مدفوع' : '⏳ غير مفعّل');
+  if (_vendor.plan === 'unpaid') stEl.innerHTML = _vHero({ tone:'bad', icon:'⏳', title:'تم قبول متجرك — الاشتراك غير مفعّل', sub:'ادفع قيمة الاشتراك وارفع الإيصال بالأسفل لنشر العروض واستقبال الطلبات' });
+  else if (end < now) stEl.innerHTML = _vHero({ tone:'bad', icon:'⛔', title:'انتهى اشتراك المتجر', sub:'انتهى في ' + lbl + ' — إضافة العروض والرد على الطلبات متوقفة حتى التجديد', pct:0, start:st, end:end });
+  else if (days <= 14) stEl.innerHTML = _vHero({ tone:'warn', icon:'⏰', title:'الاشتراك ينتهي خلال ' + days + ' يوم', sub:'جدّد قبل ' + lbl + ' لتستمر عروضك بدون انقطاع', pct:pct, start:st, end:end });
+  else stEl.innerHTML = _vHero({ tone: _vendor.founder ? 'found' : 'ok', icon: _vendor.founder ? '⭐' : '✅', title:'اشتراك المتجر ساري', sub:'متبقٍ ' + days + ' يوم — حتى ' + lbl, pct:pct, start:st, end:end });
+  const showPay = days <= 30 || _vendor.plan === 'unpaid';
   document.getElementById('vsub-pay').style.display = showPay ? 'block' : 'none';
-  if (showPay) document.getElementById('vsub-payinfo').textContent = '💵 قيمة الاشتراك: ' + (p.vendorPrice || '—') + ' جنيه لمدة ' + (p.vendorMonths || 12) + ' شهر' + (p.payInfo ? '\n' + p.payInfo : '') + '\nبعد التحويل ارفع صورة الإيصال هنا، وستتم المراجعة من الإدارة.';
+  if (showPay) document.getElementById('vsub-payinfo').textContent = '💵 قيمة الاشتراك: ' + (p.vendorPrice || '—') + ' جنيه لمدة ' + (p.vendorMonths || 12) + ' شهر' + (p.payInfo ? '\n' + p.payInfo : '');
   try {
     const hs = await _fbGetDocs(_fbQuery(_fbCollection(db,'payment_proofs'), _fbWhere('kind','==','vendor'), _fbWhere('docId','==',_vendor.docId)));
     const rows = []; hs.forEach(function(d){ rows.push(d.data()); });
     rows.sort(function(a,b){ const ta=a.createdAt&&a.createdAt.toMillis?a.createdAt.toMillis():0, tb=b.createdAt&&b.createdAt.toMillis?b.createdAt.toMillis():0; return tb-ta; });
     _vHasPendingProof = rows.some(function(r){ return r.status === 'pending'; });
-    if (rows[0] && rows[0].status === 'rejected') stEl.insertAdjacentHTML('beforeend', '<div class="vsub-st vsub-exp" style="margin-top:8px">❌ تم رفض آخر مستند دفع' + (rows[0].reason ? ': ' + _vEsc(rows[0].reason) : '') + ' — ارفع مستنداً جديداً</div>');
-    else if (rows[0] && rows[0].status === 'pending') stEl.insertAdjacentHTML('beforeend', '<div class="vsub-st vsub-found" style="margin-top:8px">⏳ مستند الدفع قيد المراجعة من الإدارة</div>');
+    if (rows[0] && rows[0].status === 'rejected') stEl.insertAdjacentHTML('beforeend', '<div class="sub-note no">❌ تم رفض آخر مستند دفع' + (rows[0].reason ? ': ' + _vEsc(rows[0].reason) : '') + '<br>ارفع مستنداً جديداً بالأسفل</div>');
+    else if (rows[0] && rows[0].status === 'pending') stEl.insertAdjacentHTML('beforeend', '<div class="sub-note wait">⏳ مستند الدفع قيد المراجعة من الإدارة — سيصلك إشعار بالنتيجة</div>');
+    document.getElementById('vsub-hist-t').style.display = rows.length ? 'block' : 'none';
     document.getElementById('vsub-history').innerHTML = rows.slice(0,5).map(function(r){
-      const s = r.status === 'pending' ? '⏳ قيد المراجعة' : (r.status === 'approved' ? '✅ مقبول' : '❌ مرفوض' + (r.reason ? ' — ' + _vEsc(r.reason) : ''));
+      const ic = r.status === 'pending' ? '⏳' : (r.status === 'approved' ? '✅' : '❌');
+      const s = r.status === 'pending' ? 'قيد المراجعة' : (r.status === 'approved' ? 'مقبول' : 'مرفوض' + (r.reason ? ' — ' + _vEsc(r.reason) : ''));
       const d = r.createdAt && r.createdAt.toDate ? r.createdAt.toDate().toLocaleDateString('ar-EG') : '';
-      return '<div class="vsub-h">' + _vEsc(r.amount) + ' ج · ' + _vEsc(r.method) + ' · ' + d + '<br>' + s + '</div>';
+      return '<div class="sub-h"><span class="shi">' + ic + '</span><div class="shm">' + s + '<small>' + _vEsc(r.method) + ' · ' + d + '</small></div><span class="sha">' + _vEsc(r.amount) + ' ج</span></div>';
     }).join('');
   } catch(e) {}
 }
@@ -1251,7 +1308,7 @@ async function submitVendorPayment() {
     try { await _fbSetDoc(_fbDoc(db,'payment_proof_images', r1.id), { image: img }); }
     catch(e2) { try { await _fbSetDoc(_fbDoc(db,'payment_proof_images', r1.id), { image: img }); } catch(e3) { e3.stage = 'صورة الإيصال'; throw e3; } }
     try { await sendNotificationVendor('admin', '💳 مستند دفع اشتراك تاجر', 'التاجر: ' + _vendor.id + ' | ' + (_vendor.storeName||'') + ' | ' + amount + ' ج (' + method + ')', { type:'payment_proof', kind:'vendor', vendorServiceId:_vendor.id }); } catch(_n) {}
-    document.getElementById('vsub-amount').value = ''; document.getElementById('vsub-ref').value = ''; document.getElementById('vsub-file').value = '';
+    document.getElementById('vsub-amount').value = ''; document.getElementById('vsub-ref').value = ''; document.getElementById('vsub-file').value = ''; document.getElementById('vsub-file-lbl').textContent = '📎 اختر صورة إيصال التحويل *';
     showToast('✅ تم إرسال مستند الدفع — ستتم المراجعة قريباً', 'success');
     await loadVendorSub();
   } catch(e) { showErr('❌ لم يتم الإرسال' + (e && e.stage ? ' (' + e.stage + ')' : '') + ': ' + (e && e.code === 'permission-denied' ? 'رُفض الحفظ [permission-denied] — سجّل الخروج ثم الدخول وأعد المحاولة' : (e && e.message))); }
@@ -1464,8 +1521,16 @@ async function respondToOrder(docId, status, memberPhone, memberName, orderId, o
         }
       } catch(qe){ console.warn('qty update error:', qe.message); }
     }
-    // WA للعضو
+    // r13: إشعار داخل التطبيق للعضو (يظهر في «طلباتي») — لا يعتمد على واتساب
     const isAccepted = status === 'accepted';
+    try {
+      const _rs = await _fbGetDoc(_fbDoc(db,'offer_requests',docId));
+      const _rq = _rs.exists() ? _rs.data() : null;
+      if (_rq && _rq.memberId) await sendNotificationVendor(_rq.memberId,
+        isAccepted ? '✅ تم قبول طلبك' : '❌ تم رفض طلبك',
+        'المتجر: ' + (_vendor.storeName||'') + ' | رقم الطلب: ' + (orderId||'') + (offerTitle ? ' | ' + offerTitle : ''),
+        { type:'order_update', orderId: orderId||'', status: status });
+    } catch(_mn) {}
     const mapsLine = (_vendor.lat && _vendor.lng)
       ? `\n\n📍 *موقع المتجر:*\nhttps://www.google.com/maps?q=${_vendor.lat},${_vendor.lng}`
       : '';

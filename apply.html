@@ -469,7 +469,7 @@ window.doMemberLogin = async function() {
                 const nd = ch.doc.data();
                 if(!nd.read) {
                   // عرض الإشعار في الواجهة
-                  window._showMemberNotif && window._showMemberNotif(nd.title, nd.body, nd.type);
+                  window._showMemberNotif && window._showMemberNotif(nd.title, nd.body, nd.type || (nd.data && nd.data.type));
                 }
               }
             });
@@ -596,7 +596,7 @@ window.switchMemberDash = function(sectionId, btn) {
   document.querySelectorAll('#member-dashboard .tab-btn').forEach(function(b){ b.classList.remove('active'); });
   document.getElementById(sectionId).style.display = 'block';
   if (btn) btn.classList.add('active');
-  if (sectionId === 'mdash-orders') window.loadMemberDashOrders();
+  if (sectionId === 'mdash-orders') { window.loadMemberDashOrders(); var _od = document.getElementById('mdash-orders-dot'); if (_od) _od.style.display = 'none'; }
   if (sectionId === 'mdash-calc') { window.calcInitV2 && window.calcInitV2(); }
   if (sectionId === 'mdash-card') { window.renderMemberCard && window.renderMemberCard(); }
   if (sectionId === 'mdash-orderstatus') {
@@ -969,47 +969,66 @@ window._loadMemberSub = async function() {
   await _authReady;
   var m = window._memberSession; if (!m) return;
   var box = document.getElementById('msub-box'), banner = document.getElementById('msub-banner');
+  var dot = document.getElementById('mdash-settings-dot');
   var f = {}, p = {};
   try { var fs = await getDoc(doc(db,'app_config','features')); f = fs.exists() ? fs.data() : {}; } catch(e) {}
   var end = window._memberSubEnd();
-  if (!f.subscriptions && !end) { box.style.display = 'none'; banner.style.display = 'none'; return; }
+  if (!f.subscriptions && !end) { box.style.display = 'none'; banner.style.display = 'none'; if (dot) dot.style.display = 'none'; return; }
   box.style.display = 'block';
+  var planEl = document.getElementById('msub-plan');
+  var stEl = document.getElementById('msub-status');
   if (!end) {
-    document.getElementById('msub-status').innerHTML = '<div class="msub-st msub-test">🧪 حساب تجريبي — لا يخضع للاشتراك</div>';
-    document.getElementById('msub-pay').style.display = 'none'; banner.style.display = 'none'; return;
+    planEl.textContent = '🧪 حساب تجريبي';
+    stEl.innerHTML = window._subHero({ tone:'test', icon:'🧪', title:'حساب تجريبي', sub:'هذا الحساب لا يخضع لنظام الاشتراكات' });
+    document.getElementById('msub-pay').style.display = 'none'; banner.style.display = 'none'; if (dot) dot.style.display = 'none'; return;
   }
   try { var ps = await getDoc(doc(db,'app_config','plans')); p = ps.exists() ? ps.data() : {}; } catch(e) {}
-  var days = Math.ceil((end - new Date()) / 86400000), lbl = end.toLocaleDateString('ar-EG');
-  var st;
-  if (m.plan === 'unpaid') st = '<div class="msub-st msub-exp">⏳ عضويتك مقبولة — بانتظار دفع الاشتراك لتفعيل المزايا</div>';
-  else if (days < 0) st = '<div class="msub-st msub-exp">⛔ انتهى اشتراكك في ' + lbl + '</div>';
-  else st = '<div class="msub-st ' + (m.founder ? 'msub-found' : 'msub-ok') + '">' + (m.founder ? '⭐ عضو مؤسس — ' : '✅ ') + 'اشتراكك ساري حتى ' + lbl + ' (' + days + ' يوم)</div>';
-  document.getElementById('msub-status').innerHTML = st;
-  var showPay = days <= 30;
+  var start = m.subStart ? (m.subStart.toDate ? m.subStart.toDate() : new Date(m.subStart)) : null;
+  var now = new Date(), days = Math.ceil((end - now) / 86400000), lbl = end.toLocaleDateString('ar-EG');
+  var pct = (start && end > start) ? Math.max(0, Math.min(100, Math.round((end - now) / (end - start) * 100))) : null;
+  var attention = false;
+  planEl.textContent = m.plan === 'founder' ? '⭐ عضو مؤسس' : (m.plan === 'paid' ? '💎 اشتراك مدفوع' : '⏳ غير مفعّل');
+  if (m.plan === 'unpaid') { attention = true; stEl.innerHTML = window._subHero({ tone:'bad', icon:'⏳', title:'عضويتك مقبولة — الاشتراك غير مفعّل', sub:'ادفع قيمة الاشتراك وارفع صورة الإيصال بالأسفل لتفعيل طلب العروض والتقييم' }); }
+  else if (end < now) { attention = true; stEl.innerHTML = window._subHero({ tone:'bad', icon:'⛔', title:'انتهى اشتراكك', sub:'انتهى في ' + lbl + ' — جدّد الآن لاستعادة مزايا العضوية', pct:0, start:start, end:end }); }
+  else if (days <= 14) { attention = true; stEl.innerHTML = window._subHero({ tone:'warn', icon:'⏰', title:'اشتراكك ينتهي خلال ' + days + ' يوم', sub:'جدّد قبل ' + lbl + ' لتستمر المزايا بدون انقطاع', pct:pct, start:start, end:end }); }
+  else stEl.innerHTML = window._subHero({ tone: m.founder ? 'found' : 'ok', icon: m.founder ? '⭐' : '✅', title:'اشتراكك ساري', sub:'متبقٍ ' + days + ' يوم — حتى ' + lbl, pct:pct, start:start, end:end });
+  var showPay = days <= 30 || m.plan === 'unpaid';
   document.getElementById('msub-pay').style.display = showPay ? 'block' : 'none';
-  if (showPay) document.getElementById('msub-payinfo').textContent = '💵 قيمة الاشتراك: ' + (p.memberPrice || '—') + ' جنيه لمدة ' + (p.memberMonths || 12) + ' شهر' + (p.payInfo ? '\n' + p.payInfo : '') + '\nبعد التحويل ارفع صورة الإيصال هنا، وستتم المراجعة من الإدارة.';
-  if (days <= 14) {
+  if (showPay) document.getElementById('msub-payinfo').textContent = '💵 قيمة الاشتراك: ' + (p.memberPrice || '—') + ' جنيه لمدة ' + (p.memberMonths || 12) + ' شهر' + (p.payInfo ? '\n' + p.payInfo : '');
+  if (days <= 14 || m.plan === 'unpaid') {
     banner.style.display = 'block';
-    banner.className = days < 0 ? 'msub-banner msub-banner-exp' : 'msub-banner';
-    banner.innerHTML = (days < 0 ? '⛔ اشتراكك منتهٍ — بعض المزايا متوقفة. ' : '⏰ اشتراكك ينتهي خلال ' + Math.max(days,0) + ' يوم. ') + '<b>اضغط للتجديد</b>';
+    banner.className = (m.plan === 'unpaid' || days < 0) ? 'msub-banner msub-banner-exp' : 'msub-banner';
+    banner.innerHTML = (m.plan === 'unpaid' ? '⏳ اشتراكك غير مفعّل بعد. ' : (days < 0 ? '⛔ اشتراكك منتهٍ — بعض المزايا متوقفة. ' : '⏰ اشتراكك ينتهي خلال ' + Math.max(days,0) + ' يوم. ')) + '<b>اضغط للتجديد</b>';
   } else banner.style.display = 'none';
   try {
     var hs = await getDocs(query(collection(db,'payment_proofs'), where('kind','==','member'), where('docId','==',m.docId)));
     var rows = []; hs.forEach(function(d){ rows.push(d.data()); });
     rows.sort(function(a,b){ var ta=a.createdAt&&a.createdAt.toMillis?a.createdAt.toMillis():0, tb=b.createdAt&&b.createdAt.toMillis?b.createdAt.toMillis():0; return tb-ta; });
     window._memberHasPendingProof = rows.some(function(r){ return r.status === 'pending'; });
-    if (rows[0] && rows[0].status === 'rejected') {
-      document.getElementById('msub-status').insertAdjacentHTML('beforeend', '<div class="msub-st msub-exp" style="margin-top:8px;font-weight:700">❌ تم رفض آخر مستند دفع' + (rows[0].reason ? ': ' + _subEsc(rows[0].reason) : '') + '<br>ارفع مستنداً جديداً بالأسفل</div>');
-    } else if (rows[0] && rows[0].status === 'pending') {
-      document.getElementById('msub-status').insertAdjacentHTML('beforeend', '<div class="msub-st msub-found" style="margin-top:8px;font-weight:700">⏳ مستند الدفع قيد المراجعة من الإدارة</div>');
-    }
+    if (rows[0] && rows[0].status === 'rejected') { attention = true; stEl.insertAdjacentHTML('beforeend', '<div class="sub-note no">❌ تم رفض آخر مستند دفع' + (rows[0].reason ? ': ' + _subEsc(rows[0].reason) : '') + '<br>ارفع مستنداً جديداً بالأسفل</div>'); }
+    else if (rows[0] && rows[0].status === 'pending') stEl.insertAdjacentHTML('beforeend', '<div class="sub-note wait">⏳ مستند الدفع قيد المراجعة من الإدارة — سيصلك إشعار بالنتيجة</div>');
+    document.getElementById('msub-hist-t').style.display = rows.length ? 'block' : 'none';
     document.getElementById('msub-history').innerHTML = rows.slice(0,5).map(function(r){
-      var s = r.status === 'pending' ? '⏳ قيد المراجعة' : (r.status === 'approved' ? '✅ مقبول' : '❌ مرفوض' + (r.reason ? ' — ' + _subEsc(r.reason) : ''));
+      var ic = r.status === 'pending' ? '⏳' : (r.status === 'approved' ? '✅' : '❌');
+      var s = r.status === 'pending' ? 'قيد المراجعة' : (r.status === 'approved' ? 'مقبول' : 'مرفوض' + (r.reason ? ' — ' + _subEsc(r.reason) : ''));
       var d = r.createdAt && r.createdAt.toDate ? r.createdAt.toDate().toLocaleDateString('ar-EG') : '';
-      return '<div class="msub-h">' + _subEsc(r.amount) + ' ج · ' + _subEsc(r.method) + ' · ' + d + '<br>' + s + '</div>';
+      return '<div class="sub-h"><span class="shi">' + ic + '</span><div class="shm">' + s + '<small>' + _subEsc(r.method) + ' · ' + d + '</small></div><span class="sha">' + _subEsc(r.amount) + ' ج</span></div>';
     }).join('');
   } catch(e) { _mPermFail(e); }
+  if (dot) dot.style.display = attention ? 'block' : 'none';
 };
+window._subHero = function(o) {
+  var dts = (o.start || o.end) ? '<div class="sh-dates"><span>' + (o.start ? 'من ' + o.start.toLocaleDateString('ar-EG') : '') + '</span><span>' + (o.end ? 'حتى ' + o.end.toLocaleDateString('ar-EG') : '') + '</span></div>' : '';
+  return '<div class="sub-hero sh-' + o.tone + '"><div class="sh-icon">' + o.icon + '</div><div class="sh-body"><div class="sh-title">' + o.title + '</div><div class="sh-sub">' + o.sub + '</div>'
+    + (o.pct != null ? '<div class="sh-bar"><i style="width:' + o.pct + '%"></i></div>' : '') + dts + '</div></div>';
+};
+window._copySubInfo = function(id) {
+  var txt = (document.getElementById(id) || {}).textContent || '';
+  var ok = function(){ showToast('✅ تم نسخ بيانات الدفع'); };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(ok).catch(function(){});
+  else { try { var ta = document.createElement('textarea'); ta.value = txt; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); ok(); } catch(e) {} }
+};
+
 // r12.7: عند الدخول نعرض آخر إشعار غير مقروء وصل أثناء غياب العضو (مثل رفض/قبول مستند الدفع) ثم نعلّمه مقروءاً
 window._showPendingMemberNotifs = function(snap) {
   try {
@@ -1018,7 +1037,8 @@ window._showPendingMemberNotifs = function(snap) {
     snap.forEach(function(d){ var x = d.data(); if (!x.read && (Date.now() - ms(x.createdAt)) < 14*86400000) un.push({ id:d.id, x:x }); });
     if (!un.length) return;
     un.sort(function(a,b){ return ms(b.x.createdAt) - ms(a.x.createdAt); });
-    var top = un[0].x;
+    var top = un[0].x; top.type = top.type || (top.data && top.data.type) || '';
+    un.forEach(function(u){ var ty = u.x.type || (u.x.data && u.x.data.type) || ''; window._markSectionDot && window._markSectionDot(ty); });
     setTimeout(function(){ window._showMemberNotif && window._showMemberNotif(top.title + (un.length > 1 ? ' (+' + (un.length-1) + ')' : ''), top.body, top.type); }, 800);
     un.forEach(function(u){ updateDoc(doc(db,'notifications',u.id), { read:true }).catch(function(){}); });
     if (/^sub_/.test(top.type || '')) setTimeout(function(){ try { window._loadMemberSub(); } catch(e) {} }, 900);
@@ -1053,7 +1073,7 @@ window.submitMemberPayment = async function() {
     try { await setDoc(doc(db,'payment_proof_images', ref1.id), { image: img }); }
     catch(e2) { try { await setDoc(doc(db,'payment_proof_images', ref1.id), { image: img }); } catch(e3) { e3.stage = 'صورة الإيصال'; throw e3; } }
     try { await sendNotification('admin', '💳 مستند دفع اشتراك عضو', 'العضو: ' + m.id + ' | ' + (m.name||'') + ' | ' + amount + ' ج (' + method + ')', { type:'payment_proof', kind:'member', pegId:m.id }); } catch(_n) {}
-    document.getElementById('msub-amount').value = ''; document.getElementById('msub-ref').value = ''; document.getElementById('msub-file').value = '';
+    document.getElementById('msub-amount').value = ''; document.getElementById('msub-ref').value = ''; document.getElementById('msub-file').value = ''; document.getElementById('msub-file-lbl').textContent = '📎 اختر صورة إيصال التحويل *';
     showToast('✅ تم إرسال مستند الدفع — ستتم المراجعة قريباً');
     await window._loadMemberSub();
   } catch(e) { if (e && e.stage === 'بيانات الدفع' && _mPermFail(e)) { btn.disabled = false; btn.textContent = '📤 إرسال مستند الدفع'; return; } err.textContent = '❌ لم يتم الإرسال' + (e && e.stage ? ' (' + e.stage + ')' : '') + ': ' + (e && e.code === 'permission-denied' ? 'رُفض الحفظ [' + (e.code) + '] — سجّل الخروج ثم الدخول وأعد المحاولة، وإن تكرر أرسل صورة لهذه الرسالة للإدارة' : (e && e.message)); err.classList.add('show'); }
@@ -1156,7 +1176,7 @@ window._bioApplyCompleteLogin = async function(pegId){
           snap.docChanges().forEach(ch => {
             if(ch.type==='added') {
               const nd = ch.doc.data();
-              if(!nd.read) { window._showMemberNotif && window._showMemberNotif(nd.title, nd.body, nd.type); }
+              if(!nd.read) { window._showMemberNotif && window._showMemberNotif(nd.title, nd.body, nd.type || (nd.data && nd.data.type)); }
             }
           });
         } else { window._showPendingMemberNotifs && window._showPendingMemberNotifs(snap); }
@@ -1185,6 +1205,40 @@ body::before{content:'';position:fixed;inset:0;background-image:linear-gradient(
 .tab-btn{flex-shrink:0;padding:10px 18px;border-radius:12px;border:1px solid rgba(201,168,76,0.12);background:rgba(201,168,76,0.04);color:var(--text-muted);font-family:'Cairo',sans-serif;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;transition:all 0.2s;}
 .tab-btn.active{background:linear-gradient(135deg,var(--gold-dark),var(--gold));color:#111;border-color:transparent;}
 /* r11: تبويبات شبكية احترافية (أيقونة فوق العنوان) — نفس الأزرار والمعرّفات */
+/* r13: بطاقة الاشتراك */
+.sub-card{padding:18px 16px}
+.sub-top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
+.sub-ttl{font-size:14px;font-weight:900;color:var(--gold)}
+.sub-plan{font-size:11px;font-weight:800;padding:4px 10px;border-radius:20px;background:rgba(201,168,76,.12);color:#E2C472;border:1px solid rgba(201,168,76,.3)}
+.sub-plan:empty{display:none}
+.sub-hero{display:flex;gap:12px;align-items:center;padding:14px;border-radius:16px;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.03)}
+.sh-icon{width:48px;height:48px;border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:24px;flex-shrink:0;background:rgba(255,255,255,.05)}
+.sh-body{flex:1;min-width:0}.sh-title{font-size:15px;font-weight:900;color:#fff;line-height:1.5}.sh-sub{font-size:12px;color:var(--text-muted);margin-top:2px;line-height:1.6}
+.sh-bar{height:6px;border-radius:6px;background:rgba(255,255,255,.08);margin-top:10px;overflow:hidden}.sh-bar i{display:block;height:100%;border-radius:6px}
+.sh-dates{display:flex;justify-content:space-between;font-size:10.5px;color:var(--text-muted);margin-top:5px}
+.sh-ok{border-color:rgba(39,174,96,.3);background:linear-gradient(135deg,rgba(39,174,96,.1),rgba(39,174,96,.02))}.sh-ok .sh-bar i{background:linear-gradient(90deg,#1e8449,#2ecc71)}.sh-ok .sh-icon{background:rgba(39,174,96,.15)}
+.sh-found{border-color:rgba(201,168,76,.4);background:linear-gradient(135deg,rgba(201,168,76,.14),rgba(201,168,76,.02))}.sh-found .sh-bar i{background:linear-gradient(90deg,#9A7A32,#E2C472)}.sh-found .sh-icon{background:rgba(201,168,76,.18)}
+.sh-warn{border-color:rgba(229,165,75,.45);background:linear-gradient(135deg,rgba(229,165,75,.12),rgba(229,165,75,.02))}.sh-warn .sh-bar i{background:linear-gradient(90deg,#b9770e,#f5b041)}
+.sh-bad{border-color:rgba(231,76,60,.45);background:linear-gradient(135deg,rgba(231,76,60,.12),rgba(231,76,60,.02))}.sh-bad .sh-icon{background:rgba(231,76,60,.15)}
+.sh-test{border-color:rgba(100,180,255,.3);background:rgba(100,180,255,.06)}
+.sub-note{margin-top:10px;padding:10px 12px;border-radius:12px;font-size:12.5px;font-weight:700;line-height:1.7}
+.sub-note.no{background:rgba(231,76,60,.1);color:#ff8a80;border:1px solid rgba(231,76,60,.3)}.sub-note.wait{background:rgba(201,168,76,.1);color:#E2C472;border:1px solid rgba(201,168,76,.3)}
+.sub-sec-t{font-size:12.5px;font-weight:900;color:var(--gold);margin:18px 0 10px;padding-top:14px;border-top:1px solid rgba(201,168,76,.12)}
+.sub-steps{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:12px}
+.sub-steps div{text-align:center;font-size:10.5px;color:var(--text-muted);padding:8px 4px;border-radius:12px;background:rgba(255,255,255,.03);line-height:1.5}
+.sub-steps b{display:flex;align-items:center;justify-content:center;width:22px;height:22px;margin:0 auto 4px;border-radius:50%;background:rgba(201,168,76,.18);color:#E2C472;font-size:12px}
+.sub-payinfo{padding:12px;border-radius:12px;background:rgba(201,168,76,.06);border:1px dashed rgba(201,168,76,.35);margin-bottom:12px}
+.sub-payinfo>div{white-space:pre-line;font-size:12.5px;line-height:1.9;color:var(--text)}
+.sub-copy{margin-top:8px;width:100%;padding:8px;border-radius:10px;border:1px solid rgba(201,168,76,.35);background:rgba(201,168,76,.1);color:#E2C472;font-family:'Cairo',sans-serif;font-size:12px;font-weight:800;cursor:pointer}
+.sub-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.sub-grid .fl{display:block;margin-bottom:6px}
+.sub-file{display:block;margin:12px 0 14px;padding:14px;border-radius:12px;border:1px dashed rgba(201,168,76,.4);text-align:center;font-size:12.5px;font-weight:700;color:#E2C472;cursor:pointer;background:rgba(201,168,76,.04)}
+.sub-file input{display:none}
+.sub-h{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.03);margin-bottom:6px;font-size:12px}
+.sub-h .shi{font-size:16px}.sub-h .shm{flex:1;min-width:0;color:var(--text);line-height:1.6}.sub-h .shm small{display:block;color:var(--text-muted);font-size:10.5px}
+.sub-h .sha{font-weight:900;color:#E2C472;white-space:nowrap}
+.tb-dot{position:absolute;top:6px;left:8px;width:9px;height:9px;border-radius:50%;background:#e74c3c;box-shadow:0 0 0 2px #0A0A0A;display:none}
+.tab-btn{position:relative}
+
 .msub-st{padding:12px;border-radius:12px;font-weight:800;font-size:13px;text-align:center}
 .msub-ok{background:rgba(39,174,96,.12);color:#2ecc71;border:1px solid rgba(39,174,96,.3)}
 .msub-found{background:rgba(201,168,76,.12);color:#E2C472;border:1px solid rgba(201,168,76,.35)}
@@ -1634,12 +1688,12 @@ body::before{content:'';position:fixed;inset:0;background-image:linear-gradient(
     <!-- تبويبات الداشبورد -->
     <div class="tabs-wrap tabs-grid tabs-grid-4 mdash-tabs" style="margin-bottom:14px" role="tablist">
       <button class="tab-btn active" id="mdash-tab-offers-btn" onclick="window.switchMemberDash('mdash-offers',this)"><span class="tb-ic">🏷️</span><span class="tb-tx">العروض</span></button>
-      <button class="tab-btn" id="mdash-tab-orders-btn" onclick="window.switchMemberDash('mdash-orders',this)"><span class="tb-ic">📦</span><span class="tb-tx">طلباتي</span></button>
+      <button class="tab-btn" id="mdash-tab-orders-btn" onclick="window.switchMemberDash('mdash-orders',this)"><span class="tb-ic">📦</span><span class="tb-tx">طلباتي</span><span class="tb-dot" id="mdash-orders-dot"></span></button>
       <button class="tab-btn" id="mdash-tab-orderstatus-btn" onclick="window.switchMemberDash('mdash-orderstatus',this)"><span class="tb-ic">🔍</span><span class="tb-tx">حالة الطلب</span></button>
       <button class="tab-btn" id="mdash-tab-card-btn" onclick="window.switchMemberDash('mdash-card',this)"><span class="tb-ic">🪪</span><span class="tb-tx">بطاقتي</span></button>
       <button class="tab-btn" id="mdash-tab-ratings-btn" onclick="window.switchMemberDash('mdash-ratings',this)"><span class="tb-ic">⭐</span><span class="tb-tx">التقييم</span></button>
       <button class="tab-btn" id="mdash-tab-calc-btn" onclick="window.switchMemberDash('mdash-calc',this);window.calcCheckNotif()"><span class="tb-ic">🔧</span><span class="tb-tx">الصيانة</span></button>
-      <button class="tab-btn tab-span-2" id="mdash-tab-settings-btn" onclick="window.switchMemberDash('mdash-settings',this)"><span class="tb-ic">⚙️</span><span class="tb-tx">الإعدادات</span></button>
+      <button class="tab-btn tab-span-2" id="mdash-tab-settings-btn" onclick="window.switchMemberDash('mdash-settings',this)"><span class="tb-ic">⚙️</span><span class="tb-tx">الإعدادات</span><span class="tb-dot" id="mdash-settings-dot"></span></button>
     </div>
     <!-- العروض -->
     <div id="mdash-offers" class="mdash-section">
@@ -1853,27 +1907,27 @@ body::before{content:'';position:fixed;inset:0;background-image:linear-gradient(
       <div style="text-align:center;font-size:11px;color:var(--text-muted);margin-top:8px;line-height:1.8">أي شخص يمسح الـ QR أو يفتح الرابط يرى حالة عضويتك فقط<br>(بدون رقم هاتفك أو بياناتك الخاصة)</div>
     </div>
     <div id="mdash-settings" class="mdash-section" style="display:none">
-      <!-- r12: اشتراكي -->
-      <div class="card-box" id="msub-box" style="display:none;margin-bottom:14px">
-        <div class="sec-head">💳 اشتراكي</div>
+      <!-- r13: اشتراكي -->
+      <div class="card-box sub-card" id="msub-box" style="display:none;margin-bottom:14px">
+        <div class="sub-top"><div class="sub-ttl">💳 اشتراكي</div><span class="sub-plan" id="msub-plan"></span></div>
         <div id="msub-status"></div>
         <div id="msub-pay" style="display:none">
-          <div class="notice-box" id="msub-payinfo" style="margin:12px 0;white-space:pre-line"></div>
+          <div class="sub-sec-t">تجديد / تفعيل الاشتراك</div>
+          <div class="sub-steps"><div><b>1</b>حوّل قيمة الاشتراك</div><div><b>2</b>ارفع صورة الإيصال</div><div><b>3</b>التفعيل بعد المراجعة</div></div>
+          <div class="sub-payinfo"><div id="msub-payinfo"></div><button type="button" class="sub-copy" onclick="window._copySubInfo('msub-payinfo')">📋 نسخ بيانات الدفع</button></div>
           <div class="err-box" id="msub-error"></div>
-          <label class="fl" style="margin-bottom:6px;display:block">المبلغ المدفوع (جنيه) <span class="req">*</span></label>
-          <input class="fi" id="msub-amount" type="number" min="1" inputmode="numeric" style="margin-bottom:10px">
-          <label class="fl" style="margin-bottom:6px;display:block">طريقة الدفع <span class="req">*</span></label>
-          <select class="fs" id="msub-method" style="margin-bottom:10px">
-            <option value="InstaPay">InstaPay</option><option value="Vodafone Cash">فودافون كاش</option>
-            <option value="تحويل بنكي">تحويل بنكي</option><option value="أخرى">أخرى</option>
-          </select>
-          <label class="fl" style="margin-bottom:6px;display:block">رقم العملية / المرجع</label>
-          <input class="fi" id="msub-ref" type="text" maxlength="60" placeholder="اختياري" style="margin-bottom:10px">
-          <label class="fl" style="margin-bottom:6px;display:block">صورة إيصال التحويل <span class="req">*</span></label>
-          <input class="fi" id="msub-file" type="file" accept="image/*" style="margin-bottom:14px">
+          <div class="sub-grid">
+            <div><label class="fl">المبلغ المدفوع (جنيه) <span class="req">*</span></label><input class="fi" id="msub-amount" type="number" min="1" inputmode="numeric"></div>
+            <div><label class="fl">طريقة الدفع <span class="req">*</span></label>
+              <select class="fs" id="msub-method"><option value="InstaPay">InstaPay</option><option value="Vodafone Cash">فودافون كاش</option><option value="تحويل بنكي">تحويل بنكي</option><option value="أخرى">أخرى</option></select></div>
+          </div>
+          <label class="fl" style="margin:10px 0 6px;display:block">رقم العملية / المرجع</label>
+          <input class="fi" id="msub-ref" type="text" maxlength="60" placeholder="اختياري — يساعد في سرعة المراجعة">
+          <label class="sub-file" for="msub-file"><span id="msub-file-lbl">📎 اختر صورة إيصال التحويل *</span><input id="msub-file" type="file" accept="image/*" onchange="document.getElementById('msub-file-lbl').textContent = this.files[0] ? '✅ ' + this.files[0].name : '📎 اختر صورة إيصال التحويل *'"></label>
           <button class="submit-btn" id="msub-btn" onclick="window.submitMemberPayment()">📤 إرسال مستند الدفع</button>
         </div>
-        <div id="msub-history" style="margin-top:12px"></div>
+        <div class="sub-sec-t" id="msub-hist-t" style="display:none">سجل المدفوعات</div>
+        <div id="msub-history"></div>
       </div>
       <!-- تغيير كلمة المرور -->
       <div class="card-box" style="margin-bottom:14px">
@@ -2028,7 +2082,14 @@ body::before{content:'';position:fixed;inset:0;background-image:linear-gradient(
 
 <script>
   // ── عرض إشعار العضو في البانر ──
+  // r13: نقطة تنبيه على القسم المعني بالإشعار
+  window._markSectionDot = function(type) {
+    type = String(type || '');
+    var id = /^order|offer/.test(type) ? 'mdash-orders-dot' : (/^sub_|password|data_change/.test(type) ? 'mdash-settings-dot' : '');
+    var d = id && document.getElementById(id); if (d) d.style.display = 'block';
+  };
   window._showMemberNotif = function(title, body, type) {
+    try { window._markSectionDot(type); } catch(_d) {}
     var banner = document.getElementById('member-notif-banner');
     var titleEl = document.getElementById('member-notif-title');
     var bodyEl  = document.getElementById('member-notif-body');
