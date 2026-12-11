@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Proton Egypt — بوابة الأعضاء</title>
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;600;700;900&family=Rajdhani:wght@500;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getFirestore, collection, addDoc, getDocs, getDocsFromServer, updateDoc, doc, serverTimestamp, orderBy, query, where, deleteDoc, onSnapshot, setDoc, getDoc, deleteField }
@@ -700,6 +701,7 @@ window.switchMemberDash = function(sectionId, btn) {
   if (btn) btn.classList.add('active');
   if (sectionId === 'mdash-orders') window.loadMemberDashOrders();
   if (sectionId === 'mdash-calc') { window.calcInitV2 && window.calcInitV2(); }
+  if (sectionId === 'mdash-card') { window.renderMemberCard && window.renderMemberCard(); }
   if (sectionId === 'mdash-orderstatus') {
     document.getElementById('mdash-os-input').value = '';
     document.getElementById('mdash-os-result').style.display = 'none';
@@ -1451,6 +1453,31 @@ body::before{content:'';position:fixed;inset:0;background-image:linear-gradient(
 .vdir-actions{display:flex;gap:8px;}
 .vdir-btn-phone{flex:1;padding:10px;background:linear-gradient(135deg,rgba(76,175,80,0.15),rgba(76,175,80,0.08));border:1px solid rgba(76,175,80,0.3);border-radius:10px;color:#4CAF50;font-family:'Cairo',sans-serif;font-size:13px;font-weight:700;cursor:pointer;text-align:center;text-decoration:none;display:flex;align-items:center;justify-content:center;gap:6px;}
 .vdir-btn-map{flex:1;padding:10px;background:linear-gradient(135deg,rgba(66,133,244,0.15),rgba(66,133,244,0.08));border:1px solid rgba(66,133,244,0.3);border-radius:10px;color:#4285F4;font-family:'Cairo',sans-serif;font-size:13px;font-weight:700;cursor:pointer;text-align:center;text-decoration:none;display:flex;align-items:center;justify-content:center;gap:6px;}
+/* ── بطاقتي (r10.1) ── */
+.mc-wrap{display:flex;justify-content:center;margin:6px 0 14px;}
+#mc-card{width:100%;max-width:420px;background:linear-gradient(160deg,#0f0f0f 0%,#1c1508 50%,#0f0f0f 100%);border-radius:20px;padding:22px;position:relative;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,0.8),0 0 0 1px rgba(201,168,76,0.25),inset 0 1px 0 rgba(201,168,76,0.15);}
+.mc-strip{height:3px;background:linear-gradient(90deg,#9A7A32,#E2C472,#9A7A32);border-radius:2px;margin-bottom:16px;}
+.mc-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;}
+.mc-logo-area{display:flex;align-items:center;gap:10px;}
+.mc-logo{width:40px;height:40px;object-fit:cover;border-radius:6px;border:1px solid rgba(201,168,76,0.3);}
+.mc-l1{font-family:'Rajdhani',sans-serif;font-size:13px;font-weight:700;color:var(--gold);letter-spacing:2px;}
+.mc-l2{font-size:8px;color:#B0B8C1;letter-spacing:2px;}
+.mc-badge{background:linear-gradient(135deg,#9A7A32,var(--gold));padding:4px 12px;border-radius:20px;font-size:10px;color:#111;font-weight:900;letter-spacing:2px;font-family:'Rajdhani',sans-serif;}
+.mc-row{display:flex;align-items:center;gap:14px;margin-bottom:14px;}
+.mc-avatar{width:52px;height:52px;border-radius:50%;border:2px solid rgba(201,168,76,0.4);background:rgba(201,168,76,0.08);display:flex;align-items:center;justify-content:center;font-size:22px;flex-shrink:0;}
+.mc-name{font-size:17px;font-weight:900;color:white;}
+.mc-id{font-family:'Rajdhani',sans-serif;font-size:13px;color:var(--gold);letter-spacing:3px;}
+.mc-div{height:1px;background:linear-gradient(90deg,transparent,rgba(201,168,76,0.2),transparent);margin:12px 0;}
+.mc-details{display:grid;grid-template-columns:1fr 1fr;gap:12px;}
+.mc-details label{font-size:8px;color:rgba(255,255,255,0.35);letter-spacing:2px;display:block;margin-bottom:3px;}
+.mc-details span{font-size:13px;color:white;font-weight:700;}
+.mc-foot{display:flex;align-items:center;justify-content:space-between;}
+.mc-foot-text{font-size:9px;color:rgba(255,255,255,0.35);letter-spacing:1px;line-height:1.7;}
+.mc-dot{display:inline-block;width:7px;height:7px;background:#00C864;border-radius:50%;margin-left:4px;}
+.mc-qr{width:96px;height:96px;background:white;border-radius:8px;display:flex;align-items:center;justify-content:center;overflow:hidden;border:2px solid rgba(201,168,76,0.3);}
+.mc-qr img,.mc-qr canvas{width:88px!important;height:88px!important;}
+.mc-bottom{height:2px;background:linear-gradient(90deg,#9A7A32,#B0B8C1,#9A7A32);border-radius:2px;margin-top:14px;opacity:0.4;}
+.mc-actions{display:flex;flex-direction:column;gap:8px;max-width:420px;margin:0 auto;}
 </style>
 </head>
 <body>
@@ -1647,6 +1674,7 @@ body::before{content:'';position:fixed;inset:0;background-image:linear-gradient(
       <button class="tab-btn" id="mdash-tab-orderstatus-btn" onclick="window.switchMemberDash('mdash-orderstatus',this)">🔍 حالة الطلب</button>
       <button class="tab-btn" id="mdash-tab-ratings-btn" onclick="window.switchMemberDash('mdash-ratings',this)">⭐ تقييم</button>
       <button class="tab-btn" id="mdash-tab-calc-btn" onclick="window.switchMemberDash('mdash-calc',this);window.calcCheckNotif()">🔧 حاسبة الصيانة</button>
+      <button class="tab-btn" id="mdash-tab-card-btn" onclick="window.switchMemberDash('mdash-card',this)">🪪 بطاقتي</button>
       <button class="tab-btn" id="mdash-tab-settings-btn" onclick="window.switchMemberDash('mdash-settings',this)">⚙️ الإعدادات</button>
     </div>
     <!-- العروض -->
@@ -1822,6 +1850,44 @@ body::before{content:'';position:fixed;inset:0;background-image:linear-gradient(
 
 
         <!-- الإعدادات -->
+    <!-- بطاقتي (r10.1) -->
+    <div id="mdash-card" class="mdash-section" style="display:none">
+      <div class="mc-wrap">
+        <div id="mc-card">
+          <div class="mc-strip"></div>
+          <div class="mc-head">
+            <div class="mc-logo-area">
+              <img id="mc-logo" class="mc-logo" alt="" style="display:none">
+              <div><div class="mc-l1">PROTON EGYPT</div><div class="mc-l2">OFFICIAL GROUP</div></div>
+            </div>
+            <div class="mc-badge">MEMBER</div>
+          </div>
+          <div class="mc-row">
+            <div class="mc-avatar">👤</div>
+            <div><div class="mc-name" id="mc-name">—</div><div class="mc-id" id="mc-id">—</div></div>
+          </div>
+          <div class="mc-div"></div>
+          <div class="mc-details">
+            <div><label>موديل السيارة</label><span id="mc-model">—</span></div>
+            <div><label>سنة الصنع</label><span id="mc-year">—</span></div>
+            <div><label>رقم اللوحة</label><span id="mc-plate">—</span></div>
+            <div><label>تاريخ الانضمام</label><span id="mc-date">—</span></div>
+          </div>
+          <div class="mc-div"></div>
+          <div class="mc-foot">
+            <div class="mc-foot-text"><span class="mc-dot" id="mc-dot"></span><span id="mc-status">عضوية نشطة</span><br>امسح QR للتحقق<br><span style="color:var(--gold);font-family:'Rajdhani',sans-serif;font-size:11px">PROTON EGYPT OFFICIAL</span></div>
+            <div class="mc-qr" id="mc-qr"></div>
+          </div>
+          <div class="mc-bottom"></div>
+        </div>
+      </div>
+      <div class="mc-actions">
+        <button class="submit-btn" onclick="window.shareMemberCard()">📤 مشاركة</button>
+        <button class="submit-btn" style="background:rgba(201,168,76,0.12);color:var(--gold);border:1px solid rgba(201,168,76,0.35)" onclick="window.saveMemberCardImage()">⬇️ حفظ كصورة</button>
+        <button class="submit-btn" style="background:rgba(255,255,255,0.05);color:var(--text);border:1px solid rgba(255,255,255,0.12)" onclick="window.copyMemberVerifyLink()">🔗 نسخ رابط التحقق</button>
+      </div>
+      <div style="text-align:center;font-size:11px;color:var(--text-muted);margin-top:8px;line-height:1.8">أي شخص يمسح الـ QR أو يفتح الرابط يرى حالة عضويتك فقط<br>(بدون رقم هاتفك أو بياناتك الخاصة)</div>
+    </div>
     <div id="mdash-settings" class="mdash-section" style="display:none">
       <!-- تغيير كلمة المرور -->
       <div class="card-box" style="margin-bottom:14px">
@@ -2743,6 +2809,70 @@ window._tryBioApplyOnFocus = async function(){
 };
 window.bioApplyLogin = window._tryBioApplyOnFocus;
 
+</script>
+<script>
+// ══ بطاقتي (r10.1): بطاقة العضو + QR للتحقق، للمشاركة والحفظ ══
+(function(){
+  var VERIFY_BASE = 'https://protonegypt.github.io/Proton-Egypt/?id=';
+  window.addEventListener('message', function(ev){
+    try {
+      if (!ev.data || ev.data.type !== 'SET_LOGO') return;
+      if (window._isTrustedParent && !window._isTrustedParent(ev)) return;
+      var src = String(ev.data.src || '');
+      if (!/^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+\/=]+$/.test(src)) return;
+      var img = document.getElementById('mc-logo'); if (img) { img.src = src; img.style.display = ''; }
+    } catch(e) {}
+  });
+  function _m(){ return window._memberSession || null; }
+  function _url(){ var m=_m(); return m && m.id ? VERIFY_BASE + encodeURIComponent(m.id) : ''; }
+  function _set(id, v){ var el=document.getElementById(id); if(el) el.textContent = (v==null||v==='') ? '—' : String(v); }
+  window.renderMemberCard = function(){
+    var m = _m(); if (!m) return;
+    _set('mc-name', m.name); _set('mc-id', m.id); _set('mc-model', m.model);
+    _set('mc-year', m.year); _set('mc-plate', m.plate); _set('mc-date', m.date);
+    var frozen = m.status === 'frozen';
+    _set('mc-status', frozen ? 'عضوية مجمّدة' : 'عضوية نشطة');
+    var dot = document.getElementById('mc-dot'); if (dot) dot.style.background = frozen ? '#64B4FF' : '#00C864';
+    var qr = document.getElementById('mc-qr'); if (!qr) return;
+    qr.innerHTML = '';
+    var draw = function(){
+      if (typeof QRCode === 'undefined') { setTimeout(draw, 300); return; }
+      try { new QRCode(qr, { text:_url(), width:88, height:88, colorDark:'#111', colorLight:'#fff', correctLevel:QRCode.CorrectLevel.M }); } catch(e) {}
+    };
+    draw();
+  };
+  window.copyMemberVerifyLink = async function(){
+    var u = _url(); if (!u) return;
+    try { await navigator.clipboard.writeText(u); window.showToast && window.showToast('✅ تم نسخ رابط التحقق'); }
+    catch(e) { window.prompt('انسخ الرابط:', u); }
+  };
+  window.shareMemberCard = async function(){
+    var m = _m(); var u = _url(); if (!m || !u) return;
+    var text = '🏎️ Proton Egypt Official Group\n🪪 عضو موثّق: ' + (m.name||'') + '\nرقم العضوية: ' + m.id + '\nللتحقق:';
+    if (navigator.share) { try { await navigator.share({ title:'بطاقة عضوية Proton Egypt', text:text, url:u }); return; } catch(e) { if (e && e.name === 'AbortError') return; } }
+    window.open('https://wa.me/?text=' + encodeURIComponent(text + '\n' + u), '_blank', 'noopener');
+  };
+  function _loadH2C(){
+    return new Promise(function(res, rej){
+      if (window.html2canvas) return res();
+      var s = document.createElement('script');
+      s.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js';
+      s.onload = function(){ res(); }; s.onerror = function(){ rej(new Error('load')); };
+      document.head.appendChild(s);
+    });
+  }
+  window.saveMemberCardImage = async function(){
+    var m = _m(); if (!m) return;
+    try {
+      await _loadH2C();
+      var canvas = await window.html2canvas(document.getElementById('mc-card'), { scale:2, backgroundColor:'#0A0A0A' });
+      var a = document.createElement('a');
+      a.download = 'proton-card-' + (m.id || 'member') + '.png';
+      a.href = canvas.toDataURL('image/png'); document.body.appendChild(a); a.click(); a.remove();
+      window.showToast && window.showToast('✅ تم حفظ البطاقة');
+    } catch(e) { window.showToast && window.showToast('تعذّر حفظ الصورة — استخدم لقطة الشاشة'); }
+  };
+})();
 </script>
 </body>
 </html>
