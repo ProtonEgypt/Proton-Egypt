@@ -7,7 +7,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;900&family=Rajdhani:wght@500;700&display=swap" rel="stylesheet">
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-import { getFirestore, collection, getDocs, query, where }
+import { getFirestore, collection, getDocs, query, where, getDoc, doc }
   from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 import { initializeAppCheck, ReCaptchaV3Provider }
@@ -73,11 +73,17 @@ async function verifyMember(memberId) {
   try {
     const _ok = await _authReady;
     if (!_ok) { showError('تعذّر تسجيل الدخول التلقائي — تحقّق من الاتصال وأعد المحاولة'); return; }
+    // r10 (B2): البطاقة العامة أولاً (الاسم/الموديل/اللوحة/الحالة فقط) — مستندات الأعضاء لم تعد مقروءة للزوار
+    try {
+      const _c = await getDoc(doc(db, 'public_cards', cleanId));
+      if (_c.exists()) { const _cd = _c.data(); showResult(cleanId, _cd.status !== 'pending' ? _cd : null); return; }
+    } catch(_ce) {}
     let snap;
     const _q = query(collection(db, 'members'), where('id', '==', cleanId));
     try {
       snap = await getDocs(_q);
     } catch(_e1) {
+      if (_e1 && _e1.code === 'permission-denied') { showResult(cleanId, null); return; }
       // إعادة محاولة واحدة: قد يكون التوكن انتهت صلاحيته أو لم يستقر بعد
       await _auth.currentUser?.getIdToken(true).catch(()=>{});
       snap = await getDocs(_q);

@@ -78,6 +78,34 @@ async function _memberVerifyAndBind(docId, data, pegId, proof){
   }
   return false;
 }
+// ── r10 (Phase B2): بيانات الأعضاء لم تعد مقروءة للزوار. البحث برقم العضوية يتم عبر
+// public_cards/<PEG> (اسم/موديل/لوحة/حالة فقط)، واستعلام الطلب عبر request_status/<REQ>.
+let _rulesV3Promise = null;
+function _rulesV3(){
+  if(!_rulesV3Promise){
+    _rulesV3Promise = (async function(){
+      await _authReady;
+      try { await getDoc(doc(db,'public_cards','rules-probe')); return true; }
+      catch(e){ if(!_isPermErr(e)) _rulesV3Promise = null; return false; }
+    })();
+  }
+  return _rulesV3Promise;
+}
+function _phoneKey(p){ return String(p||'').replace(/\D/g,''); }
+function _firstName(n){ return String(n||'').trim().split(/\s+/)[0] || ''; }
+// يعيد [{id: memberDocId, data()}] — من البطاقة العامة (B2) أو من استعلام members (B1)
+async function _memberLookup(pegId){
+  if (await _rulesV3()) {
+    try {
+      const c = await getDoc(doc(db,'public_cards',pegId));
+      if (!c.exists()) return [];
+      const cd = c.data();
+      return [{ id: cd.mdoc, data: function(){ return { id: pegId, status: cd.status, name: cd.name, model: cd.model, year: cd.year, date: cd.date }; } }];
+    } catch(e) { return []; }
+  }
+  const snap = await getDocs(query(collection(db,'members'), where('id','==',pegId)));
+  return snap.docs;
+}
 // ══════════════════════════════════════════════════════
 // SECURITY HELPERS
 // ══════════════════════════════════════════════════════
@@ -170,10 +198,20 @@ window.submitApplication=async function(){
   if(!window._licenseBase64){showError('صورة الرخصة إلزامية — يرجى رفع صورة واضحة');document.getElementById('license-required-msg').style.display='block';return;}
   setLoading(true);
   try{
-    const[mSnap,vSnap]=await Promise.all([getDocs(collection(db,'members')),getDocs(collection(db,'vendors'))]);
-    if([...mSnap.docs,...vSnap.docs].some(d=>d.data().phone===phone)){showError('رقم الهاتف مسجل مسبقاً — لا يمكن استخدامه مرتين');setLoading(false);return;}
+    const _v3 = await _rulesV3();
+    if(!_v3){
+      const[mSnap,vSnap]=await Promise.all([getDocs(collection(db,'members')),getDocs(collection(db,'vendors'))]);
+      if([...mSnap.docs,...vSnap.docs].some(d=>d.data().phone===phone)){showError('رقم الهاتف مسجل مسبقاً — لا يمكن استخدامه مرتين');setLoading(false);return;}
+    } else {
+      // التجار ما زالوا دليلاً عاماً؛ أرقام الأعضاء عبر phone_index (الإنشاء ينجح مرة واحدة فقط لكل رقم)
+      const vq = await getDocs(query(collection(db,'vendors'), where('phone','==',phone)));
+      if(!vq.empty){showError('رقم الهاتف مسجل مسبقاً — لا يمكن استخدامه مرتين');setLoading(false);return;}
+      try { await setDoc(doc(db,'phone_index',_phoneKey(phone)),{kind:'member',at:serverTimestamp()}); }
+      catch(_pi){ if(_isPermErr(_pi)){showError('رقم الهاتف مسجل مسبقاً — لا يمكن استخدامه مرتين');setLoading(false);return;} throw _pi; }
+    }
     const licenseData=await compressImage(window._licenseBase64);
-    const reqRef='REQ-'+Date.now().toString().slice(-6);
+    const _rb=crypto.getRandomValues(new Uint8Array(8)), _ra='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    const reqRef='REQ-'+Array.from(_rb).map(function(b){return _ra[b%_ra.length];}).join('');
     const _v2 = await _rulesV2();
     const _mData = {id:'',reqRef,name,phone,model,year,plate,status:'pending',source:'member-form',createdAt:serverTimestamp(),date:new Date().toISOString().split('T')[0]};
     if(!_v2) _mData.licenseData = licenseData; // القواعد القديمة فقط
@@ -181,6 +219,9 @@ window.submitApplication=async function(){
     if(_v2){
       // صورة الرخصة في مجموعة خاصة لا يقرؤها إلا الأدمن
       for(let _t=0;_t<2;_t++){ try{ await setDoc(doc(db,'member_private',_mRef.id),{licenseData:licenseData,createdAt:serverTimestamp()}); break; }catch(_pe){} }
+    }
+    if(_v3){
+      try{ await setDoc(doc(db,'request_status',reqRef),{reqRef:reqRef,mdoc:_mRef.id,name:_firstName(name),model:model,year:String(year),date:_mData.date,status:'pending',id:''}); }catch(_rs){}
     }
     showSuccess(name,reqRef);
     try{sendNotification("admin","👤 طلب عضوية جديد","الاسم: "+name+" | "+model+" "+year,{type:"member_request",reqRef:reqRef});}catch(ne){}
@@ -204,9 +245,14 @@ window.checkStatus=async function(){
   document.getElementById('inquiry-result').style.display='none';
   document.getElementById('inquiry-loading').style.display='block';
   try{
-    const snap=await getDocs(collection(db,'members'));
     let found=null;
-    snap.forEach(d=>{const data=d.data();if(data.reqRef===ref||data.id===ref)found=data;});
+    if(await _rulesV3()){
+      const _col = ref.indexOf('PEG-')===0 ? 'public_cards' : 'request_status';
+      if(/^[A-Z0-9-]{4,40}$/.test(ref)){ const _d=await getDoc(doc(db,_col,ref)); if(_d.exists()) found=_d.data(); }
+    } else {
+      const snap=await getDocs(collection(db,'members'));
+      snap.forEach(d=>{const data=d.data();if(data.reqRef===ref||data.id===ref)found=data;});
+    }
     document.getElementById('inquiry-loading').style.display='none';
     if(!found){showInquiryError('لم يتم العثور على هذا الرقم');return;}
     const sMap={pending:'⏳ طلبك قيد المراجعة',active:'✅ تم قبولك! رقم عضويتك: '+found.id,frozen:'❄️ العضوية مجمّدة',rejected:'❌ تم رفض الطلب'};
@@ -224,6 +270,7 @@ window.checkStatus=async function(){
 window._currentMember=null;
 window.checkMemberOffers=async function(){
   await _authReady;
+  if(await _rulesV3()){showOffersError('سجّل الدخول من تبويب «تسجيل الدخول» لعرض العروض');return;}
   const memberId=document.getElementById('offers-member-id').value.trim().toUpperCase();
   if(!memberId){showOffersError('يرجى إدخال رقم العضوية');return;}
   if(!memberId.startsWith('PEG-')){showOffersError('رقم العضوية يجب أن يبدأ بـ PEG-');return;}
@@ -379,6 +426,7 @@ window.cancelOfferRequest=async function(reqDocId,offerId){
 };
 window.checkOrderStatus=async function(){
   await _authReady;
+  if(await _rulesV3()){showOrderError('سجّل الدخول من تبويب «تسجيل الدخول» لمتابعة طلباتك');return;}
   const pegId=document.getElementById('order-peg-id').value.trim().toUpperCase();
   const ordId=document.getElementById('order-ord-id').value.trim().toUpperCase();
   if(!pegId||!ordId){showOrderError('يرجى إدخال رقم العضوية ورقم الطلب');return;}
@@ -462,7 +510,7 @@ window.doMemberLogin = async function() {
   var bfChk = checkLoginAttempts(pegId);
   if (!bfChk.ok) { errEl.textContent = bfChk.msg; errEl.classList.add('show'); return; }
   try {
-    const snap = await getDocs(query(collection(db,'members'), where('id','==',pegId)));
+    const snap = { docs: await _memberLookup(pegId) };
     var found = null;
     var _noPassMsg = false;
     var hashed = await hashPass(passInput);
@@ -475,6 +523,9 @@ window.doMemberLogin = async function() {
         {
             if (await _memberVerifyAndBind(d.id, data, pegId, hashed)) {
               found = { docId: d.id, ...data };
+              if (await _rulesV3()) {
+                try { const _md = await getDoc(doc(db,'members',d.id)); if (_md.exists()) found = { docId: d.id, ..._md.data() }; } catch(_mf) {}
+              }
               delete found.password;
               // تسجيل بصمة تلقائي بعد login ناجح (بدون confirm)
               if(found && found.id){
@@ -574,6 +625,7 @@ window.showMemberLoginForm = function() {
 
 window.doMemberForgot = async function() {
   await _authReady;
+  var _fgDocs = [];
   var pegId = document.getElementById('mforgot-peg').value.trim().toUpperCase();
   var errEl = document.getElementById('mforgot-error');
   errEl.classList.remove('show');
@@ -582,7 +634,8 @@ window.doMemberForgot = async function() {
     errEl.classList.add('show'); return;
   }
   try {
-    const snap = await getDocs(query(collection(db,'members'), where('id','==',pegId)));
+    _fgDocs = await _memberLookup(pegId);
+    const snap = { forEach: function(cb){ _fgDocs.forEach(cb); } };
     var foundDocId  = null;
     var foundMember = null;
     snap.forEach(function(d) {
@@ -826,7 +879,7 @@ window.checkMemberOrderStatus = async function() {
   if (!ordId) { errEl.textContent = '⚠️ يرجى إدخال رقم الطلب'; errEl.classList.add('show'); return; }
   loadEl.style.display = 'block';
   try {
-    const snap = await getDocs(collection(db,'offer_requests'));
+    const snap = await getDocs(query(collection(db,'offer_requests'), where('memberId','==',m.id)));
     var found = null;
     snap.forEach(function(d) {
       var r = d.data();
@@ -1034,6 +1087,7 @@ window.checkRatingsEnabled = checkRatingsEnabled;
 
 window.loadRatingsForMember = async function() {
   await _authReady;
+  if(await _rulesV3()){ showRatingsError('سجّل الدخول من تبويب «تسجيل الدخول» للتقييم'); return; }
   const memberId = document.getElementById('ratings-member-id').value.trim().toUpperCase();
   if(!memberId.startsWith('PEG-')){ showRatingsError('رقم العضوية يجب أن يبدأ بـ PEG-'); return; }
   document.getElementById('ratings-loading').style.display='block';
@@ -1132,7 +1186,14 @@ window._bioApplyCompleteLogin = async function(pegId){
         if (!_s.exists() || _s.data().pid !== pegId) return {ok:false, reason:'not_found'};
       } catch(_se) { return {ok:false, reason:'not_found'}; }
     }
-    const snap = await getDocs(query(collection(db,'members'), where('id','==',pegId)));
+    var snap;
+    if (await _rulesV3()) {
+      const _s2 = await getDoc(doc(db,'sessions',_auth.currentUser.uid+'_m'));
+      const _md2 = await getDoc(doc(db,'members',_s2.data().docId));
+      snap = { docs: _md2.exists() ? [_md2] : [] };
+    } else {
+      snap = await getDocs(query(collection(db,'members'), where('id','==',pegId)));
+    }
     var found = null;
     for (const d of snap.docs) {
       const data = d.data();

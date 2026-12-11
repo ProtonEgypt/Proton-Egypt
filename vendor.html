@@ -870,7 +870,7 @@ async function startVendorNotificationListener(vendorId) {
     }
     // orders-badge: جلب الطلبات النشطة (pending + accepted غير مُسلَّم)
     try {
-      const ordSnap = await _fbGetDocs(_fbCollection(db,'offer_requests'));
+      const ordSnap = await _fbGetDocs(_fbQuery(_fbCollection(db,'offer_requests'), _fbWhere('vendorId','==',vendorId)));
       let activeOrds = 0;
       ordSnap.forEach(d => {
         const od = d.data();
@@ -1176,7 +1176,7 @@ async function loadVendorOrders() {
   cont.innerHTML = '<div class="loading-spinner">⏳ جارٍ تحميل الطلبات…</div>';
   try {
     if(!db) await initFirebase();
-    const snap = await _fbGetDocs(_fbCollection(db,'offer_requests'));
+    const snap = await _fbGetDocs(_fbQuery(_fbCollection(db,'offer_requests'), _fbWhere('vendorId','==',_vendor.id)));
     _allOrders = [];
     snap.forEach(d=>{ if(d.data().vendorId===_vendor.id) _allOrders.push({docId:d.id,...d.data()}); });
     _allOrders.sort((a,b)=>{ const o={pending:0,accepted:1,rejected:2,cancelled:3}; return (o[a.status]||0)-(o[b.status]||0); });
@@ -1338,9 +1338,8 @@ async function respondToOrder(docId, status, memberPhone, memberName, orderId, o
     if (status === 'accepted') {
       try {
         // جلب offerId من الطلب
-        const reqSnap = await _fbGetDocs(_fbCollection(db,'offer_requests'));
-        let offerId = null;
-        reqSnap.forEach(function(d){ if(d.id===docId) offerId=d.data().offerId; });
+        const reqDoc = await _fbGetDoc(_fbDoc(db,'offer_requests',docId));
+        let offerId = reqDoc.exists() ? reqDoc.data().offerId : null;
         if (offerId) {
           const offerSnap = await _fbGetDocs(_fbCollection(db,'offers'));
           let offerData = null; let offerDocId = null;

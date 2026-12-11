@@ -112,6 +112,22 @@ function updateNotifBadge(count) {
   }
 }
 
+// r10: في قواعد B2 لا يقرأ المستمع المجهول (SDK) إشعارات الأدمن؛ نستخدم REST بتوكن الأدمن كل دقيقة
+let _notifPollTimer = null, _notifSeen = null;
+function _startAdminNotifPolling() {
+  if (_notifPollTimer) return;
+  const tick = async function() {
+    try {
+      const docs = await _fsGetCollection('notifications');
+      const adm = docs.filter(function(d){ return d.target === 'admin'; });
+      updateNotifBadge(adm.filter(function(d){ return !d.read; }).length);
+      if (_notifSeen) adm.forEach(function(d){ if (!_notifSeen.has(d.docId) && !d.read) showToast('🔔 ' + d.title + ' — ' + d.body, 'info'); });
+      _notifSeen = new Set(adm.map(function(d){ return d.docId; }));
+    } catch(e) {}
+  };
+  tick();
+  _notifPollTimer = setInterval(tick, 60000);
+}
 function startAdminNotificationListener() {
   if (_notifUnsubscribe) _notifUnsubscribe();
   var _initialized = false;
@@ -144,10 +160,7 @@ function startAdminNotificationListener() {
       }
       _initialized = true;
     }, err => {
-      _fsGetCollection('notifications').then(docs => {
-        const unread = docs.filter(d => d.target === 'admin' && !d.read);
-        updateNotifBadge(unread.length);
-      }).catch(()=>{});
+      _startAdminNotifPolling();
     });
   });
 }
@@ -579,6 +592,7 @@ window.doLogout = function() {
   const w=document.getElementById('idle-warn-toast'); if(w) w.remove();
   // إيقاف مستمع الإشعارات لمنع تسرّب الذاكرة واستهلاك Firestore
   if (_notifUnsubscribe) { try { _notifUnsubscribe(); } catch(_nu){} _notifUnsubscribe = null; }
+  if (_notifPollTimer) { clearInterval(_notifPollTimer); _notifPollTimer = null; _notifSeen = null; }
   window._currentRole  = null;
   window._currentLabel = null;
   sessionStorage.removeItem('admin_logged_in');
@@ -881,6 +895,22 @@ window.runSecurityMigration = async function() {
   showLoading(false);
 };
 
+window.runPublicSync = async function() {
+  const out = document.getElementById('secmig-result');
+  const say = function(s){ if(out) out.textContent = s; };
+  if (!window._adminSecure) { showToast('⛔ يتطلب الدخول الآمن 🔐 (Firebase)','error'); return; }
+  showLoading(true);
+  try {
+    if (!window._members || !window._members.length) await loadAll();
+    let st = null;
+    for (let i = 0; i < 20 && st === null; i++) { st = await window._syncPublicData(true); if (st === null) await new Promise(function(r){ setTimeout(r, 500); }); }
+    if (!st) say('⚠️ المزامنة مشغولة — أعد المحاولة بعد ثوانٍ');
+    else if (st.notPublished) say('⚠️ قواعد المرحلة B2 غير منشورة بعد — انشرها ثم أعد المحاولة.');
+    else say('✅ تمت المزامنة\n• بطاقات عامة كُتبت: ' + st.cards + ' | حُذفت: ' + st.cardsDel + '\n• حالات طلبات: ' + st.reqs + '\n• أرقام هواتف أُضيفت: ' + st.phones + ' | حُذفت: ' + st.phonesDel + '\n• أخطاء: ' + st.errors);
+  } catch(e) { say('❌ خطأ: ' + e.message); }
+  showLoading(false);
+};
+
 window.openFactoryReset = function() {
   closeModal('dev-privacy-modal');
   document.getElementById('fr-step1').style.display = 'block';
@@ -927,7 +957,7 @@ async function executeFactoryReset() {
   document.getElementById('fr-step2').style.display = 'none';
   document.getElementById('fr-step3').style.display = 'block';
   const msg = document.getElementById('fr-progress-msg');
-  const collections = ['members','vendors','offers','offer_requests','activity_log','ratings','notifications','member_secrets','vendor_secrets','member_private','sessions'];
+  const collections = ['members','vendors','offers','offer_requests','activity_log','ratings','notifications','member_secrets','vendor_secrets','member_private','sessions','public_cards','request_status','phone_index'];
   for(const col of collections) {
     msg.textContent = `جارٍ حذف ${col}…`;
     try {
@@ -959,7 +989,7 @@ async function executeFactoryReset() {
 window.doBackup = async function() {
   try {
     showToast('جارٍ تحضير النسخة الاحتياطية...', 'info');
-    const cols = ['members','vendors','offers','offer_requests','activity_log','ratings','settings','notifications','member_secrets','vendor_secrets','member_private'];
+    const cols = ['members','vendors','offers','offer_requests','activity_log','ratings','settings','notifications','member_secrets','vendor_secrets','member_private','public_cards','request_status','phone_index'];
     const backup = { version: 1, date: new Date().toISOString(), data: {} };
     for (const col of cols) {
       backup.data[col] = [];
@@ -1184,6 +1214,62 @@ async function _fsAuthHeaders(){ await _ensureToken(); const ac=await _getAcHead
       await _fsPatch(col, docId, { password: hash });
     }
   }
+  // ══ r10 (Phase B2): مزامنة البيانات العامة المختصرة من مستندات الأعضاء ══
+  // public_cards/<PEG>      : الاسم والموديل والسنة واللوحة والتاريخ والحالة (لصفحة التحقق وتسجيل الدخول)
+  // request_status/<REQ>    : حالة طلب العضوية (الاسم الأول فقط) لاستعلام «استعلام طلب»
+  // phone_index/<digits>    : منع تكرار رقم الهاتف عند التسجيل بدون قراءة كل الأعضاء
+  // تعمل تلقائياً بعد كل loadAll (للأدمن الآمن فقط)، وتُصلح نفسها: تضيف الناقص وتحذف الزائد.
+  let _syncRunning = false;
+  const _okId = function(s){ return typeof s === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(s); };
+  const _pKey = function(p){ return String(p||'').replace(/\D/g,''); };
+  const _first = function(n){ return String(n||'').trim().split(/\s+/)[0] || ''; };
+  const _same = function(a, b, keys){ return keys.every(function(k){ return String(a[k]==null?'':a[k]) === String(b[k]==null?'':b[k]); }); };
+  async function _syncPublicData(report){
+    if(_syncRunning || !window._adminSecure) return null;
+    _syncRunning = true;
+    const st = { cards:0, cardsDel:0, reqs:0, phones:0, phonesDel:0, errors:0 };
+    try {
+      let cards, reqs, phones;
+      try { [cards, reqs, phones] = await Promise.all([_fsGetCollection('public_cards'), _fsGetCollection('request_status'), _fsGetCollection('phone_index')]); }
+      catch(_nr) { return report ? { notPublished: true } : null; } // قواعد B2 غير منشورة بعد
+      const members = window._members || [];
+      const cardById = {}; cards.forEach(function(c){ cardById[c.id || c.docId] = c; });
+      const CK = ['mdoc','id','name','model','year','plate','date','status'];
+      const want = {};
+      members.forEach(function(m){
+        if(_okId(m.id) && /^PEG-/.test(m.id) && (m.status === 'active' || m.status === 'frozen')){
+          want[m.id] = { mdoc:m.docId, id:m.id, name:m.name||'', model:m.model||'', year:String(m.year||''), plate:m.plate||'', date:m.date||'', status:m.status };
+        }
+      });
+      for (const id of Object.keys(want)) {
+        try { if(!cardById[id] || !_same(cardById[id], want[id], CK)) { await _fsSet('public_cards', id, want[id]); st.cards++; } } catch(e){ st.errors++; }
+      }
+      for (const c of cards) {
+        const cid = c.id || c.docId;
+        if(_okId(cid) && !want[cid]) { try { await _fsDelete('public_cards', cid); st.cardsDel++; } catch(e){ st.errors++; } }
+      }
+      const RK = ['reqRef','mdoc','name','model','year','date','status','id'];
+      const reqByRef = {}; reqs.forEach(function(r){ reqByRef[r.reqRef || r.docId] = r; });
+      const memberDocs = {}; members.forEach(function(m){ memberDocs[m.docId] = m; });
+      for (const m of members) {
+        if(!_okId(m.reqRef)) continue;
+        const w = { reqRef:m.reqRef, mdoc:m.docId, name:_first(m.name), model:m.model||'', year:String(m.year||''), date:m.date||'', status:m.status||'pending', id:m.id||'' };
+        try { if(!reqByRef[m.reqRef] || !_same(reqByRef[m.reqRef], w, RK)) { await _fsSet('request_status', m.reqRef, w); st.reqs++; } } catch(e){ st.errors++; }
+      }
+      for (const r of reqs) {
+        const ref = r.reqRef || r.docId;
+        if(_okId(ref) && r.mdoc && !memberDocs[r.mdoc] && r.status !== 'rejected') {
+          try { await _fsSet('request_status', ref, { reqRef:ref, mdoc:r.mdoc, name:r.name||'', model:r.model||'', year:String(r.year||''), date:r.date||'', status:'rejected', id:'' }); st.reqs++; } catch(e){ st.errors++; }
+        }
+      }
+      const wantP = {}; members.forEach(function(m){ const k=_pKey(m.phone); if(k.length >= 7) wantP[k] = true; });
+      const haveP = {}; phones.forEach(function(p){ haveP[p.docId] = true; });
+      for (const k of Object.keys(wantP)) { if(!haveP[k]) { try { await _fsSet('phone_index', k, { kind:'member', at:new Date() }); st.phones++; } catch(e){ st.errors++; } } }
+      for (const k of Object.keys(haveP)) { if(!wantP[k]) { try { await _fsDelete('phone_index', k); st.phonesDel++; } catch(e){ st.errors++; } } }
+      return st;
+    } finally { _syncRunning = false; }
+  }
+  window._syncPublicData = _syncPublicData;
   async function _fsGetDoc(collName,docId){const url=_FS_BASE+'/'+collName+'/'+docId+'?key='+_FS_KEY;const res=await fetch(url,{headers:await _fsAuthHeaders()});if(res.status===404)return{exists:()=>false,data:()=>({})};if(!res.ok)throw new Error('Firestore HTTP '+res.status);const d=await res.json();const parsed=_fsParseDoc(d);return{exists:()=>true,data:()=>parsed};}
   
 async function loadAll() {
@@ -1204,6 +1290,7 @@ async function loadAll() {
         }
       } catch(_pv) {}
       window._members = members;
+      setTimeout(function(){ try { _syncPublicData(false).catch(function(){}); } catch(_sy) {} }, 50);
       window._vendors  = vendors;
       window._offers   = offers;
       renderPendingTable(); renderMembersTable();
@@ -3383,6 +3470,9 @@ nav{position:sticky;top:0;z-index:100;background:rgba(10,10,10,0.92);backdrop-fi
           🔐 ترحيل الأمان
         </button>
         <div id="secmig-result" style="white-space:pre-line;font-size:11px;line-height:1.7;color:rgba(237,224,196,0.75);margin-bottom:8px"></div>
+        <button class="btn" style="width:100%;background:linear-gradient(135deg,#1d3d5c,#2980b9);border:none;color:white;padding:14px;border-radius:12px;font-size:14px;font-weight:900;cursor:pointer;margin-bottom:8px" onclick="window.runPublicSync()">
+          🪪 تحديث البطاقات العامة
+        </button>
         <button class="btn" style="width:100%;background:linear-gradient(135deg,#8B0000,#c0392b);border:none;color:white;padding:14px;border-radius:12px;font-size:14px;font-weight:900;cursor:pointer;margin-bottom:8px" onclick="openFactoryReset()">
           🏭 Factory Reset — إعادة ضبط المصنع
           </button>
@@ -3410,7 +3500,7 @@ nav{position:sticky;top:0;z-index:100;background:rgba(10,10,10,0.92);backdrop-fi
             <div id="sa-test-result" style="white-space:pre-wrap;direction:rtl;text-align:right;font-size:11px;line-height:1.7;color:#EDE0C4;margin-top:8px;word-break:break-word"></div>
           </div>
           <div id="secure-status" style="text-align:center;font-size:11px;margin-top:12px;color:rgba(237,224,196,0.5)">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" style="text-align:center;font-size:10px;color:rgba(255,255,255,0.3);margin-top:10px;direction:ltr">build r9.5 · 2026-12-11</div>
+          <div id="build-stamp" style="text-align:center;font-size:10px;color:rgba(255,255,255,0.3);margin-top:10px;direction:ltr">build r10 · 2026-12-11</div>
         </div>
     </div>
   </div>
@@ -4350,7 +4440,7 @@ window.loadStatistics = async function() {
 const FIRESTORE_RULES_TEMPLATE = `rules_version = '2';
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Proton Egypt — Firestore rules, PHASE B1 (build r9.5, 2026-12-11)
+// Proton Egypt — Firestore rules, PHASE B2 (build r10, 2026-12-11)
 // مجانية بالكامل (خطة Spark): لا Cloud Functions ولا أي خدمة مدفوعة.
 //
 // الفكرة:
@@ -4362,8 +4452,9 @@ const FIRESTORE_RULES_TEMPLATE = `rules_version = '2';
 //  • صور الرخص في member_private (للأدمن فقط).
 //  • حالة القبول (status) ورقم العضوية (id) لا يغيّرها إلا الأدمن.
 //
-// ما زالت مقروءة لأي مستخدم مسجّل (المرحلة B2 لاحقاً): members (الاسم/الهاتف/اللوحة)،
-// offer_requests، notifications — لأن صفحات التحقق والاستعلام تعتمد عليها حالياً.
+// B2: members و offer_requests و notifications لم تعد مقروءة للزوار — كل عضو/تاجر يقرأ ما يخصه فقط.
+// صفحة التحقق والاستعلام تقرأ public_cards / request_status (بيانات مختصرة يكتبها الأدمن تلقائياً).
+// العروض ودليل التجار والتقييمات ما زالت عامة لأنها محتوى عام.
 // ═══════════════════════════════════════════════════════════════════════════
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -4468,7 +4559,8 @@ service cloud.firestore {
 
     // ── الأعضاء ────────────────────────────────────────────────
     match /members/{id} {
-      allow read: if signedIn();
+      allow read: if isAdmin()
+        || (isMember() && mSess().docId == id);
       allow create: if isAdmin()
         || (signedIn()
             && request.resource.data.status == 'pending'
@@ -4567,7 +4659,9 @@ service cloud.firestore {
 
     // ── طلبات الاستفادة ────────────────────────────────────────
     match /offer_requests/{id} {
-      allow read: if signedIn();
+      allow read: if isAdmin()
+        || (isMember() && resource.data.memberId == mSess().pid)
+        || (isVendor() && resource.data.vendorId == vSess().pid);
       allow create: if isAdmin()
         || (isMember()
             && request.resource.data.memberId == mSess().pid
@@ -4605,10 +4699,45 @@ service cloud.firestore {
 
     // ── الإشعارات: أي مستخدم ينشئ، والتعديل = "مقروء" فقط ────────
     match /notifications/{id} {
-      allow read, create: if signedIn();
+      allow create: if signedIn();
+      allow read: if isAdmin()
+        || (isMember() && resource.data.target == mSess().pid)
+        || (isVendor() && resource.data.target == vSess().pid);
       allow update: if isAdmin()
         || (signedIn() && onlyChanged(['read']) && request.resource.data.read == true);
       allow delete: if isAdmin();
+    }
+
+    // ── بيانات عامة مختصرة (B2) ─────────────────────────────────
+    // بطاقة العضو العامة: قراءة مستند واحد برقم العضوية فقط (بدون سرد)، والكتابة للأدمن
+    match /public_cards/{pid} {
+      allow get: if signedIn();
+      allow list, write: if isAdmin();
+    }
+
+    // حالة طلب العضوية برقم المرجع: ينشئها صاحب الطلب عند التسجيل، ويحدّثها الأدمن
+    match /request_status/{ref} {
+      allow get: if signedIn();
+      allow list, update, delete: if isAdmin();
+      allow create: if isAdmin()
+        || (signedIn()
+            && request.resource.data.keys().hasOnly(['reqRef', 'mdoc', 'name', 'model', 'year', 'date', 'status', 'id'])
+            && request.resource.data.reqRef == ref
+            && request.resource.data.status == 'pending'
+            && request.resource.data.id == ''
+            && request.resource.data.mdoc is string
+            && get(/databases/$(database)/documents/members/$(request.resource.data.mdoc)).data.reqRef == ref
+            && get(/databases/$(database)/documents/members/$(request.resource.data.mdoc)).data.status == 'pending');
+    }
+
+    // فهرس أرقام الهواتف لمنع التكرار: الإنشاء مرة واحدة فقط لكل رقم، ولا قراءة إلا للأدمن
+    match /phone_index/{phone} {
+      allow read, update, delete: if isAdmin();
+      allow create: if isAdmin()
+        || (signedIn()
+            && request.resource.data.keys().hasOnly(['kind', 'at'])
+            && request.resource.data.kind == 'member'
+            && phone.matches('^[0-9]{7,16}$'));
     }
 
     // سجل النشاط: يضيف إليه الجميع ويقرؤه الأدمن فقط
