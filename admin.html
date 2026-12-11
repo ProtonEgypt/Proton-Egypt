@@ -2729,8 +2729,10 @@ window.loadSubscriptionsPage = async function() {
   try {
     const [cm, cv] = await Promise.all([_fsGetDocRaw('counters','members').catch(function(){return null;}), _fsGetDocRaw('counters','vendors').catch(function(){return null;})]);
     const el = document.getElementById('sub-counters');
+    window._plCounts = { m: (cm&&cm.n)||0, v: (cv&&cv.n)||0 };
     if (el) el.innerHTML = '👤 أعضاء مقبولون في النظام: <b>' + ((cm&&cm.n)||0) + '</b> (أول ' + p.founderMembers + ' مؤسسون) — تجار: <b>' + ((cv&&cv.n)||0) + '</b> (أول ' + p.founderVendors + ' مؤسسون)';
   } catch(e) {}
+  try { window._plPreview(); } catch(_pp) {}
   document.querySelectorAll('#page-subscriptions .admin-only').forEach(function(el){ el.classList.toggle('role-hidden', !isAdm); });
   const ss = document.getElementById('subs-sys-state');
   if (ss) ss.innerHTML = f.subscriptions ? '<span style="color:#2ecc71">● نظام الاشتراكات مُفعّل</span>' : '<span style="color:#e5a54b">● نظام الاشتراكات مُطفأ' + (isAdm ? ' — فعّله من «الإعدادات»' : '') + '</span>';
@@ -2809,6 +2811,31 @@ window._subState = function(x) {
   if (end < now) return { key:'expired', label:'⛔ منتهٍ', end:end, days:days, pct:0 };
   if (days <= 14) return { key:'soon', label:'⏰ ينتهي خلال ' + days + ' يوم', end:end, days:days, pct:pct, founder:!!x.founder };
   return { key: x.founder ? 'founder' : 'active', label: x.founder ? '⭐ مؤسس' : '✅ ساري', end:end, days:days, pct:pct, founder:!!x.founder };
+};
+// ── r13.1: معاينة الخطط ──
+window._plCounts = { m:0, v:0 };
+window._plSet = function(id, v) { const el = document.getElementById(id); if (el) { el.value = v; window._plPreview(); } };
+window._plPreview = function() {
+  const n = function(id){ const v = parseInt((document.getElementById(id)||{}).value, 10); return isNaN(v) ? 0 : v; };
+  const per = function(price, months){ return months > 0 && price > 0 ? ' ≈ ' + (Math.round(price / months * 10) / 10) + ' جنيه شهرياً' : ''; };
+  const mon = function(k){ return k === 12 ? 'سنة' : (k === 1 ? 'شهر' : k + ' شهر'); };
+  const sm = document.getElementById('pl-sum-m'), sv = document.getElementById('pl-sum-v');
+  const mp = n('pl-memberPrice'), mm = n('pl-memberMonths'), vp = n('pl-vendorPrice'), vm = n('pl-vendorMonths');
+  if (sm) sm.textContent = (mp ? mp + ' جنيه / ' + mon(mm) : 'مجاني') + per(mp, mm);
+  if (sv) sv.textContent = (vp ? vp + ' جنيه / ' + mon(vm) : 'مجاني') + per(vp, vm);
+  document.querySelectorAll('.plc-quick').forEach(function(q){ const v = n(q.getAttribute('data-for')); q.querySelectorAll('button').forEach(function(b){ b.classList.toggle('on', parseInt((b.getAttribute('onclick').match(/,(\d+)\)/)||[])[1],10) === v); }); });
+  const fill = function(kind, lim, freeM, unit) {
+    const used = window._plCounts[kind] || 0, pct = lim > 0 ? Math.min(100, Math.round(used / lim * 100)) : 0;
+    const bar = document.getElementById('pl-bar-' + kind), cnt = document.getElementById('pl-cnt-' + kind);
+    if (bar) bar.style.width = pct + '%';
+    if (cnt) cnt.innerHTML = lim > 0
+      ? 'استُخدم <b style="color:#E2C472">' + Math.min(used, lim) + '</b> من ' + lim + ' — متبقٍ <b style="color:#2ecc71">' + Math.max(0, lim - used) + '</b> ' + unit + ' يحصلون على ' + (freeM ? mon(freeM) + ' مجاناً' : 'بدون مدة مجانية') + (used >= lim ? '<br><span style="color:#e5a54b">اكتمل عدد المؤسسين — الجدد يدفعون الاشتراك</span>' : '')
+      : 'برنامج المؤسسين غير مفعّل (العدد 0)';
+  };
+  fill('m', n('pl-founderMembers'), n('pl-founderMemberMonths'), 'عضو');
+  fill('v', n('pl-founderVendors'), n('pl-founderVendorMonths'), 'تاجر');
+  const pv = document.getElementById('pl-prev');
+  if (pv) pv.textContent = '💵 قيمة الاشتراك: ' + (mp || '—') + ' جنيه لمدة ' + (mm || 12) + ' شهر' + ((document.getElementById('pl-payInfo')||{}).value ? '\n' + document.getElementById('pl-payInfo').value : '');
 };
 window._subsTab = function(name, btn) {
   document.querySelectorAll('#page-subscriptions .sx-pane').forEach(function(p){ p.style.display = 'none'; });
@@ -3836,7 +3863,7 @@ nav{position:sticky;top:0;z-index:100;background:rgba(10,10,10,0.92);backdrop-fi
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r13 · 2026-12-11</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r13.1 · 2026-12-11</div>
         </div>
 
         <div class="dv-sec">
@@ -3943,6 +3970,28 @@ select.dv-input{background:#17121f;}
 .pl-grid label,.pl-full{display:flex;flex-direction:column;gap:5px;font-size:11.5px;color:var(--text-muted)}
 .pl-full{margin-top:10px}
 .pl-grid input,.pl-full textarea{background:rgba(255,255,255,.05);border:1px solid rgba(201,168,76,.25);border-radius:9px;padding:9px;color:#fff;font-family:'Cairo',sans-serif;font-size:13px}
+/* r13.1: الخطط والأسعار */
+.plc{border:1px solid rgba(201,168,76,.18);border-radius:16px;padding:14px;margin-bottom:12px;background:linear-gradient(160deg,#151515,#0d0d0d)}
+.plc-head{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.plc-ic{width:42px;height:42px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:20px;background:rgba(201,168,76,.12);flex-shrink:0}
+.plc-t{font-size:14px;font-weight:900;color:#fff}.plc-s{font-size:11.5px;color:#E2C472;margin-top:2px}
+.plc-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.pf-l{display:block;font-size:11px;color:var(--text-muted);margin-bottom:5px}
+.pf-box{display:flex;align-items:center;background:rgba(255,255,255,.05);border:1px solid rgba(201,168,76,.25);border-radius:12px;overflow:hidden}
+.pf-box:focus-within{border-color:#C9A84C;box-shadow:0 0 0 3px rgba(201,168,76,.12)}
+.pf-box input{flex:1;min-width:0;width:100%;background:transparent;border:none;outline:none;color:#fff;font-family:'Cairo',sans-serif;font-size:17px;font-weight:800;padding:10px 12px}
+.pf-box em{font-style:normal;font-size:11px;font-weight:700;color:#E2C472;padding:0 12px;background:rgba(201,168,76,.08);align-self:stretch;display:flex;align-items:center}
+.plc-quick{display:flex;gap:6px;margin-top:8px}
+.plc-quick button{flex:1;padding:6px 2px;border-radius:9px;border:1px solid rgba(201,168,76,.2);background:transparent;color:var(--text-muted);font-family:'Cairo',sans-serif;font-size:11px;font-weight:700;cursor:pointer}
+.plc-quick button.on{background:rgba(201,168,76,.18);color:#E2C472;border-color:rgba(201,168,76,.45)}
+.plc-founder{margin-top:12px;padding:12px;border-radius:12px;background:rgba(201,168,76,.05);border:1px dashed rgba(201,168,76,.3)}
+.plf-t{font-size:12px;font-weight:900;color:#E2C472;margin-bottom:10px}
+.plf-bar{height:6px;border-radius:6px;background:rgba(255,255,255,.08);margin-top:12px;overflow:hidden}.plf-bar i{display:block;height:100%;width:0;border-radius:6px;background:linear-gradient(90deg,#9A7A32,#E2C472);transition:width .3s}
+.plf-cnt{font-size:11px;color:var(--text-muted);margin-top:6px;line-height:1.6}
+.pl-pay{width:100%;box-sizing:border-box;background:rgba(255,255,255,.05);border:1px solid rgba(201,168,76,.25);border-radius:12px;padding:10px 12px;color:#fff;font-family:'Cairo',sans-serif;font-size:13px;line-height:1.8;resize:vertical;outline:none}
+.pl-prev-t{font-size:11px;color:var(--text-muted);margin:10px 0 6px}
+.pl-prev{white-space:pre-line;font-size:12.5px;line-height:1.9;color:var(--text);padding:12px;border-radius:12px;background:rgba(201,168,76,.06);border:1px dashed rgba(201,168,76,.35)}
+
 /* r13: صفحة الاشتراكات */
 .sx-sys{font-size:12px;margin-top:4px}
 .sx-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:14px}
@@ -4299,22 +4348,53 @@ select.dv-input{background:#17121f;}
         </div>
         <div class="section">
           <div class="section-title">📋 الخطط والأسعار</div>
-          <div id="sub-counters" class="sx-counters"></div>
-          <div class="sx-group-t">👤 الأعضاء</div>
-          <div class="pl-grid">
-            <label>مدة الاشتراك (شهر)<input id="pl-memberMonths" type="number" min="1"></label>
-            <label>السعر (جنيه)<input id="pl-memberPrice" type="number" min="0"></label>
-            <label>عدد المؤسسين<input id="pl-founderMembers" type="number" min="0"></label>
-            <label>المدة المجانية للمؤسس (شهر)<input id="pl-founderMemberMonths" type="number" min="0"></label>
+          <div id="sub-counters" style="display:none"></div>
+
+          <!-- r13.1: خطة الأعضاء -->
+          <div class="plc">
+            <div class="plc-head"><div class="plc-ic">👤</div><div><div class="plc-t">اشتراك الأعضاء</div><div class="plc-s" id="pl-sum-m">—</div></div></div>
+            <div class="plc-row">
+              <div class="pf"><span class="pf-l">السعر</span><div class="pf-box"><input id="pl-memberPrice" type="number" min="0" inputmode="numeric" oninput="window._plPreview()"><em>جنيه</em></div></div>
+              <div class="pf"><span class="pf-l">المدة</span><div class="pf-box"><input id="pl-memberMonths" type="number" min="1" inputmode="numeric" oninput="window._plPreview()"><em>شهر</em></div></div>
+            </div>
+            <div class="plc-quick" data-for="pl-memberMonths"><button type="button" onclick="window._plSet('pl-memberMonths',1)">شهر</button><button type="button" onclick="window._plSet('pl-memberMonths',3)">3 أشهر</button><button type="button" onclick="window._plSet('pl-memberMonths',6)">6 أشهر</button><button type="button" onclick="window._plSet('pl-memberMonths',12)">سنة</button></div>
+            <div class="plc-founder">
+              <div class="plf-t">⭐ برنامج المؤسسين</div>
+              <div class="plc-row">
+                <div class="pf"><span class="pf-l">عدد المؤسسين</span><div class="pf-box"><input id="pl-founderMembers" type="number" min="0" inputmode="numeric" oninput="window._plPreview()"><em>عضو</em></div></div>
+                <div class="pf"><span class="pf-l">مدة مجانية</span><div class="pf-box"><input id="pl-founderMemberMonths" type="number" min="0" inputmode="numeric" oninput="window._plPreview()"><em>شهر</em></div></div>
+              </div>
+              <div class="plf-bar"><i id="pl-bar-m"></i></div>
+              <div class="plf-cnt" id="pl-cnt-m">—</div>
+            </div>
           </div>
-          <div class="sx-group-t">🏪 التجار</div>
-          <div class="pl-grid">
-            <label>مدة الاشتراك (شهر)<input id="pl-vendorMonths" type="number" min="1"></label>
-            <label>السعر (جنيه)<input id="pl-vendorPrice" type="number" min="0"></label>
-            <label>عدد المؤسسين<input id="pl-founderVendors" type="number" min="0"></label>
-            <label>المدة المجانية للمؤسس (شهر)<input id="pl-founderVendorMonths" type="number" min="0"></label>
+
+          <!-- r13.1: خطة التجار -->
+          <div class="plc">
+            <div class="plc-head"><div class="plc-ic">🏪</div><div><div class="plc-t">اشتراك التجار</div><div class="plc-s" id="pl-sum-v">—</div></div></div>
+            <div class="plc-row">
+              <div class="pf"><span class="pf-l">السعر</span><div class="pf-box"><input id="pl-vendorPrice" type="number" min="0" inputmode="numeric" oninput="window._plPreview()"><em>جنيه</em></div></div>
+              <div class="pf"><span class="pf-l">المدة</span><div class="pf-box"><input id="pl-vendorMonths" type="number" min="1" inputmode="numeric" oninput="window._plPreview()"><em>شهر</em></div></div>
+            </div>
+            <div class="plc-quick" data-for="pl-vendorMonths"><button type="button" onclick="window._plSet('pl-vendorMonths',1)">شهر</button><button type="button" onclick="window._plSet('pl-vendorMonths',3)">3 أشهر</button><button type="button" onclick="window._plSet('pl-vendorMonths',6)">6 أشهر</button><button type="button" onclick="window._plSet('pl-vendorMonths',12)">سنة</button></div>
+            <div class="plc-founder">
+              <div class="plf-t">⭐ برنامج المؤسسين</div>
+              <div class="plc-row">
+                <div class="pf"><span class="pf-l">عدد المؤسسين</span><div class="pf-box"><input id="pl-founderVendors" type="number" min="0" inputmode="numeric" oninput="window._plPreview()"><em>تاجر</em></div></div>
+                <div class="pf"><span class="pf-l">مدة مجانية</span><div class="pf-box"><input id="pl-founderVendorMonths" type="number" min="0" inputmode="numeric" oninput="window._plPreview()"><em>شهر</em></div></div>
+              </div>
+              <div class="plf-bar"><i id="pl-bar-v"></i></div>
+              <div class="plf-cnt" id="pl-cnt-v">—</div>
+            </div>
           </div>
-          <label class="pl-full">بيانات الدفع التي تظهر للأعضاء والتجار (رقم إنستاباي / فودافون كاش…)<textarea id="pl-payInfo" rows="3" maxlength="500"></textarea></label>
+
+          <!-- r13.1: بيانات الدفع -->
+          <div class="plc">
+            <div class="plc-head"><div class="plc-ic">💵</div><div><div class="plc-t">بيانات الدفع</div><div class="plc-s">تظهر للأعضاء والتجار عند التجديد</div></div></div>
+            <textarea id="pl-payInfo" class="pl-pay" rows="3" maxlength="500" placeholder="مثال:&#10;InstaPay: 01xxxxxxxxx — باسم ...&#10;فودافون كاش: 01xxxxxxxxx" oninput="window._plPreview()"></textarea>
+            <div class="pl-prev-t">معاينة كما تظهر للعضو:</div>
+            <div class="pl-prev" id="pl-prev"></div>
+          </div>
           <button class="btn btn-approve sx-save" onclick="window.savePlans()">💾 حفظ الخطط والأسعار</button>
         </div>
       </div>
