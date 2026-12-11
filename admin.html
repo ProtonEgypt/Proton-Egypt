@@ -3410,7 +3410,7 @@ nav{position:sticky;top:0;z-index:100;background:rgba(10,10,10,0.92);backdrop-fi
             <div id="sa-test-result" style="white-space:pre-wrap;direction:rtl;text-align:right;font-size:11px;line-height:1.7;color:#EDE0C4;margin-top:8px;word-break:break-word"></div>
           </div>
           <div id="secure-status" style="text-align:center;font-size:11px;margin-top:12px;color:rgba(237,224,196,0.5)">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" style="text-align:center;font-size:10px;color:rgba(255,255,255,0.3);margin-top:10px;direction:ltr">build r9.4 · 2026-12-11</div>
+          <div id="build-stamp" style="text-align:center;font-size:10px;color:rgba(255,255,255,0.3);margin-top:10px;direction:ltr">build r9.5 · 2026-12-11</div>
         </div>
     </div>
   </div>
@@ -4350,7 +4350,7 @@ window.loadStatistics = async function() {
 const FIRESTORE_RULES_TEMPLATE = `rules_version = '2';
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Proton Egypt — Firestore rules, PHASE B1 (build r9, 2026-12-11)
+// Proton Egypt — Firestore rules, PHASE B1 (build r9.5, 2026-12-11)
 // مجانية بالكامل (خطة Spark): لا Cloud Functions ولا أي خدمة مدفوعة.
 //
 // الفكرة:
@@ -4392,7 +4392,6 @@ service cloud.firestore {
       return signedIn()
         && exists(mSessPath())
         && mSess().kind == 'member'
-        && exists(/databases/$(database)/documents/member_secrets/$(mSess().docId))
         && get(/databases/$(database)/documents/member_secrets/$(mSess().docId)).data.hash == mSess().proof
         && get(/databases/$(database)/documents/members/$(mSess().docId)).data.status == 'active'
         && get(/databases/$(database)/documents/members/$(mSess().docId)).data.id == mSess().pid
@@ -4410,7 +4409,6 @@ service cloud.firestore {
       return signedIn()
         && exists(vSessPath())
         && vSess().kind == 'vendor'
-        && exists(/databases/$(database)/documents/vendor_secrets/$(vSess().docId))
         && get(/databases/$(database)/documents/vendor_secrets/$(vSess().docId)).data.hash == vSess().proof
         && get(/databases/$(database)/documents/vendors/$(vSess().docId)).data.status == 'active'
         && get(/databases/$(database)/documents/vendors/$(vSess().docId)).data.id == vSess().pid
@@ -4482,8 +4480,8 @@ service cloud.firestore {
         || (signedIn() && onlyChanged(['passwordResetRequest'])
             && request.resource.data.passwordResetRequest == true)
         // العضو نفسه: الموافقة على الخصوصية، طلب تعديل البيانات، حذف الهاش القديم
-        || (isMember() && mSess().docId == id
-            && onlyChanged(['privacyAccepted', 'privacyAcceptedAt', 'pendingChanges', 'changeStatus', 'password'])
+        || (onlyChanged(['privacyAccepted', 'privacyAcceptedAt', 'pendingChanges', 'changeStatus', 'password'])
+            && isMember() && mSess().docId == id
             && (!('password' in request.resource.data) || request.resource.data.password == resource.data.get('password', null))
             && request.resource.data.get('changeStatus', '') in ['pending', resource.data.get('changeStatus', '')]);
       allow delete: if isAdmin();
@@ -4529,8 +4527,8 @@ service cloud.firestore {
       allow update: if isAdmin()
         || (signedIn() && onlyChanged(['resetRequest'])
             && request.resource.data.resetRequest == true)
-        || (isVendor() && vSess().docId == id
-            && onlyChanged(['storeName', 'manager', 'phone', 'location', 'lat', 'lng', 'password'])
+        || (onlyChanged(['storeName', 'manager', 'phone', 'location', 'lat', 'lng', 'password'])
+            && isVendor() && vSess().docId == id
             && (!('password' in request.resource.data) || request.resource.data.password == resource.data.get('password', '')));
       allow delete: if isAdmin();
     }
@@ -4578,12 +4576,12 @@ service cloud.firestore {
             && get(/databases/$(database)/documents/offers/$(request.resource.data.offerId)).data.status == 'active'
             && get(/databases/$(database)/documents/offers/$(request.resource.data.offerId)).data.vendorId == request.resource.data.vendorId);
       allow update: if isAdmin()
-        || (isMember() && resource.data.memberId == mSess().pid
+        || (request.resource.data.status == 'cancelled'
             && onlyChanged(['status'])
-            && request.resource.data.status == 'cancelled')
-        || (isVendor() && resource.data.vendorId == vSess().pid
-            && onlyChanged(['status', 'delivered'])
-            && request.resource.data.status in ['pending', 'accepted', 'approved', 'rejected', 'cancelled', 'completed']);
+            && isMember() && resource.data.memberId == mSess().pid)
+        || (onlyChanged(['status', 'delivered'])
+            && request.resource.data.status in ['pending', 'accepted', 'approved', 'rejected', 'cancelled', 'completed']
+            && isVendor() && resource.data.vendorId == vSess().pid);
       allow delete: if isAdmin()
         || (isVendor() && resource.data.vendorId == vSess().pid);
     }

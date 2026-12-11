@@ -792,12 +792,45 @@ async function _vendorSessionMatches(docId){
     return true;
   } catch(e){ return false; }
 }
-// جلسة آمنة غير صالحة (بدأت قبل نشر القواعد/الترحيل، أو تغيّرت كلمة المرور) → دخول من جديد
+// r9.5: عند رفض Firebase لعملية التاجر نعرض تشخيصاً بدل الخروج التلقائي
 function _vPermFail(e){
   if(!_isPermErrV(e) || !_vendor) return false;
-  showToast('🔐 انتهت الجلسة الآمنة — سجّل الدخول مرة أخرى ثم أعد المحاولة','error');
-  setTimeout(function(){ try{ doVendorLogout(); }catch(_l){} }, 1800);
+  _vShowPermDiag(e);
   return true;
+}
+async function _vShowPermDiag(e){
+  var lines = ['🔎 تشخيص رفض Firebase (أرسل صورة لهذه الشاشة):'];
+  try{
+    lines.push('العملية: ' + JSON.stringify(window._vLastOp || {}));
+    lines.push('التاجر: docId=' + (_vendor && _vendor.docId) + ' | id=' + (_vendor && _vendor.id) + ' | status=' + (_vendor && _vendor.status));
+    var uid = _fbAuth && _fbAuth.currentUser ? _fbAuth.currentUser.uid : '';
+    lines.push('uid: …' + String(uid).slice(-6));
+    var s = await _fbGetDoc(_fbDoc(db,'sessions',uid+'_v'));
+    if(!s.exists()){ lines.push('الجلسة: غير موجودة ❌'); }
+    else {
+      var d = s.data();
+      lines.push('الجلسة: kind=' + d.kind + ' | docId=' + d.docId + ' | pid=' + d.pid + ' | proof=' + String(d.proof||'').slice(0,6) + '… | at=' + (d.at && d.at.toDate ? d.at.toDate().toISOString() : d.at));
+      try { await _bindVendorSession(d.docId, d.pid, d.proof); lines.push('إعادة ربط الجلسة: ✅ صالحة'); }
+      catch(be){ lines.push('إعادة ربط الجلسة: ❌ ' + (be.code||be.message)); }
+    }
+    try { var vd = await _fbGetDoc(_fbDoc(db,'vendors',_vendor.docId)); lines.push('مستند التاجر: id=' + (vd.exists()?vd.data().id:'—') + ' | status=' + (vd.exists()?vd.data().status:'—') + ' | password=' + (vd.exists() && ('password' in vd.data()) ? 'موجود' : 'لا')); } catch(ve){ lines.push('مستند التاجر: ' + (ve.code||ve.message)); }
+    if (window._vLastOp && window._vLastOp.docId) {
+      try { var od = await _fbGetDoc(_fbDoc(db,'offer_requests',window._vLastOp.docId)); if(od.exists()){ var o=od.data(); lines.push('الطلب: vendorId=' + o.vendorId + ' | memberId=' + o.memberId + ' | status=' + o.status + ' | delivered=' + o.delivered); } } catch(oe){ lines.push('الطلب: ' + (oe.code||oe.message)); }
+    }
+  }catch(x){ lines.push('خطأ في التشخيص: ' + x.message); }
+  lines.push('الخطأ: ' + (e.code||'') + ' ' + (e.message||''));
+  var box = document.getElementById('v-perm-diag');
+  if(!box){
+    box = document.createElement('div'); box.id='v-perm-diag';
+    box.style.cssText='position:fixed;inset:12px;z-index:100000;background:#0d0d14;border:1px solid rgba(255,107,107,0.6);border-radius:14px;padding:14px;color:#eee;font:12px/1.7 monospace;direction:ltr;text-align:left;overflow:auto;white-space:pre-wrap';
+    document.body.appendChild(box);
+  }
+  box.textContent = lines.join('\n') + '\n\n';
+  var b1=document.createElement('button'); b1.textContent='إغلاق'; b1.style.cssText='margin:6px;padding:10px 18px;border-radius:10px;border:none;background:#444;color:#fff;font-family:Cairo,sans-serif';
+  b1.onclick=function(){ box.remove(); };
+  var b2=document.createElement('button'); b2.textContent='خروج وإعادة الدخول'; b2.style.cssText='margin:6px;padding:10px 18px;border-radius:10px;border:none;background:#C9A84C;color:#000;font-weight:700;font-family:Cairo,sans-serif';
+  b2.onclick=async function(){ try{ await _unbindVendorSession(); }catch(_u){} try{ sessionStorage.removeItem('vendor_logged_in'); }catch(_s){} location.reload(); };
+  box.appendChild(b1); box.appendChild(b2);
 }
 const _vLoginAttempts = (function(){ try { return JSON.parse(localStorage.getItem('bf_v')||'{}') || {}; } catch(e) { return {}; } })();
 function _bfSaveV(){ try { localStorage.setItem('bf_v', JSON.stringify(_vLoginAttempts)); } catch(e) {} }
@@ -1068,6 +1101,7 @@ async function doVendorLogin() {
   setBtn('login-btn', true, 'دخول');
   try {
     if (!db) await initFirebase();
+    if (window._vUnbindP) { try { await window._vUnbindP; } catch(_w) {} window._vUnbindP = null; }
     const snap = await _fbGetDocs(_fbQuery(_fbCollection(db,'vendors'), _fbWhere('id','==',vid)));
     let found = null;
     const hashed = await hashPass(pass);
@@ -1280,7 +1314,8 @@ function normalizePhone(phone) {
 }
 
 async function markOrderDelivered(docId, delivered) {
-  try {if(!db) await initFirebase();
+  try {
+    window._vLastOp = { op:'delivered', docId:docId, delivered:delivered };if(!db) await initFirebase();
     await _fbUpdateDoc(_fbDoc(db,'offer_requests',docId),{ delivered: delivered });
     showToast(delivered?'✅ تم التسليم':'↩️ تم إلغاء التسليم','success');
     // حدّث badge: اطرح أو أضف المُسلَّم
@@ -1296,6 +1331,7 @@ async function markOrderDelivered(docId, delivered) {
 
 async function respondToOrder(docId, status, memberPhone, memberName, orderId, orderType, offerTitle, offerDiscount) {
   try {
+    window._vLastOp = { op:'respond', docId:docId, status:status };
     if(!db) await initFirebase();
     await _fbUpdateDoc(_fbDoc(db,'offer_requests',docId),{ status });
     // إذا تم القبول → ينقص كمية العرض
@@ -1553,7 +1589,7 @@ async function doChangePassword(){
 }
 
 function doVendorLogout() {
-  _unbindVendorSession();
+  window._vUnbindP = _unbindVendorSession();
   _vendor = null;
   clearTimeout(_vendorInactivityTimer);
   _vendorInactivityTimer = null;
