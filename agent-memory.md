@@ -388,3 +388,7 @@ Constraint unchanged: Firebase Spark only, no paid services, no Cloud Functions.
 - Admin: reports modal 4th tab «الاعتراضات» (badge counts open reports + open appeals): type label, current ban reason, text, actions ✅ قبول ورفع الحظر (calls `unbanAccount` → account becomes frozen; admin activates it), ✕ رفض, 💬 واتساب (account phone); decided items show result + «🗑️ حذف (يسمح باعتراض جديد)». `unbanAccount` now returns true/false.
 - Plans editor: new card «💬 واتساب الإدارة» (`pl-adminWhats`, digits only, saved with the plans).
 - Rules r16 (≈430 lines comment-free) — must be published for appeals. Tests: test_r15 still ALL PASS; browser test of the ban box (both portals): reason shown, validation, payload incl. type, permission-denied message.
+
+### r16.1 (2026-12-12) — owner: report/appeal notifications' «فتح الطلب» did nothing
+- Owner confirmed r16 works end to end (appeal submitted, accepted, ban lifted).
+- `window.notifNavigate` (admin, non-module script ~line 398) had no branch for `type: 'report'` / `'ban_appeal'`. Added: admin only → sets `window._rptTab` ('open' / 'appeals') and calls `window.openReportsAdmin()`. Any new notification type must get a branch here.

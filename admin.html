@@ -454,6 +454,11 @@ window.notifNavigate = async function(notifId, data) {
         renderMemberDataChanges && renderMemberDataChanges();
       }
     }, 200);
+  } else if (type === "report" || type === "ban_appeal") {
+    // r16.1: البلاغات والاعتراضات تفتح نافذة «البلاغات والحظر» على التبويب المناسب
+    if (window._currentRole !== 'admin') { showToast('⛔ البلاغات للأدمن فقط', 'error'); return; }
+    window._rptTab = type === "ban_appeal" ? "appeals" : "open";
+    if (typeof window.openReportsAdmin === 'function') window.openReportsAdmin();
   } else if (type === "member_reset_request") {
     // r12.2: نبحث عن العضو صاحب الطلب (مع إعادة التحميل إن لزم) وننفذ مباشرة بعد التأكيد
     var _rm = (window._members || []).find(function(m){ return m.id === data.pegId && m.passwordResetRequest; });
@@ -4192,7 +4197,7 @@ nav{position:sticky;top:0;z-index:100;background:rgba(10,10,10,0.92);backdrop-fi
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r16 · 2026-12-12</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r16.1 · 2026-12-12</div>
         </div>
 
         <div class="dv-sec">
