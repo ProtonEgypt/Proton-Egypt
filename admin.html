@@ -1319,6 +1319,7 @@ async function _fsAuthHeaders(){ await _ensureToken(); const ac=await _getAcHead
       // رمز QR السري: يُنشأ مرة لكل عضو ويُحفظ في مستنده (qrToken)، والبطاقة الكاملة في card_tokens/<الرمز>
       let toks = null;
       try { toks = await _fsGetCollection('card_tokens', true); } catch(_nt) { toks = null; st.tokensOff = true; }
+      if (!toks && !window._tokWarned && window._currentRole === 'admin') { window._tokWarned = true; try { showToast('⚠️ رموز QR الكاملة لم تُنشأ — انشر قواعد Firestore الأخيرة (r15) ثم أعد الدخول', 'error'); } catch(_w) {} }
       if (toks) {
         const TA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
         const _newTok = function(){ const b = crypto.getRandomValues(new Uint8Array(10)); return Array.from(b).map(function(x){ return TA[x % 32]; }).join(''); };
@@ -4139,7 +4140,7 @@ nav{position:sticky;top:0;z-index:100;background:rgba(10,10,10,0.92);backdrop-fi
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r15 · 2026-12-12</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r15.1 · 2026-12-12</div>
         </div>
 
         <div class="dv-sec">

@@ -609,6 +609,12 @@ window._submitReport = async function(r) {
   await addDoc(collection(db,'reports'), { byKind:'member', byPid:m.id, byName:String(m.name||'').slice(0,80), targetKind:r.targetKind, targetId:r.targetId, reason:String(r.reason).slice(0,60), details:String(r.details).slice(0,600), status:'open', createdAt:serverTimestamp() });
   try { sendNotification('admin','🚩 بلاغ جديد', r.reason + ' — ضد ' + r.targetId + ' (من ' + m.id + ')', { type:'report' }); } catch(_n) {}
 };
+// r15.1: قراءة رمز QR السري من مستند العضو (قد يُنشأ بعد تسجيل الدخول)
+window._refreshMemberToken = async function() {
+  const m = window._memberSession; if (!m || !m.docId) return false;
+  try { const d = await getDoc(doc(db,'members',m.docId)); if (d.exists()) { const q = d.data().qrToken; if (q && q !== m.qrToken) { m.qrToken = q; return true; } } } catch(e) {}
+  return false;
+};
 window.openTermsViewer = async function() { window._openTermsBox({ gate:false, version: await window._termsCurrentVer() }); };
 // يعيد true إذا عرض البوابة (يجب انتظار الموافقة)
 window._memberTermsGate = async function() {
@@ -1561,6 +1567,8 @@ body::before{content:'';position:fixed;inset:0;background-image:linear-gradient(
 .mc-dot{display:inline-block;width:7px;height:7px;background:#00C864;border-radius:50%;margin-left:4px;}
 .mc-qr{width:96px;height:96px;background:white;border-radius:8px;display:flex;align-items:center;justify-content:center;overflow:hidden;border:2px solid rgba(201,168,76,0.3);}
 .mc-qr img,.mc-qr canvas{width:88px!important;height:88px!important;}
+#mc-card.mc-cap,#mc-card.mc-cap *{letter-spacing:0!important;}
+#mc-qr-note{display:none;max-width:420px;margin:0 auto 12px;padding:10px 14px;border-radius:12px;background:rgba(245,166,35,.08);border:1px solid rgba(245,166,35,.3);color:#F5C26B;font-size:12px;line-height:1.8;text-align:center}
 .mc-bottom{height:2px;background:linear-gradient(90deg,#9A7A32,#B0B8C1,#9A7A32);border-radius:2px;margin-top:14px;opacity:0.4;}
 .mc-actions{display:flex;flex-direction:column;gap:8px;max-width:420px;margin:0 auto;}
 </style>
@@ -1968,6 +1976,7 @@ body::before{content:'';position:fixed;inset:0;background-image:linear-gradient(
           <div class="mc-bottom"></div>
         </div>
       </div>
+      <div id="mc-qr-note">⏳ رمز QR الكامل قيد التجهيز من الإدارة — حالياً يُظهر الرمز بيانات مختصرة فقط. أعد فتح «بطاقتي» لاحقاً.</div>
       <div class="mc-actions">
         <button class="submit-btn" onclick="window.shareMemberCard()">📤 مشاركة</button>
         <button class="submit-btn" style="background:rgba(201,168,76,0.12);color:var(--gold);border:1px solid rgba(201,168,76,0.35)" onclick="window.saveMemberCardImage()">⬇️ حفظ كصورة</button>
@@ -2946,8 +2955,15 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
     var dot = document.getElementById('mc-dot'); if (dot) dot.style.background = frozen ? '#64B4FF' : '#00C864';
     var qr = document.getElementById('mc-qr'); if (!qr) return;
     qr.innerHTML = '';
+    var note = document.getElementById('mc-qr-note');
+    if (note) note.style.display = /^[A-Z2-9]{10}$/.test(String(m.qrToken||'')) ? 'none' : 'block';
+    if (!window._mcTokTried && typeof window._refreshMemberToken === 'function') {
+      window._mcTokTried = true;
+      window._refreshMemberToken().then(function(changed){ window._mcTokTried = false; if (changed) window.renderMemberCard(); }).catch(function(){ window._mcTokTried = false; });
+    }
     var draw = function(){
       if (typeof QRCode === 'undefined') { setTimeout(draw, 300); return; }
+      qr.innerHTML = '';
       try { new QRCode(qr, { text:_url(), width:88, height:88, colorDark:'#111', colorLight:'#fff', correctLevel:QRCode.CorrectLevel.L }); } catch(e) {}
     };
     draw();
@@ -2976,7 +2992,10 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
     var m = _m(); if (!m) return;
     try {
       await _loadH2C();
-      var canvas = await window.html2canvas(document.getElementById('mc-card'), { scale:2, backgroundColor:'#0A0A0A' });
+      var _card = document.getElementById('mc-card');
+      _card.classList.add('mc-cap'); // r15.1: html2canvas يفكّك الحروف العربية عند وجود letter-spacing
+      var canvas;
+      try { canvas = await window.html2canvas(_card, { scale:2, backgroundColor:'#0A0A0A' }); } finally { _card.classList.remove('mc-cap'); }
       var a = document.createElement('a');
       a.download = 'proton-card-' + (m.id || 'member') + '.png';
       a.href = canvas.toDataURL('image/png'); document.body.appendChild(a); a.click(); a.remove();

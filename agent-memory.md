@@ -372,3 +372,9 @@ Constraint unchanged: Firebase Spark only, no paid services, no Cloud Functions.
 - Rules NOT emulator-tested. Rules file 455 lines (build r15); admin `FIRESTORE_RULES_TEMPLATE` synced (copy from admin settings ← الإحصائيات والتحقق ← 📋 نسخ القواعد).
 - Deploy order: publish rules FIRST, then upload/push files, admin logs in (secure) → sync generates tokens. Before rules publish: token/report features fail quietly; registration and everything else unchanged.
 - NEXT: owner joint test of 1B part 2, then Phase 2 (parts store, switch OFF) and Phase 3 (car market).
+
+### r15.1 (2026-12-12) — owner test of r15: «QR لا يعمل» + limited data on verify
+- Owner screenshots: QR from «بطاقتي» and manual verify both showed the LIMITED view (no «رمز غير صالح» note → the QR had no `t`). Causes: the member's session object was loaded before the admin sync created `qrToken` (or the r15 rules — needed for `card_tokens` — were not yet published, so no tokens exist). Manual verify by ID showing limited data is by design.
+- Fix: `window._refreshMemberToken()` (apply module) re-reads the member's own doc when «بطاقتي» renders and redraws the QR if a token appears; note `#mc-qr-note` shows while the member has no token. Admin: if `card_tokens` is not readable during sync, one red toast «رموز QR الكاملة لم تُنشأ — انشر قواعد Firestore الأخيرة (r15)».
+- Saved card PNG had broken Arabic (html2canvas splits Arabic letters when letter-spacing ≠ 0): during capture `#mc-card.mc-cap *{letter-spacing:0}`.
+- Build stamp `r15.1`.
