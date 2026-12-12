@@ -509,6 +509,7 @@ body::before{content:'';position:fixed;inset:0;background-image:linear-gradient(
   </div>
 
   <button type="button" onclick="openVendorTerms()" style="width:100%;margin-bottom:12px;display:flex;align-items:center;gap:10px;padding:11px 14px;border-radius:14px;border:1px solid rgba(201,168,76,.2);background:rgba(201,168,76,.05);color:#EDE0C4;font-family:'Cairo',sans-serif;font-size:13px;font-weight:800;cursor:pointer;text-align:right"><span style="font-size:17px">📜</span><span style="flex:1">القواعد والتعليمات</span><span style="color:#C9A84C">‹</span></button>
+  <button type="button" onclick="window.openReportBox()" style="width:100%;margin-bottom:12px;display:flex;align-items:center;gap:10px;padding:11px 14px;border-radius:14px;border:1px solid rgba(229,115,115,.25);background:rgba(229,115,115,.05);color:#EDE0C4;font-family:'Cairo',sans-serif;font-size:13px;font-weight:800;cursor:pointer;text-align:right"><span style="font-size:17px">🚩</span><span style="flex:1">إبلاغ عن مخالفة<small style="display:block;font-size:10.5px;font-weight:600;color:rgba(237,224,196,.5)">عضو أو تاجر خالف القواعد</small></span><span style="color:#C9A84C">‹</span></button>
   <!-- r13: اشتراك التاجر -->
   <div class="card-box sub-card" id="vsub-box" style="display:none;margin-bottom:14px">
     <div class="sub-top"><div class="sub-ttl">💳 اشتراك المتجر</div><span class="sub-plan" id="vsub-plan"></span></div>
@@ -1134,6 +1135,10 @@ async function submitVendorReg() {
     const vGov   = (document.getElementById('v-gov')||{}).value||'';
     const vAreaEl = document.getElementById('v-area');
     const vArea   = (vAreaEl && vAreaEl.closest('#v-area-wrap') && vAreaEl.closest('#v-area-wrap').style.display!=='none') ? vAreaEl.value : vGov;
+    // r15: رقم محظور نهائياً لا يسجّل مرة أخرى
+    let _banned = false;
+    try { const _bk = String(phone).replace(/\D/g,'').slice(-10); if (_bk.length >= 7) { const _b = await _fbGetDoc(_fbDoc(db,'banned_phones',_bk)); _banned = _b.exists(); } } catch(_bp) {}
+    if (_banned) { showErr('reg-error', '⛔ لا يمكن التسجيل بهذا الرقم — للاستفسار تواصل مع الإدارة'); setBtn('reg-btn', false, '📨 إرسال طلب الانضمام'); return; }
     await _fbAddDoc(_fbCollection(db,'vendors'), {
       id:'', reqRef, storeName, manager, phone, category, location,
       gov: vGov, area: vArea,
@@ -1189,6 +1194,10 @@ async function doVendorLogin() {
         }
         break;
       }
+    }
+    if (!found && snap.docs.some(function(_d){ var _x=_d.data(); return _x.id === vid && _x.status === 'banned'; })) {
+      showErr('login-error','⛔ تم إلغاء حساب هذا المتجر وحظره نهائياً بقرار من الإدارة');
+      setBtn('login-btn', false, 'دخول'); return;
     }
     if (!found) {
       recordVFail(vid);
@@ -1351,6 +1360,14 @@ window.closeTermsViewer = function() { var ov = document.getElementById('terms-g
 async function _vTermsCurrentVer() {
   try { if (!db) await initFirebase(); const s = await _fbGetDoc(_fbDoc(db,'app_config','terms')); const v = s.exists() ? parseInt(s.data().version, 10) : 1; return v > 0 ? v : 1; } catch(e) { return 1; }
 }
+// r15: إرسال بلاغ من التاجر (القواعد تتحقق من جلسة التاجر)
+window._submitReport = async function(r) {
+  if (!_vendor || !_vendor.id) throw new Error('login');
+  if (r.targetId === _vendor.id) throw new Error('self');
+  if (!db) await initFirebase();
+  await _fbAddDoc(_fbCollection(db,'reports'), { byKind:'vendor', byPid:_vendor.id, byName:String(_vendor.storeName||'').slice(0,80), targetKind:r.targetKind, targetId:r.targetId, reason:String(r.reason).slice(0,60), details:String(r.details).slice(0,600), status:'open', createdAt:_fbServerTimestamp() });
+  try { sendNotificationVendor('admin','🚩 بلاغ جديد', r.reason + ' — ضد ' + r.targetId + ' (من ' + _vendor.id + ')', { type:'report' }); } catch(_n) {}
+};
 async function openVendorTerms() { window._openTermsBox({ gate:false, version: await _vTermsCurrentVer() }); }
 async function _vendorTermsGate() {
   if (!_vendor) return false;
@@ -2667,5 +2684,76 @@ window.bioVendorLogin = window._tryBioVendorOnFocus;
 .tg-yes{flex:2;padding:12px;border-radius:12px;border:none;background:linear-gradient(135deg,#9A7A32,#C9A84C);color:#111;font-family:'Cairo',sans-serif;font-size:14px;font-weight:900;cursor:pointer}
 .tg-yes:disabled{opacity:.4;cursor:not-allowed}
 </style>
+<script>
+// ══ r15: نموذج «إبلاغ عن مخالفة» (مشترك بين بوابة الأعضاء والتجار) ══
+// window._submitReport(payload) تعرّفه كل بوابة وتكتب في reports
+(function(){
+  var REASONS = ['سلوك مسيء أو ألفاظ خارجة','احتيال أو نصب','إخفاء عيوب في سيارة أو منتج','عرض أو إعلان مخالف','عدم الالتزام بالاتفاق','انتحال شخصية أو بيانات مزيفة','أخرى'];
+  var box = null;
+  function _esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#x27;'}[c];}); }
+  function build(){
+    box = document.createElement('div');
+    box.id = 'rpt-overlay';
+    box.className = 'modal-overlay';
+    box.style.cssText = 'position:fixed;inset:0;padding:0;z-index:99990;background:rgba(0,0,0,.78);display:none;align-items:flex-end;justify-content:center;font-family:Cairo,sans-serif;direction:rtl';
+    var css = 'width:100%;box-sizing:border-box;background:#0e0e14;border:1px solid rgba(201,168,76,.28);border-radius:12px;padding:12px;color:#fff;font-family:Cairo,sans-serif;font-size:14px;outline:none;margin-bottom:10px';
+    box.innerHTML =
+      '<div style="width:100%;max-width:480px;background:linear-gradient(160deg,#16120a,#0b0b10);border:1px solid rgba(201,168,76,.3);border-bottom:none;border-radius:22px 22px 0 0;padding:18px 18px calc(18px + env(safe-area-inset-bottom,0px));max-height:92vh;overflow-y:auto;box-sizing:border-box">'
+      + '<div style="width:44px;height:4px;border-radius:4px;background:rgba(255,255,255,.18);margin:0 auto 14px"></div>'
+      + '<div style="display:flex;align-items:center;gap:10px;margin-bottom:6px"><span style="width:40px;height:40px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:19px;background:rgba(229,115,115,.14);border:1px solid rgba(229,115,115,.3)">🚩</span>'
+      + '<div><div style="font-size:16px;font-weight:900;color:#EDE0C4">إبلاغ عن مخالفة</div><div style="font-size:11px;color:rgba(237,224,196,.5)">يصل البلاغ للإدارة فقط وتتم مراجعته بسرية</div></div></div>'
+      + '<div id="rpt-form" style="margin-top:12px">'
+      + '<label style="display:block;font-size:12px;color:#C9A84C;font-weight:800;margin-bottom:5px">رقم العضوية أو رقم التاجر</label>'
+      + '<input id="rpt-target" dir="ltr" maxlength="10" placeholder="PEG-123456 / SRV-123456" style="' + css + ';text-align:center;letter-spacing:2px;font-family:Rajdhani,Cairo,sans-serif;font-weight:700">'
+      + '<label style="display:block;font-size:12px;color:#C9A84C;font-weight:800;margin-bottom:5px">سبب البلاغ</label>'
+      + '<select id="rpt-reason" style="' + css + '">' + REASONS.map(function(r){ return '<option>' + _esc(r) + '</option>'; }).join('') + '</select>'
+      + '<label style="display:block;font-size:12px;color:#C9A84C;font-weight:800;margin-bottom:5px">التفاصيل</label>'
+      + '<textarea id="rpt-details" maxlength="600" rows="4" placeholder="اكتب ما حدث بالتفصيل (التاريخ، المكان، أي أدلة متاحة)" style="' + css + ';resize:vertical;min-height:90px"></textarea>'
+      + '<div style="font-size:11px;color:rgba(237,224,196,.45);line-height:1.7;margin:-4px 0 10px">البلاغات الكيدية أو غير الصحيحة تُعد مخالفة للقواعد.</div>'
+      + '<div id="rpt-err" style="display:none;background:rgba(229,115,115,.1);border:1px solid rgba(229,115,115,.35);color:#e57373;border-radius:10px;padding:9px 12px;font-size:12.5px;font-weight:700;margin-bottom:10px"></div>'
+      + '<div style="display:grid;grid-template-columns:2fr 1fr;gap:8px"><button type="button" id="rpt-send" style="padding:13px;border:none;border-radius:13px;background:linear-gradient(135deg,#a8402f,#e57373);color:#fff;font-family:Cairo,sans-serif;font-size:14px;font-weight:900;cursor:pointer">🚩 إرسال البلاغ</button>'
+      + '<button type="button" id="rpt-cancel" style="padding:13px;border-radius:13px;border:1px solid rgba(255,255,255,.18);background:transparent;color:#ccc;font-family:Cairo,sans-serif;font-size:14px;font-weight:700;cursor:pointer">إلغاء</button></div>'
+      + '</div>'
+      + '<div id="rpt-done" style="display:none;text-align:center;padding:18px 6px 6px"><div style="font-size:44px;margin-bottom:8px">✅</div><div style="font-size:15px;font-weight:900;color:#EDE0C4;margin-bottom:6px">تم إرسال البلاغ</div><div style="font-size:12.5px;color:rgba(237,224,196,.6);line-height:1.8;margin-bottom:14px">ستراجعه الإدارة وتتخذ الإجراء المناسب. شكراً لحرصك على المجموعة.</div>'
+      + '<button type="button" id="rpt-close" style="width:100%;padding:12px;border:none;border-radius:13px;background:linear-gradient(135deg,#9A7A32,#C9A84C);color:#111;font-family:Cairo,sans-serif;font-size:14px;font-weight:900;cursor:pointer">تم</button></div>'
+      + '</div>';
+    document.body.appendChild(box);
+    box.addEventListener('click', function(e){ if (e.target === box) close(); });
+    document.getElementById('rpt-cancel').onclick = close;
+    document.getElementById('rpt-close').onclick = close;
+    document.getElementById('rpt-send').onclick = send;
+  }
+  function close(){ if (box) box.style.display = 'none'; }
+  function err(m){ var e = document.getElementById('rpt-err'); e.textContent = m; e.style.display = m ? 'block' : 'none'; }
+  async function send(){
+    var id = String(document.getElementById('rpt-target').value || '').toUpperCase().replace(/\s+/g,'');
+    var reason = document.getElementById('rpt-reason').value;
+    var details = String(document.getElementById('rpt-details').value || '').trim().slice(0, 600);
+    if (!/^(PEG|SRV)-[0-9]{5,6}$/.test(id)) { err('⚠️ اكتب رقماً صحيحاً مثل PEG-123456 أو SRV-123456'); return; }
+    if (details.length < 10) { err('⚠️ اكتب تفاصيل البلاغ (10 أحرف على الأقل)'); return; }
+    if (typeof window._submitReport !== 'function') { err('تعذّر الإرسال — أعد فتح الصفحة'); return; }
+    var btn = document.getElementById('rpt-send'); btn.disabled = true; btn.textContent = '⏳ جارٍ الإرسال…'; err('');
+    try {
+      await window._submitReport({ targetKind: id.indexOf('PEG-') === 0 ? 'member' : 'vendor', targetId: id, reason: reason, details: details });
+      document.getElementById('rpt-form').style.display = 'none';
+      document.getElementById('rpt-done').style.display = 'block';
+    } catch(e) {
+      var m = String(e && e.message || '');
+      err(m === 'self' ? '⚠️ لا يمكنك الإبلاغ عن نفسك' : (m === 'login' ? '⚠️ سجّل الدخول أولاً' : (/permission/i.test(m) ? '⚠️ تعذّر الإرسال — انتهت الجلسة أو الاشتراك، سجّل الدخول من جديد' : '⚠️ تعذّر الإرسال — تحقّق من الاتصال وأعد المحاولة')));
+    }
+    btn.disabled = false; btn.textContent = '🚩 إرسال البلاغ';
+  }
+  window.openReportBox = function(prefill){
+    if (!box) build();
+    document.getElementById('rpt-form').style.display = 'block';
+    document.getElementById('rpt-done').style.display = 'none';
+    document.getElementById('rpt-target').value = /^(PEG|SRV)-[0-9]{5,6}$/.test(String(prefill||'')) ? prefill : '';
+    document.getElementById('rpt-reason').selectedIndex = 0;
+    document.getElementById('rpt-details').value = '';
+    err('');
+    box.style.display = 'flex';
+  };
+})();
+</script>
 </body>
 </html>

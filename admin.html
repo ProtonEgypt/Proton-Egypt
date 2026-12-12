@@ -506,7 +506,7 @@ const LANG = {
     license:'صورة الرخصة', memberId:'رقم العضوية',
     storeName:'اسم المتجر', manager:'المسؤول', category:'الفئة',
     location:'الموقع', vendorId:'رقم التاجر', offers:'العروض',
-    active:'نشط ✓', frozen:'مجمّد ❄️', pending:'معلّق ⏳',
+    active:'نشط ✓', frozen:'مجمّد ❄️', pending:'معلّق ⏳', banned:'محظور ⛔',
     selectAll:'☑️ تحديد الكل',
     bulkActions:'الإجراءات الجماعية:',
     viewDetails:'تفاصيل طلب العضوية', viewVendor:'تفاصيل التاجر',
@@ -536,7 +536,7 @@ const LANG = {
     license:'License Photo', memberId:'Member ID',
     storeName:'Store Name', manager:'Manager', category:'Category',
     location:'Location', vendorId:'Vendor ID', offers:'Offers',
-    active:'Active ✓', frozen:'Frozen ❄️', pending:'Pending ⏳',
+    active:'Active ✓', frozen:'Frozen ❄️', pending:'Pending ⏳', banned:'Banned ⛔',
     selectAll:'☑️ Select All',
     bulkActions:'Bulk Actions:',
     viewDetails:'Request Details', viewVendor:'Vendor Details',
@@ -1251,18 +1251,18 @@ async function _fsAuthHeaders(){ await _ensureToken(); const ac=await _getAcHead
   async function _fsCreate(col,data){const f=_fsFields(data);const r=await _fsWrite(_FS_BASE+'/'+col+'?key='+_FS_KEY,{method:'POST',body:JSON.stringify({fields:f})});if(!r.ok){const e=await r.json().catch(()=>({}));throw new Error((e.error&&e.error.message)||r.status);}return r.json();}
   async function _fsDelete(col,id){const r=await _fsWrite(_FS_BASE+'/'+col+'/'+id+'?key='+_FS_KEY,{method:'DELETE'},true);if(!r.ok&&r.status!==404){const e=await r.json().catch(()=>({}));throw new Error((e.error&&e.error.message)||r.status);}}
   // r14.1: قراءة مع تجديد مفتاح الأدمن مرة عند الرفض (401/403)
-  async function _fsReadFetch(url){
+  async function _fsReadFetch(url, quiet){
     let r = await fetch(url, { headers: await _fsAuthHeaders() });
     if ((r.status === 401 || r.status === 403) && window._adminSecure && typeof window._adminRefreshTok === 'function' && !window._fsRetrying) {
       window._fsRetrying = true;
       try { if (await window._adminRefreshTok()) r = await fetch(url, { headers: await _fsAuthHeaders() }); } catch(_e) {}
       window._fsRetrying = false;
     }
-    if (r.status === 401 || r.status === 403) { try { window._adminAuthDiag && window._adminAuthDiag(r.status); } catch(_d) {} }
+    if (!quiet && (r.status === 401 || r.status === 403)) { try { window._adminAuthDiag && window._adminAuthDiag(r.status); } catch(_d) {} }
     return r;
   }
   async function _fsGetDocRaw(col,id){const r=await _fsReadFetch(_FS_BASE+'/'+col+'/'+id+'?key='+_FS_KEY);if(r.status===404)return null;if(!r.ok)throw new Error('FS HTTP '+r.status);const d=await r.json();return d.fields?_fsParseDoc(d):null;}
-  async function _fsGetCollection(collName){const docs=[];let pt=null;const _h=await _fsAuthHeaders();do{let url=_FS_BASE+'/'+collName+'?key='+_FS_KEY+'&pageSize=300';if(pt)url+='&pageToken='+encodeURIComponent(pt);const res=await _fsReadFetch(url);if(!res.ok)throw new Error('Firestore HTTP '+res.status+' ('+collName+')');const data=await res.json();(data.documents||[]).forEach(d=>docs.push(_fsParseDoc(d)));pt=data.nextPageToken||null;}while(pt);return docs;}
+  async function _fsGetCollection(collName, quiet){const docs=[];let pt=null;const _h=await _fsAuthHeaders();do{let url=_FS_BASE+'/'+collName+'?key='+_FS_KEY+'&pageSize=300';if(pt)url+='&pageToken='+encodeURIComponent(pt);const res=await _fsReadFetch(url, quiet);if(!res.ok)throw new Error('Firestore HTTP '+res.status+' ('+collName+')');const data=await res.json();(data.documents||[]).forEach(d=>docs.push(_fsParseDoc(d)));pt=data.nextPageToken||null;}while(pt);return docs;}
   async function _fsDeleteFields(col,id,keys){const mask=keys.map(k=>'updateMask.fieldPaths='+encodeURIComponent(k)).join('&');const r=await fetch(_FS_BASE+'/'+col+'/'+id+'?key='+_FS_KEY+'&'+mask+'&currentDocument.exists=true',{method:'PATCH',headers:await _fsHeaders(),body:JSON.stringify({fields:{}})});if(!r.ok&&r.status!==404&&r.status!==400){const e=await r.json().catch(()=>({}));throw new Error((e.error&&e.error.message)||r.status);}}
   // r9: هل قواعد Phase B1 منشورة؟ (في القواعد الجديدة يقرأ الأدمن sessions، وفي القديمة تُرفض)
   let _rulesV2Cache = null;
@@ -1307,13 +1307,39 @@ async function _fsAuthHeaders(){ await _ensureToken(); const ac=await _getAcHead
       catch(_nr) { return report ? { notPublished: true } : null; } // قواعد B2 غير منشورة بعد
       const members = window._members || [];
       const cardById = {}; cards.forEach(function(c){ cardById[c.id || c.docId] = c; });
-      const CK = ['mdoc','id','name','model','year','plate','date','status'];
+      // r15: البطاقة العامة مختصرة (الاسم الأول + الموديل + الحالة + الاشتراك) — البيانات الكاملة في card_tokens/<رمز QR السري>
+      const CK = ['mdoc','id','name','model','status','plan','founder','subEnd'];
       const want = {};
       members.forEach(function(m){
-        if(_okId(m.id) && /^PEG-/.test(m.id) && (m.status === 'active' || m.status === 'frozen')){
-          want[m.id] = { mdoc:m.docId, id:m.id, name:m.name||'', model:m.model||'', year:String(m.year||''), plate:m.plate||'', date:m.date||'', status:m.status };
+        if(_okId(m.id) && /^PEG-/.test(m.id) && (m.status === 'active' || m.status === 'frozen' || m.status === 'banned')){
+          const _se = window._tsDate ? window._tsDate(m.subEnd) : null;
+          want[m.id] = { mdoc:m.docId, id:m.id, name:_first(m.name), model:m.model||'', status:m.status, plan:String(m.plan||''), founder:!!m.founder, subEnd:(_se && !isNaN(_se.getTime())) ? _se.getTime() : 0 };
         }
       });
+      // رمز QR السري: يُنشأ مرة لكل عضو ويُحفظ في مستنده (qrToken)، والبطاقة الكاملة في card_tokens/<الرمز>
+      let toks = null;
+      try { toks = await _fsGetCollection('card_tokens', true); } catch(_nt) { toks = null; st.tokensOff = true; }
+      if (toks) {
+        const TA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        const _newTok = function(){ const b = crypto.getRandomValues(new Uint8Array(10)); return Array.from(b).map(function(x){ return TA[x % 32]; }).join(''); };
+        const TK = ['id','name','model','year','plate','date'];
+        const wantT = {};
+        for (const m of members) {
+          if(!(_okId(m.id) && /^PEG-/.test(m.id) && (m.status === 'active' || m.status === 'frozen'))) continue;
+          if(!/^[A-Z2-9]{10}$/.test(String(m.qrToken||''))) {
+            const nt = _newTok();
+            try { await _fsPatch('members', m.docId, { qrToken: nt }); m.qrToken = nt; st.tokens = (st.tokens||0) + 1; } catch(e){ st.errors++; continue; }
+          }
+          wantT[m.qrToken] = { id:m.id, name:m.name||'', model:m.model||'', year:String(m.year||''), plate:m.plate||'', date:m.date||'' };
+        }
+        const haveT = {}; toks.forEach(function(x){ haveT[x.docId] = x; });
+        for (const k of Object.keys(wantT)) {
+          try { if(!haveT[k] || !_same(haveT[k], wantT[k], TK)) await _fsSet('card_tokens', k, wantT[k]); } catch(e){ st.errors++; }
+        }
+        for (const k of Object.keys(haveT)) {
+          if(!wantT[k] && /^[A-Z2-9]{10}$/.test(k)) { try { await _fsDelete('card_tokens', k); } catch(e){ st.errors++; } }
+        }
+      }
       for (const id of Object.keys(want)) {
         try { if(!cardById[id] || !_same(cardById[id], want[id], CK)) { await _fsSet('public_cards', id, want[id]); st.cards++; } } catch(e){ st.errors++; }
       }
@@ -1399,6 +1425,7 @@ function updateStats() {
   try { window._refreshSectionBadges(); } catch(_b) {}
   try { window._refreshSubsBadge(); } catch(_s) {}
   try { setTimeout(function(){ window._sendExpiryReminders && window._sendExpiryReminders(); }, 4000); } catch(_r) {}
+  try { setTimeout(function(){ window._loadReportsMeta && window._loadReportsMeta(); }, 5000); } catch(_rp) {}
 }
 
 // ── OFFERS ADMIN ─────────────────────────────────────────────
@@ -2348,6 +2375,7 @@ window.viewRequest = function(docId) {
 
   async function approveMember(docId) {
   if(window._currentRole!=='admin' && window._currentRole!=='assistant'){ showToast('⛔ غير مسموح','error'); return; }
+  { const _bm=(window._members||[]).find(function(x){return x.docId===docId;}); if(_bm && window._isBannedPhone && window._isBannedPhone(_bm.phone) && !confirm('⛔ رقم هاتف هذا الطلب محظور نهائياً من قبل.\nهل تريد القبول رغم ذلك؟')) return; }
   showLoading(true);
   try {
     const _mDocs = await _fsGetCollection('members').catch(()=>[]);
@@ -2399,7 +2427,7 @@ window.bulkFreeze = async function() {
   const sel = getSelected(); if(!sel.length){ showToast(t('selectOne'),'error'); return; }
   showLoading(true);
   for(const docId of sel){
-    const m = window._members.find(x=>x.docId===docId); if(!m) continue;
+    const m = window._members.find(x=>x.docId===docId); if(!m || m.status==='banned' || m.status==='pending') continue;
     await _fsPatch('members',docId,{ status: m.status==='frozen'?'active':'frozen' });
   }
   showToast('✅ تم التحديث','success'); await loadAll(); showLoading(false);
@@ -2586,6 +2614,7 @@ window.viewVendorRequest = function(docId) {
 // ── VENDOR: قبول التاجر ─────────────────────────────────────
 async function approveVendor(docId) {
   if(window._currentRole!=='admin' && window._currentRole!=='assistant'){ showToast('⛔ غير مسموح','error'); return; }
+  { const _bv=(window._vendors||[]).find(function(x){return x.docId===docId;}); if(_bv && window._isBannedPhone && window._isBannedPhone(_bv.phone) && !confirm('⛔ رقم هاتف هذا الطلب محظور نهائياً من قبل.\nهل تريد القبول رغم ذلك؟')) return; }
   showLoading(true);
   try {
     const _vDocs = await _fsGetCollection('vendors').catch(()=>[]);
@@ -2631,6 +2660,7 @@ async function rejectVendor(docId) {
 // ── VENDOR: تجميد ───────────────────────────────────────────
 window.freezeVendor = async function(docId) {
   const v = window._vendors.find(x=>x.docId===docId); if(!v) return;
+  if(v.status==='banned'){ showToast('الحساب محظور — ارفع الحظر أولاً من «البلاغات والحظر»','error'); return; }
   showLoading(true);
   await _fsPatch('vendors',docId,{ status: v.status==='frozen'?'active':'frozen' });
   showToast('✅ تم التحديث','success'); await loadAll(); showLoading(false);
@@ -3072,6 +3102,169 @@ window._sendExpiryReminders = async function() {
   if (sent) { try { await logActivity('تذكير انتهاء الاشتراك', sent + ' حساب', 'تم إرسال ' + sent + ' تذكير'); } catch(_l) {} }
 };
 
+// ══ r15: البلاغات + الحظر النهائي (قرار الأدمن فقط) ══
+// reports/{auto}: بلاغ من عضو/تاجر بجلسته. banned_phones/<أرقام>: يمنع إعادة التسجيل بنفس الهاتف.
+// الحظر = status:'banned' على الحساب (القواعد ترفض أي جلسة لحساب غير active) + أرقام الهاتف في banned_phones.
+window._bannedSet = window._bannedSet || {};
+const _banKeys = function(phone){
+  const d = String(phone||'').replace(/\D/g,''); if (d.length < 7) return [];
+  const l = d.slice(-10), s = {}; s[d] = 1; s[l] = 1;
+  if (l.length === 10) { s['0' + l] = 1; s['20' + l] = 1; }
+  return Object.keys(s);
+};
+window._isBannedPhone = function(phone){ return _banKeys(phone).some(function(k){ return !!window._bannedSet[k]; }); };
+const _tsMs = function(v){ const d = window._tsDate ? window._tsDate(v) : null; return d ? d.getTime() : 0; };
+const _rDate = function(v){ const ms = _tsMs(v); return ms ? new Date(ms).toLocaleString('ar-EG', { dateStyle:'medium', timeStyle:'short' }) : '—'; };
+function _setRptBadge(){
+  const n = (window._reports || []).filter(function(x){ return x.status === 'open'; }).length;
+  const b = document.getElementById('rpt-badge'); if (b) { b.textContent = n; b.style.display = n ? 'inline-flex' : 'none'; }
+  return n;
+}
+window._loadReportsMeta = async function(){
+  if (!window._adminSecure || window._currentRole !== 'admin') return;
+  try { const b = await _fsGetCollection('banned_phones', true); const s = {}; b.forEach(function(x){ s[x.docId] = 1; }); window._bannedSet = s; } catch(e) {}
+  try {
+    window._reports = await _fsGetCollection('reports', true);
+    const n = _setRptBadge();
+    if (n && !window._rptToasted) { window._rptToasted = true; showToast('🚩 لديك ' + n + ' بلاغ بانتظار المراجعة — الإعدادات ← البلاغات', 'info'); }
+  } catch(e) { window._reports = null; }
+};
+const _findAcc = function(pid){
+  if (/^PEG-/.test(pid)) return { kind:'member', col:'members', x:(window._members || []).find(function(m){ return m.id === pid; }) };
+  return { kind:'vendor', col:'vendors', x:(window._vendors || []).find(function(v){ return v.id === pid; }) };
+};
+const _accName = function(a){ return a.x ? (a.kind === 'member' ? (a.x.name || '') : (a.x.storeName || '')) : ''; };
+const _stLbl = { active:'نشط', frozen:'مجمّد', pending:'معلّق', banned:'محظور' };
+window.openReportsAdmin = async function(){
+  if (window._currentRole !== 'admin') { showToast('⛔ للأدمن فقط', 'error'); return; }
+  try { closeSettings(); } catch(_c) {}
+  document.getElementById('reports-admin-modal').classList.add('active');
+  window._rptTab = window._rptTab || 'open';
+  document.getElementById('rpt-list').innerHTML = '<div class="rpt-empty">⏳ جارٍ التحميل…</div>';
+  await window._loadReportsMeta();
+  if (!window._reports) {
+    document.getElementById('rpt-list').innerHTML = '<div class="rpt-empty">تعذّر تحميل البلاغات — تأكد من نشر آخر قواعد Firestore (الإعدادات ← الإحصائيات والتحقق ← نسخ القواعد)</div>';
+    return;
+  }
+  _renderReports();
+};
+window._rptSetTab = function(t){ window._rptTab = t; _renderReports(); };
+function _renderReports(){
+  const tab = window._rptTab || 'open';
+  const all = (window._reports || []).slice().sort(function(a, b){ return _tsMs(b.createdAt) - _tsMs(a.createdAt); });
+  const open = all.filter(function(r){ return r.status === 'open'; });
+  const closed = all.filter(function(r){ return r.status !== 'open'; });
+  const banned = [].concat(
+    (window._members || []).filter(function(m){ return m.status === 'banned'; }).map(function(m){ return { pid:m.id || '—', name:m.name, kind:'عضو', reason:m.banReason, at:m.bannedAt }; }),
+    (window._vendors || []).filter(function(v){ return v.status === 'banned'; }).map(function(v){ return { pid:v.id || '—', name:v.storeName, kind:'تاجر', reason:v.banReason, at:v.bannedAt }; })
+  );
+  [['open', open.length], ['closed', closed.length], ['banned', banned.length]].forEach(function(p){
+    const b = document.getElementById('rpt-tab-' + p[0]); if (!b) return;
+    b.classList.toggle('on', p[0] === tab); b.querySelector('i').textContent = p[1];
+  });
+  _setRptBadge();
+  const L = document.getElementById('rpt-list');
+  if (tab === 'banned') {
+    L.innerHTML = banned.length ? banned.map(function(x){
+      return '<div class="rpt-card rpt-ban"><div class="rpt-top"><span class="rpt-reason">⛔ ' + esc(x.kind) + ' محظور</span><span class="rpt-date">' + esc(_rDate(x.at)) + '</span></div>'
+        + '<div class="rpt-line"><b class="rpt-id">' + esc(x.pid) + '</b> ' + esc(x.name || '') + '</div>'
+        + (x.reason ? '<div class="rpt-det">' + esc(x.reason) + '</div>' : '')
+        + '<div class="rpt-acts"><button class="btn btn-view" onclick="window.unbanAccount(\'' + jsq(x.pid) + '\')">↩️ رفع الحظر</button></div></div>';
+    }).join('') : '<div class="rpt-empty">لا يوجد حسابات محظورة</div>';
+    return;
+  }
+  const list = tab === 'open' ? open : closed;
+  const cnt = {}; all.forEach(function(r){ cnt[r.targetId] = (cnt[r.targetId] || 0) + 1; });
+  const actLbl = { ban:'⛔ حظر نهائي', freeze:'❄️ تجميد', '':'إغلاق بدون إجراء' };
+  L.innerHTML = list.length ? list.map(function(r){
+    const a = _findAcc(r.targetId || ''), nm = _accName(a);
+    const tgt = a.x ? (esc(nm) + ' <span class="rpt-st">' + esc(_stLbl[a.x.status] || a.x.status || '') + '</span>') : '<span style="color:#e57373">غير موجود</span>';
+    return '<div class="rpt-card"><div class="rpt-top"><span class="rpt-reason">🚩 ' + esc(r.reason || '') + '</span><span class="rpt-date">' + esc(_rDate(r.createdAt)) + '</span></div>'
+      + '<div class="rpt-line">ضد: <b class="rpt-id">' + esc(r.targetId || '') + '</b> ' + tgt + (cnt[r.targetId] > 1 ? ' <span class="rpt-rep">' + cnt[r.targetId] + ' بلاغات</span>' : '') + '</div>'
+      + '<div class="rpt-line rpt-by">من: ' + esc(r.byPid || '') + ' — ' + esc(r.byName || '') + '</div>'
+      + '<div class="rpt-det">' + esc(r.details || '') + '</div>'
+      + (r.status === 'open'
+        ? '<div class="rpt-acts"><button class="btn btn-reject" onclick="window._rptBan(\'' + jsq(r.docId) + '\')">⛔ حظر نهائي</button>'
+          + '<button class="btn btn-view" onclick="window._rptFreeze(\'' + jsq(r.docId) + '\')">❄️ تجميد</button>'
+          + '<button class="btn btn-approve" onclick="window._rptDismiss(\'' + jsq(r.docId) + '\')">✓ إغلاق</button></div>'
+        : '<div class="rpt-done">النتيجة: ' + esc(actLbl[r.action || ''] || r.action || '') + (r.closedAt ? ' · ' + esc(_rDate(r.closedAt)) : '') + '</div>')
+      + '</div>';
+  }).join('') : '<div class="rpt-empty">' + (tab === 'open' ? 'لا توجد بلاغات مفتوحة ✓' : 'لا توجد بلاغات مغلقة') + '</div>';
+}
+window._rptClose = async function(rid, action){
+  const when = new Date();
+  await _fsPatch('reports', rid, { status: action ? 'actioned' : 'dismissed', action: action || '', closedAt: when });
+  const r = (window._reports || []).find(function(x){ return x.docId === rid; });
+  if (r) { r.status = action ? 'actioned' : 'dismissed'; r.action = action || ''; r.closedAt = when.toISOString(); }
+};
+window._rptDismiss = async function(rid){
+  if (!confirm('إغلاق البلاغ بدون إجراء؟')) return;
+  showLoading(true);
+  try { await window._rptClose(rid, ''); showToast('✅ تم إغلاق البلاغ', 'success'); } catch(e) { showToast('خطأ: ' + e.message, 'error'); }
+  showLoading(false); _renderReports();
+};
+window._rptFreeze = async function(rid){
+  const r = (window._reports || []).find(function(x){ return x.docId === rid; }); if (!r) return;
+  const a = _findAcc(r.targetId || ''); if (!a.x) { showToast('الحساب غير موجود', 'error'); return; }
+  if (a.x.status === 'banned') { showToast('الحساب محظور بالفعل', 'info'); return; }
+  if (!confirm('تجميد حساب ' + r.targetId + ' — ' + _accName(a) + '؟\nيمكنك إعادة تفعيله لاحقاً من القائمة.')) return;
+  showLoading(true);
+  try {
+    if (a.x.status !== 'frozen') await _fsPatch(a.col, a.x.docId, { status: 'frozen' });
+    await window._rptClose(rid, 'freeze');
+    try { await logActivity('تجميد بسبب بلاغ', r.targetId, r.reason || ''); } catch(_l) {}
+    showToast('❄️ تم تجميد ' + r.targetId, 'success');
+    await loadAll();
+  } catch(e) { showToast('خطأ: ' + e.message, 'error'); }
+  showLoading(false); _renderReports();
+};
+window._rptBan = async function(rid){
+  const r = (window._reports || []).find(function(x){ return x.docId === rid; }); if (!r) return;
+  await window.banAccount(r.targetId || '', r.reason || '', rid);
+};
+window.banAccount = async function(pid, reason, rid){
+  if (window._currentRole !== 'admin' || !window._adminSecure) { showToast('⛔ للأدمن فقط (دخول آمن)', 'error'); return false; }
+  const a = _findAcc(pid);
+  if (!a.x) { showToast('لا يوجد حساب بهذا الرقم', 'error'); return false; }
+  if (a.x.status === 'banned') { showToast('الحساب محظور بالفعل', 'info'); return false; }
+  if (!confirm('⛔ حظر نهائي للحساب ' + pid + ' — ' + _accName(a) + '\n\nسيتم:\n• إيقاف دخوله فوراً وإلغاء عضويته\n• منع رقم هاتفه من التسجيل مرة أخرى\n• ظهور «محظور» في صفحة التحقق\n\nمتابعة؟')) return false;
+  showLoading(true);
+  try {
+    await _fsPatch(a.col, a.x.docId, { status: 'banned', bannedAt: new Date(), banReason: String(reason || '').slice(0, 200) });
+    for (const k of _banKeys(a.x.phone)) { await _fsSet('banned_phones', k, { kind: a.kind, at: new Date() }); window._bannedSet[k] = 1; }
+    for (const r of (window._reports || [])) {
+      if (r.status === 'open' && r.targetId === pid) { try { await window._rptClose(r.docId, 'ban'); } catch(_c) {} }
+    }
+    try { await logActivity('حظر نهائي', pid, reason || ''); } catch(_l) {}
+    showToast('⛔ تم حظر ' + pid + ' نهائياً', 'success');
+  } catch(e) { showToast('خطأ: ' + e.message, 'error'); showLoading(false); return false; }
+  try { await loadAll(); } catch(_la) {}
+  showLoading(false);
+  if (document.getElementById('reports-admin-modal').classList.contains('active')) _renderReports();
+  return true;
+};
+window.unbanAccount = async function(pid){
+  if (window._currentRole !== 'admin' || !window._adminSecure) { showToast('⛔ للأدمن فقط', 'error'); return; }
+  const a = _findAcc(pid); if (!a.x) { showToast('الحساب غير موجود', 'error'); return; }
+  if (!confirm('رفع الحظر عن ' + pid + ' — ' + _accName(a) + '؟\nسيصبح الحساب «مجمّد» ويمكنك تفعيله يدوياً من القائمة، ويُسمح لرقمه بالتسجيل مجدداً.')) return;
+  showLoading(true);
+  try {
+    await _fsPatch(a.col, a.x.docId, { status: 'frozen' });
+    for (const k of _banKeys(a.x.phone)) { try { await _fsDelete('banned_phones', k); } catch(_d) {} delete window._bannedSet[k]; }
+    try { await logActivity('رفع الحظر', pid, ''); } catch(_l) {}
+    showToast('✅ تم رفع الحظر — الحساب الآن مجمّد', 'success');
+    await loadAll();
+  } catch(e) { showToast('خطأ: ' + e.message, 'error'); }
+  showLoading(false); _renderReports();
+};
+window._manualBan = async function(){
+  const id = String(document.getElementById('rpt-ban-id').value || '').trim().toUpperCase();
+  const why = String(document.getElementById('rpt-ban-why').value || '').trim();
+  if (!/^(PEG|SRV)-[0-9]{5,6}$/.test(id)) { showToast('اكتب رقماً صحيحاً مثل PEG-123456', 'error'); return; }
+  if (!why) { showToast('اكتب سبب الحظر', 'error'); return; }
+  if (await window.banAccount(id, why, null)) { document.getElementById('rpt-ban-id').value = ''; document.getElementById('rpt-ban-why').value = ''; }
+};
+
 // ── r11: تنفيذ طلب العضو بحذف بياناته ─────────────────────
 window.deleteMemberOnRequest = async function(docId) {
   if(window._currentRole!=='admin'){ showToast('⛔ للأدمن فقط','error'); return; }
@@ -3128,7 +3321,7 @@ window.bulkFreezeVendors = async function() {
   if(!sel.length){ showToast('اختر تاجراً واحداً على الأقل','error'); return; }
   showLoading(true);
   for(const docId of sel){
-    const v = window._vendors.find(x=>x.docId===docId); if(!v) continue;
+    const v = window._vendors.find(x=>x.docId===docId); if(!v || v.status==='banned') continue;
     await _fsPatch('vendors',docId,{ status: v.status==='frozen'?'active':'frozen' });
   }
   showToast('✅ تم التحديث','success'); await loadAll(); showLoading(false);
@@ -3720,6 +3913,7 @@ nav{position:sticky;top:0;z-index:100;background:rgba(10,10,10,0.92);backdrop-fi
 .status-active{background:rgba(0,200,100,0.12);color:#00C864;border:1px solid rgba(0,200,100,0.3);}
 .status-pending{background:rgba(201,168,76,0.12);color:var(--gold);border:1px solid rgba(201,168,76,0.3);}
 .status-frozen{background:rgba(100,180,255,0.12);color:#64B4FF;border:1px solid rgba(100,180,255,0.3);}
+.status-banned{background:rgba(229,72,77,0.12);color:#ff8a8a;border:1px solid rgba(229,72,77,0.35);}
 .btn{padding:6px 12px;border-radius:8px;font-size:12px;font-weight:700;border:none;cursor:pointer;font-family:'Cairo',sans-serif;transition:all 0.2s;display:inline-flex;align-items:center;gap:4px;white-space:nowrap;}
 .btn-approve{background:rgba(0,200,100,0.15);color:#00C864;border:1px solid rgba(0,200,100,0.3);}
 .btn-reject{background:rgba(220,50,50,0.12);color:#FF6B6B;border:1px solid rgba(220,50,50,0.3);}
@@ -3907,6 +4101,12 @@ nav{position:sticky;top:0;z-index:100;background:rgba(10,10,10,0.92);backdrop-fi
             <span class="st-tx">القواعد والتعليمات<small>الإصدار الحالي · نسبة الموافقة · نشر نسخة جديدة</small></span>
             <span class="st-chev">‹</span>
           </button>
+          <button class="st-item admin-only" onclick="window.openReportsAdmin()">
+            <span class="st-ic" style="background:rgba(229,115,115,.16)">🚩</span>
+            <span class="st-tx">البلاغات والحظر<small>مراجعة البلاغات · تجميد · حظر نهائي برقم الهاتف</small></span>
+            <span id="rpt-badge" style="display:none;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:#e5484d;color:#fff;font-size:12px;font-weight:900;align-items:center;justify-content:center">0</span>
+            <span class="st-chev">‹</span>
+          </button>
           <button class="st-item admin-only" onclick="closeSettings();showPage('statistics',null);setTimeout(()=>document.getElementById('page-statistics').scrollTop=9999,200)">
             <span class="st-ic" style="background:rgba(14,165,233,.16)">📊</span>
             <span class="st-tx">الإحصائيات والتحقق<small>الإحصائيات · App Check · قواعد Firestore</small></span>
@@ -3939,7 +4139,7 @@ nav{position:sticky;top:0;z-index:100;background:rgba(10,10,10,0.92);backdrop-fi
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r14.1 · 2026-12-12</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r15 · 2026-12-12</div>
         </div>
 
         <div class="dv-sec">
@@ -4170,6 +4370,49 @@ select.dv-input{background:#17121f;}
         <button class="btn btn-approve" style="padding:11px" onclick="window.publishTermsVersion()">📢 نشر نسخة جديدة</button>
       </div>
       <div style="font-size:10.5px;color:var(--text-muted);margin-top:10px;line-height:1.7">نص القواعد جزء من التطبيق (صفحة terms). بعد تعديل النص ورفع التحديث، اضغط «نشر نسخة جديدة» ليُطلب من الجميع الموافقة على النص الجديد.</div>
+    </div>
+  </div>
+
+  <!-- r15: البلاغات والحظر -->
+  <style>
+  .rpt-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:12px}
+  .rpt-tabs button{padding:9px 4px;border-radius:11px;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.03);color:#bbb;font-family:'Cairo',sans-serif;font-size:12.5px;font-weight:800;cursor:pointer}
+  .rpt-tabs button.on{background:rgba(201,168,76,.14);border-color:rgba(201,168,76,.45);color:#E2C472}
+  .rpt-tabs button i{font-style:normal;display:inline-block;min-width:18px;margin-right:4px;padding:0 5px;border-radius:9px;background:rgba(255,255,255,.08);font-size:11px}
+  #rpt-list{max-height:52vh;overflow-y:auto}
+  .rpt-card{border:1px solid rgba(229,115,115,.22);background:rgba(229,115,115,.04);border-radius:14px;padding:12px;margin-bottom:10px}
+  .rpt-card.rpt-ban{border-color:rgba(255,255,255,.12);background:rgba(255,255,255,.03)}
+  .rpt-top{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px}
+  .rpt-reason{font-size:13px;font-weight:900;color:#f1a7a7}.rpt-date{font-size:10.5px;color:var(--text-muted);white-space:nowrap}
+  .rpt-line{font-size:12.5px;color:#ddd;margin-bottom:3px}.rpt-by{color:var(--text-muted);font-size:11.5px}
+  .rpt-id{font-family:'Rajdhani',sans-serif;letter-spacing:1px;color:#E2C472}
+  .rpt-st{font-size:10.5px;padding:1px 7px;border-radius:8px;background:rgba(255,255,255,.08);color:#ccc}
+  .rpt-rep{font-size:10.5px;padding:1px 7px;border-radius:8px;background:rgba(229,72,77,.2);color:#ff9a9a;font-weight:800}
+  .rpt-det{white-space:pre-wrap;font-size:12px;line-height:1.8;color:rgba(237,224,196,.85);background:#0c0c14;border:1px solid rgba(255,255,255,.06);border-radius:10px;padding:8px 10px;margin:6px 0}
+  .rpt-acts{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}.rpt-acts .btn{padding:9px 4px;font-size:12px}
+  .rpt-card.rpt-ban .rpt-acts{grid-template-columns:1fr}
+  .rpt-done{font-size:11.5px;color:var(--text-muted);margin-top:4px}
+  .rpt-empty{text-align:center;color:var(--text-muted);font-size:13px;padding:22px 8px}
+  .rpt-man{margin-top:12px;padding:12px;border-radius:14px;border:1px dashed rgba(229,115,115,.35)}
+  .rpt-man input{width:100%;box-sizing:border-box;margin-bottom:8px;padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.12);background:#0c0c14;color:#fff;font-family:'Cairo',sans-serif;font-size:13px}
+  </style>
+  <div class="modal-overlay" id="reports-admin-modal">
+    <div class="modal" style="max-width:560px">
+      <button class="modal-close" onclick="closeModal('reports-admin-modal')">✕</button>
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:14px"><span style="width:42px;height:42px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:20px;background:rgba(229,115,115,.14)">🚩</span>
+        <div><div style="font-size:16px;font-weight:900;color:var(--gold)">البلاغات والحظر</div><div style="font-size:11.5px;color:var(--text-muted)">قرار الحظر للأدمن فقط · الحظر يمنع رقم الهاتف من التسجيل مجدداً</div></div></div>
+      <div class="rpt-tabs">
+        <button id="rpt-tab-open" onclick="window._rptSetTab('open')">مفتوحة<i>0</i></button>
+        <button id="rpt-tab-closed" onclick="window._rptSetTab('closed')">مغلقة<i>0</i></button>
+        <button id="rpt-tab-banned" onclick="window._rptSetTab('banned')">المحظورون<i>0</i></button>
+      </div>
+      <div id="rpt-list"></div>
+      <div class="rpt-man">
+        <div style="font-size:12.5px;font-weight:900;color:#f1a7a7;margin-bottom:8px">⛔ حظر يدوي برقم العضوية / التاجر</div>
+        <input id="rpt-ban-id" dir="ltr" maxlength="10" placeholder="PEG-123456 / SRV-123456" style="text-align:center;letter-spacing:1px">
+        <input id="rpt-ban-why" maxlength="200" placeholder="سبب الحظر (يُحفظ في السجل)">
+        <button class="btn btn-reject" style="width:100%;padding:11px" onclick="window._manualBan()">⛔ حظر نهائي</button>
+      </div>
     </div>
   </div>
 
@@ -5074,8 +5317,11 @@ function generateQR(id){
   const c=document.getElementById('qr-container');c.innerHTML='';
   const mid=id||document.getElementById('card-id-display').textContent;
   // الرابط يوجّه لصفحة التحقق مباشرة
-  const verifyUrl='https://protonegypt.github.io/Proton-Egypt/?id='+mid;
-  try{new QRCode(c,{text:verifyUrl,width:60,height:60,colorDark:'#111',colorLight:'#fff',correctLevel:QRCode.CorrectLevel.M});}catch(e){}
+  // r15: الرابط يحمل رمز QR السري (t) لعرض البطاقة الكاملة؛ بدونه تظهر بيانات مختصرة فقط
+  const _qm=(window._members||[]).find(x=>x.id===mid);
+  const _qt=(_qm&&/^[A-Z2-9]{10}$/.test(String(_qm.qrToken||'')))?_qm.qrToken:'';
+  const verifyUrl='https://protonegypt.github.io/Proton-Egypt/?id='+mid+(_qt?'&t='+_qt:'');
+  try{new QRCode(c,{text:verifyUrl,width:60,height:60,colorDark:'#111',colorLight:'#fff',correctLevel:_qt?QRCode.CorrectLevel.L:QRCode.CorrectLevel.M});}catch(e){}
 }
 function updateYears(){
   const sel=document.getElementById('reg-model');
@@ -5206,7 +5452,7 @@ window.loadStatistics = async function() {
 const FIRESTORE_RULES_TEMPLATE = `rules_version = '2';
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات 1أ (build r14, 2026-12-12)
+// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r15, 2026-12-12)
 // مجانية بالكامل (خطة Spark): لا Cloud Functions ولا أي خدمة مدفوعة.
 //
 // الفكرة:
@@ -5374,6 +5620,10 @@ service cloud.firestore {
         || (isStaff() && resource.data.status == 'active'
             && onlyChanged(['subStart', 'subEnd', 'plan', 'rem14', 'rem3'])
             && request.resource.data.subEnd is timestamp)
+        // r15: المساعد يضيف رمز QR السري مرة واحدة فقط
+        || (isStaff() && !('qrToken' in resource.data)
+            && onlyChanged(['qrToken'])
+            && request.resource.data.qrToken.matches('^[A-Z2-9]{10}$'))
         // طلب نسيت كلمة المرور (أي زائر، علامة فقط)
         || (signedIn() && onlyChanged(['passwordResetRequest'])
             && request.resource.data.passwordResetRequest == true)
@@ -5543,6 +5793,37 @@ service cloud.firestore {
       allow list, write: if isAdmin() || isStaff();
     }
 
+    // r15: البطاقة الكاملة برمز QR السري (10 أحرف عشوائية) — قراءة مستند واحد فقط بدون سرد
+    match /card_tokens/{tok} {
+      allow get: if signedIn();
+      allow list, write: if isAdmin() || isStaff();
+    }
+
+    // r15: البلاغات — العضو/التاجر بجلسته فقط، والمراجعة والقرار للأدمن
+    match /reports/{id} {
+      allow read: if isAdmin() || isStaff();
+      allow update, delete: if isAdmin();
+      allow create: if request.resource.data.keys().hasOnly(['byKind', 'byPid', 'byName', 'targetKind', 'targetId', 'reason', 'details', 'status', 'createdAt'])
+        && request.resource.data.status == 'open'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.targetKind in ['member', 'vendor']
+        && request.resource.data.targetId is string
+        && request.resource.data.targetId.matches('^(PEG|SRV)-[0-9]{5,6}$')
+        && request.resource.data.reason is string && request.resource.data.reason.size() <= 60
+        && request.resource.data.details is string && request.resource.data.details.size() <= 600
+        && request.resource.data.byName is string && request.resource.data.byName.size() <= 80
+        && ((request.resource.data.byKind == 'member' && isMember()
+              && request.resource.data.byPid == mSess().pid && request.resource.data.targetId != mSess().pid)
+            || (request.resource.data.byKind == 'vendor' && isVendor()
+              && request.resource.data.byPid == vSess().pid && request.resource.data.targetId != vSess().pid));
+    }
+
+    // r15: أرقام الهواتف المحظورة نهائياً — قراءة رقم واحد فقط، والكتابة للأدمن
+    match /banned_phones/{phone} {
+      allow get: if signedIn();
+      allow list, write: if isAdmin();
+    }
+
     // حالة طلب العضوية برقم المرجع: ينشئها صاحب الطلب عند التسجيل، ويحدّثها الأدمن
     match /request_status/{ref} {
       allow get: if signedIn();
@@ -5565,7 +5846,8 @@ service cloud.firestore {
         || (signedIn()
             && request.resource.data.keys().hasOnly(['kind', 'at'])
             && request.resource.data.kind == 'member'
-            && phone.matches('^[0-9]{7,16}$'));
+            && phone.matches('^[0-9]{7,16}$')
+            && !exists(/databases/$(database)/documents/banned_phones/$(phone)));
     }
 
     // سجل النشاط: يضيف إليه الجميع ويقرؤه الأدمن فقط
