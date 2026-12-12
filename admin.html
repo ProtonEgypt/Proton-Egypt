@@ -1387,6 +1387,7 @@ function updateStats() {
   if(ob){ ob.style.display = pendingOffers>0?'inline-block':'none'; ob.textContent = pendingOffers; }
   try { window._refreshSectionBadges(); } catch(_b) {}
   try { window._refreshSubsBadge(); } catch(_s) {}
+  try { setTimeout(function(){ window._sendExpiryReminders && window._sendExpiryReminders(); }, 4000); } catch(_r) {}
 }
 
 // ── OFFERS ADMIN ─────────────────────────────────────────────
@@ -2946,7 +2947,7 @@ window.approvePaymentProof = async function(id) {
   if (!confirm('قبول الدفع وتجديد اشتراك ' + (acc.id||'') + ' لمدة ' + months + ' شهر حتى ' + newEnd.toLocaleDateString('ar-EG') + '؟')) return;
   showLoading(true);
   try {
-    const upd = { subEnd: newEnd, plan: 'paid' }; if (!cur || cur <= now) upd.subStart = now;
+    const upd = { subEnd: newEnd, plan: 'paid', rem14: false, rem3: false }; if (!cur || cur <= now) upd.subStart = now;
     await _fsPatch(col, acc.docId, upd);
     await _fsPatch('payment_proofs', id, { status:'approved', reviewer: window._currentLabel || '', reviewedAt: now, newEnd: newEnd });
     try { await _fsCreate('notifications', { target: acc.id, title:'✅ تم تجديد اشتراكك', body:'تم قبول مستند الدفع — اشتراكك ساري حتى ' + newEnd.toLocaleDateString('ar-EG'), type:'sub_renewed', read:false, createdAt:new Date().toISOString() }); } catch(_n) {}
@@ -2970,6 +2971,70 @@ window.rejectPaymentProof = async function(id) {
     await window.loadPaymentProofs();
   } catch(e) { showToast('خطأ: ' + e.message,'error'); }
   showLoading(false);
+};
+
+// ══ r14: إدارة نسخة القواعد والتعليمات ══
+window.openTermsAdmin = async function() {
+  if (window._currentRole !== 'admin') { showToast('⛔ للأدمن فقط','error'); return; }
+  closeSettings();
+  let cur = 1; try { const d = await _fsGetDocRaw('app_config','terms'); if (d && parseInt(d.version,10) > 0) cur = parseInt(d.version,10); } catch(e) {}
+  window._termsAdminVer = cur;
+  const act = function(list){ return list.filter(function(x){ return x.status === 'active'; }); };
+  const m = act(window._members || []), v = act(window._vendors || []);
+  const ok = function(list){ return list.filter(function(x){ return (parseInt(x.termsV,10)||0) >= cur; }).length; };
+  document.getElementById('ta-ver').textContent = cur;
+  document.getElementById('ta-stats').innerHTML = '👤 الأعضاء الموافقون: <b>' + ok(m) + '</b> من ' + m.length + '<br>🏪 التجار الموافقون: <b>' + ok(v) + '</b> من ' + v.length;
+  document.getElementById('terms-admin-modal').classList.add('active');
+};
+window.viewTermsAdmin = function() {
+  try {
+    const b64 = window.parent && window.parent.PAGES && window.parent.PAGES.terms;
+    if (!b64) { showToast('افتح القواعد من الصفحة الرئيسية ← «القواعد والتعليمات»','info'); return; }
+    const bin = atob(b64), arr = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    const fr = document.getElementById('ta-frame'); fr.src = URL.createObjectURL(new Blob([arr], {type:'text/html'})) + '#v=' + (window._termsAdminVer || 1);
+    fr.style.display = 'block';
+  } catch(e) { showToast('تعذّر العرض: ' + e.message,'error'); }
+};
+window.publishTermsVersion = async function() {
+  if (window._currentRole !== 'admin') return;
+  const next = (window._termsAdminVer || 1) + 1;
+  if (!confirm('نشر نسخة جديدة من القواعد (الإصدار ' + next + ')؟\nسيُطلب من كل الأعضاء والتجار قراءة القواعد والموافقة عليها مرة أخرى عند دخولهم القادم.')) return;
+  showLoading(true);
+  try {
+    await _fsSet('app_config','terms', { version: next, updatedAt: new Date() });
+    await logActivity('نشر نسخة القواعد', 'v' + next, 'طلب موافقة جديدة من الجميع');
+    showToast('✅ تم نشر الإصدار ' + next + ' — ستُطلب الموافقة من الجميع','success');
+    closeModal('terms-admin-modal');
+  } catch(e) { showToast('خطأ: ' + e.message,'error'); }
+  showLoading(false);
+};
+
+// ══ r14: تذكير قبل انتهاء الاشتراك (14 يوماً ثم 3 أيام) — يعمل من جلسة الإدارة مرة لكل دخول ══
+// علامات rem14/rem3 على الحساب تمنع التكرار، وتُصفَّر عند التجديد
+window._sendExpiryReminders = async function() {
+  if (window._remindersDone || !window._adminSecure) return;
+  if (window._currentRole !== 'admin' && window._currentRole !== 'assistant') return;
+  window._remindersDone = true;
+  const now = new Date(); let sent = 0;
+  const run = async function(list, col, kindLbl) {
+    for (const x of (list || [])) {
+      if (x.status !== 'active' || x.plan === 'unpaid' || !x.id) continue;
+      const end = window._tsDate(x.subEnd); if (!end || end < now) continue;
+      const days = Math.ceil((end - now) / 86400000);
+      let flag = null, title = '', body = '';
+      if (days <= 3 && !x.rem3) { flag = { rem3:true, rem14:true }; title = '⏰ اشتراكك ينتهي خلال ' + days + ' يوم'; }
+      else if (days <= 14 && !x.rem14) { flag = { rem14:true }; title = '⏰ تذكير: اشتراكك ينتهي خلال ' + days + ' يوم'; }
+      if (!flag) continue;
+      body = 'ينتهي ' + kindLbl + ' في ' + end.toLocaleDateString('ar-EG') + ' — جدّد من «اشتراكي» وارفع إيصال الدفع لتستمر المزايا بدون انقطاع';
+      try {
+        await _fsCreate('notifications', { target: x.id, title: title, body: body, type: 'sub_reminder', read: false, createdAt: new Date().toISOString() });
+        await _fsPatch(col, x.docId, flag); Object.assign(x, flag); sent++;
+      } catch(e) {}
+    }
+  };
+  await run(window._members, 'members', 'اشتراك عضويتك');
+  await run(window._vendors, 'vendors', 'اشتراك متجرك');
+  if (sent) { try { await logActivity('تذكير انتهاء الاشتراك', sent + ' حساب', 'تم إرسال ' + sent + ' تذكير'); } catch(_l) {} }
 };
 
 // ── r11: تنفيذ طلب العضو بحذف بياناته ─────────────────────
@@ -3802,6 +3867,11 @@ nav{position:sticky;top:0;z-index:100;background:rgba(10,10,10,0.92);backdrop-fi
             <span class="st-tx">الاشتراكات<small>مراجعة مستندات الدفع والمشتركين</small></span>
             <span class="st-chev">‹</span>
           </button>
+          <button class="st-item admin-only" onclick="window.openTermsAdmin()">
+            <span class="st-ic" style="background:rgba(201,168,76,.16)">📜</span>
+            <span class="st-tx">القواعد والتعليمات<small>الإصدار الحالي · نسبة الموافقة · نشر نسخة جديدة</small></span>
+            <span class="st-chev">‹</span>
+          </button>
           <button class="st-item admin-only" onclick="closeSettings();showPage('statistics',null);setTimeout(()=>document.getElementById('page-statistics').scrollTop=9999,200)">
             <span class="st-ic" style="background:rgba(14,165,233,.16)">📊</span>
             <span class="st-tx">الإحصائيات والتحقق<small>الإحصائيات · App Check · قواعد Firestore</small></span>
@@ -3834,7 +3904,7 @@ nav{position:sticky;top:0;z-index:100;background:rgba(10,10,10,0.92);backdrop-fi
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r13.2 · 2026-12-11</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r14 · 2026-12-12</div>
         </div>
 
         <div class="dv-sec">
@@ -4052,6 +4122,21 @@ select.dv-input{background:#17121f;}
 .cr-text{white-space:pre-wrap;font-size:12px;line-height:1.8;color:rgba(237,224,196,.85);background:#0c0c14;border:1px solid rgba(255,255,255,.08);border-radius:10px;padding:10px;max-height:180px;overflow-y:auto}
 .cr-btns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}.cr-btns .btn{padding:11px 6px}
 </style>
+
+  <div class="modal-overlay" id="terms-admin-modal">
+    <div class="modal" style="max-width:520px">
+      <button class="modal-close" onclick="closeModal('terms-admin-modal')">✕</button>
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:14px"><span style="width:42px;height:42px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:20px;background:rgba(201,168,76,.14)">📜</span>
+        <div><div style="font-size:16px;font-weight:900;color:var(--gold)">القواعد والتعليمات</div><div style="font-size:11.5px;color:var(--text-muted)">الإصدار الحالي: <b id="ta-ver" style="color:#E2C472">1</b></div></div></div>
+      <div id="ta-stats" style="font-size:12.5px;line-height:1.9;padding:12px;border-radius:12px;background:rgba(255,255,255,.04);margin-bottom:12px"></div>
+      <iframe id="ta-frame" title="القواعد" style="display:none;width:100%;height:50vh;border:1px solid rgba(201,168,76,.2);border-radius:12px;background:#0A0A0A;margin-bottom:12px"></iframe>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+        <button class="btn btn-view" style="padding:11px" onclick="window.viewTermsAdmin()">👁️ عرض القواعد</button>
+        <button class="btn btn-approve" style="padding:11px" onclick="window.publishTermsVersion()">📢 نشر نسخة جديدة</button>
+      </div>
+      <div style="font-size:10.5px;color:var(--text-muted);margin-top:10px;line-height:1.7">نص القواعد جزء من التطبيق (صفحة terms). بعد تعديل النص ورفع التحديث، اضغط «نشر نسخة جديدة» ليُطلب من الجميع الموافقة على النص الجديد.</div>
+    </div>
+  </div>
 
   <!-- MODAL: تغيير باسورد الأدمن -->
   <div class="modal-overlay" id="change-admin-pass-modal" style="display:none;z-index:10000;align-items:center;justify-content:center;padding:20px">
@@ -5086,7 +5171,7 @@ window.loadStatistics = async function() {
 const FIRESTORE_RULES_TEMPLATE = `rules_version = '2';
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات 1أ (build r12.4, 2026-12-11)
+// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات 1أ (build r14, 2026-12-12)
 // مجانية بالكامل (خطة Spark): لا Cloud Functions ولا أي خدمة مدفوعة.
 //
 // الفكرة:
@@ -5225,7 +5310,7 @@ service cloud.firestore {
     // إعدادات التطبيق: ثلاث وثائق عامة فقط؛ الباقي (adminAccounts, developerPassword...) للأدمن
     match /app_config/{docId} {
       allow read: if isAdmin()
-        || (signedIn() && docId in ['ratingsEnabled', 'fcm', 'adminAuth', 'features', 'plans']);
+        || (signedIn() && docId in ['ratingsEnabled', 'fcm', 'adminAuth', 'features', 'plans', 'terms']);
       allow write: if isAdmin();
     }
 
@@ -5252,14 +5337,14 @@ service cloud.firestore {
             && request.resource.data.status == 'active'
             && subFieldsOk('PEG'))
         || (isStaff() && resource.data.status == 'active'
-            && onlyChanged(['subStart', 'subEnd', 'plan'])
+            && onlyChanged(['subStart', 'subEnd', 'plan', 'rem14', 'rem3'])
             && request.resource.data.subEnd is timestamp)
         // طلب نسيت كلمة المرور (أي زائر، علامة فقط)
         || (signedIn() && onlyChanged(['passwordResetRequest'])
             && request.resource.data.passwordResetRequest == true)
         // العضو نفسه: الموافقة على الخصوصية، طلب تعديل البيانات، حذف الهاش القديم
         || (onlyChanged(['privacyAccepted', 'privacyAcceptedAt', 'pendingChanges', 'changeStatus', 'password',
-                         'deletionRequest', 'deletionRequestedAt'])
+                         'deletionRequest', 'deletionRequestedAt', 'termsV', 'termsAt'])
             && request.resource.data.get('deletionRequest', false) in [true, resource.data.get('deletionRequest', false)]
             && isMember() && mSess().docId == id
             && (!('password' in request.resource.data) || request.resource.data.password == resource.data.get('password', null))
@@ -5316,11 +5401,11 @@ service cloud.firestore {
             && request.resource.data.status == 'active'
             && subFieldsOk('SRV'))
         || (isStaff() && resource.data.status == 'active'
-            && onlyChanged(['subStart', 'subEnd', 'plan'])
+            && onlyChanged(['subStart', 'subEnd', 'plan', 'rem14', 'rem3'])
             && request.resource.data.subEnd is timestamp)
         || (signedIn() && onlyChanged(['resetRequest'])
             && request.resource.data.resetRequest == true)
-        || (onlyChanged(['storeName', 'manager', 'phone', 'location', 'lat', 'lng', 'password'])
+        || (onlyChanged(['storeName', 'manager', 'phone', 'location', 'lat', 'lng', 'password', 'termsV', 'termsAt'])
             && isVendor() && vSess().docId == id
             && (!('password' in request.resource.data) || request.resource.data.password == resource.data.get('password', '')));
       allow delete: if isAdmin()

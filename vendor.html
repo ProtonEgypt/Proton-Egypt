@@ -508,6 +508,7 @@ body::before{content:'';position:fixed;inset:0;background-image:linear-gradient(
     </div>
   </div>
 
+  <button type="button" onclick="openVendorTerms()" style="width:100%;margin-bottom:12px;display:flex;align-items:center;gap:10px;padding:11px 14px;border-radius:14px;border:1px solid rgba(201,168,76,.2);background:rgba(201,168,76,.05);color:#EDE0C4;font-family:'Cairo',sans-serif;font-size:13px;font-weight:800;cursor:pointer;text-align:right"><span style="font-size:17px">📜</span><span style="flex:1">القواعد والتعليمات</span><span style="color:#C9A84C">‹</span></button>
   <!-- r13: اشتراك التاجر -->
   <div class="card-box sub-card" id="vsub-box" style="display:none;margin-bottom:14px">
     <div class="sub-top"><div class="sub-ttl">💳 اشتراك المتجر</div><span class="sub-plan" id="vsub-plan"></span></div>
@@ -1315,7 +1316,67 @@ async function submitVendorPayment() {
   btn.disabled = false; btn.textContent = '📤 إرسال مستند الدفع';
 }
 
+// ══ r14: القواعد والتعليمات — نفس النص للجميع (من الصفحة الرئيسية window.parent.PAGES.terms) ══
+// app_config/terms {version} = رقم النسخة الحالية (افتراضي 1). الحساب يحفظ termsV/termsAt عند الموافقة.
+var _termsUrl = null;
+function _termsFrameUrl(ver) {
+  try {
+    if (!_termsUrl) {
+      var b64 = window.parent && window.parent !== window && window.parent.PAGES && window.parent.PAGES.terms;
+      if (!b64) return null;
+      var bin = atob(b64), arr = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+      _termsUrl = URL.createObjectURL(new Blob([arr], { type:'text/html' }));
+    }
+    return _termsUrl + '#v=' + (ver || 1);
+  } catch(e) { return null; }
+}
+window._openTermsBox = function(opts) {
+  opts = opts || {};
+  var ov = document.getElementById('terms-gate'); if (!ov) return;
+  var url = _termsFrameUrl(opts.version);
+  var fr = document.getElementById('tg-frame'), fb = document.getElementById('tg-fallback');
+  if (url) { fr.style.display = 'block'; fb.style.display = 'none'; if (fr.getAttribute('src') !== url) fr.src = url; }
+  else { fr.style.display = 'none'; fb.style.display = 'block'; }
+  document.getElementById('tg-foot').style.display = opts.gate ? 'block' : 'none';
+  document.getElementById('tg-close').style.display = opts.gate ? 'none' : 'inline-block';
+  document.getElementById('tg-sub').textContent = opts.gate ? (opts.updated ? 'تم تحديث القواعد — يرجى القراءة والموافقة للمتابعة' : 'يرجى القراءة والموافقة للمتابعة') : 'الإصدار ' + (opts.version || 1);
+  var ag = document.getElementById('tg-agree'); ag.checked = false; document.getElementById('tg-accept').disabled = true;
+  document.getElementById('tg-accept').onclick = opts.onAccept || null;
+  document.getElementById('tg-reject').onclick = opts.onReject || null;
+  ov.style.display = 'flex';
+};
+window.closeTermsViewer = function() { var ov = document.getElementById('terms-gate'); if (ov) ov.style.display = 'none'; };
+
+async function _vTermsCurrentVer() {
+  try { if (!db) await initFirebase(); const s = await _fbGetDoc(_fbDoc(db,'app_config','terms')); const v = s.exists() ? parseInt(s.data().version, 10) : 1; return v > 0 ? v : 1; } catch(e) { return 1; }
+}
+async function openVendorTerms() { window._openTermsBox({ gate:false, version: await _vTermsCurrentVer() }); }
+async function _vendorTermsGate() {
+  if (!_vendor) return false;
+  const cur = await _vTermsCurrentVer();
+  if ((parseInt(_vendor.termsV, 10) || 0) >= cur) return false;
+  window._openTermsBox({ gate:true, version:cur, updated:(parseInt(_vendor.termsV,10)||0) > 0,
+    onAccept: async function() {
+      const btn = document.getElementById('tg-accept'); btn.disabled = true; btn.textContent = '⏳ جارٍ الحفظ…';
+      try {
+        await _fbUpdateDoc(_fbDoc(db,'vendors',_vendor.docId), { termsV: cur, termsAt: new Date().toISOString() });
+        _vendor.termsV = cur; window._vTermsOkFor = _vendor.docId;
+        window.closeTermsViewer(); openDashboard();
+      } catch(e) { if (!(typeof _vPermFail === 'function' && _vPermFail(e))) showToast('❌ تعذّر حفظ الموافقة: ' + e.message, 'error'); }
+      btn.textContent = '✅ أوافق وأتابع';
+    },
+    onReject: function() { window.closeTermsViewer(); doVendorLogout(); }
+  });
+  return true;
+}
+
 function openDashboard() {
+  // r14: موافقة القواعد والتعليمات قبل لوحة التاجر (أول مرة وعند كل نسخة جديدة)
+  if (_vendor && window._vTermsOkFor !== _vendor.docId) {
+    _vendorTermsGate().then(function(shown){ if (!shown) { window._vTermsOkFor = _vendor.docId; openDashboard(); } });
+    return;
+  }
   document.querySelector('.nav-tabs').style.display = 'none';
   showMainSection('dashboard-section', null);
   document.getElementById('dash-store-name').textContent = _vendor.storeName;
@@ -1762,6 +1823,7 @@ async function doChangePassword(){
 }
 
 function doVendorLogout() {
+  window._vTermsOkFor = null;
   window._vUnbindP = _unbindVendorSession();
   _vendor = null;
   clearTimeout(_vendorInactivityTimer);
@@ -2569,5 +2631,41 @@ window.bioVendorLogin = window._tryBioVendorOnFocus;
   };
 })();
 </script>
+<!-- r14: بوابة القواعد والتعليمات (موافقة إلزامية + عرض) -->
+<div id="terms-gate" class="tg-ov" style="display:none">
+  <div class="tg-box">
+    <div class="tg-head">
+      <div class="tg-ic">📜</div>
+      <div class="tg-ht"><div class="tg-t">القواعد والتعليمات</div><div class="tg-s" id="tg-sub">يرجى القراءة والموافقة للمتابعة</div></div>
+      <button class="tg-x" id="tg-close" onclick="window.closeTermsViewer()" style="display:none">✕</button>
+    </div>
+    <div class="tg-frame-wrap"><iframe id="tg-frame" title="القواعد والتعليمات"></iframe><div id="tg-fallback" class="tg-fb" style="display:none">تعذّر عرض القواعد هنا — افتحها من الصفحة الرئيسية ← «القواعد والتعليمات»</div></div>
+    <div class="tg-foot" id="tg-foot">
+      <label class="tg-chk"><input type="checkbox" id="tg-agree" onchange="document.getElementById('tg-accept').disabled=!this.checked"> قرأت القواعد والتعليمات وأوافق عليها، وأقرّ بصحة بياناتي</label>
+      <div class="tg-btns">
+        <button class="tg-no" id="tg-reject">خروج</button>
+        <button class="tg-yes" id="tg-accept" disabled>✅ أوافق وأتابع</button>
+      </div>
+    </div>
+  </div>
+</div>
+<style>
+.tg-ov{position:fixed;inset:0;z-index:10050;background:rgba(0,0,0,.9);display:flex;align-items:flex-end;justify-content:center;font-family:'Cairo',sans-serif}
+.tg-box{width:100%;max-width:560px;height:94vh;display:flex;flex-direction:column;background:#0c0c0c;border:1px solid rgba(201,168,76,.3);border-bottom:none;border-radius:22px 22px 0 0;overflow:hidden}
+.tg-head{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid rgba(201,168,76,.15);background:linear-gradient(180deg,rgba(201,168,76,.1),transparent)}
+.tg-ic{width:40px;height:40px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:20px;background:rgba(201,168,76,.14)}
+.tg-ht{flex:1}.tg-t{font-size:16px;font-weight:900;color:#E2C472}.tg-s{font-size:11px;color:rgba(237,224,196,.6)}
+.tg-x{width:34px;height:34px;border-radius:50%;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.05);color:#ccc;font-size:14px;cursor:pointer}
+.tg-frame-wrap{flex:1;position:relative;min-height:0}
+.tg-frame-wrap iframe{position:absolute;inset:0;width:100%;height:100%;border:none;background:#0A0A0A}
+.tg-fb{padding:30px 20px;text-align:center;color:rgba(237,224,196,.7);font-size:13px;line-height:1.9}
+.tg-foot{padding:12px 16px 16px;border-top:1px solid rgba(201,168,76,.15);background:#0f0f0f}
+.tg-chk{display:flex;gap:10px;align-items:flex-start;font-size:12.5px;color:#EDE0C4;line-height:1.7;margin-bottom:12px;cursor:pointer}
+.tg-chk input{width:20px;height:20px;accent-color:#C9A84C;flex-shrink:0;margin-top:2px}
+.tg-btns{display:flex;gap:10px}
+.tg-no{flex:1;padding:12px;border-radius:12px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.04);color:rgba(255,255,255,.55);font-family:'Cairo',sans-serif;font-size:13px;font-weight:700;cursor:pointer}
+.tg-yes{flex:2;padding:12px;border-radius:12px;border:none;background:linear-gradient(135deg,#9A7A32,#C9A84C);color:#111;font-family:'Cairo',sans-serif;font-size:14px;font-weight:900;cursor:pointer}
+.tg-yes:disabled{opacity:.4;cursor:not-allowed}
+</style>
 </body>
 </html>
