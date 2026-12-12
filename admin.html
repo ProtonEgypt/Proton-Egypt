@@ -1308,12 +1308,12 @@ async function _fsAuthHeaders(){ await _ensureToken(); const ac=await _getAcHead
       const members = window._members || [];
       const cardById = {}; cards.forEach(function(c){ cardById[c.id || c.docId] = c; });
       // r15: البطاقة العامة مختصرة (الاسم الأول + الموديل + الحالة + الاشتراك) — البيانات الكاملة في card_tokens/<رمز QR السري>
-      const CK = ['mdoc','id','name','model','status','plan','founder','subEnd'];
+      const CK = ['mdoc','id','name','model','status','plan','founder','subEnd','banReason'];
       const want = {};
       members.forEach(function(m){
         if(_okId(m.id) && /^PEG-/.test(m.id) && (m.status === 'active' || m.status === 'frozen' || m.status === 'banned')){
           const _se = window._tsDate ? window._tsDate(m.subEnd) : null;
-          want[m.id] = { mdoc:m.docId, id:m.id, name:_first(m.name), model:m.model||'', status:m.status, plan:String(m.plan||''), founder:!!m.founder, subEnd:(_se && !isNaN(_se.getTime())) ? _se.getTime() : 0 };
+          want[m.id] = { mdoc:m.docId, id:m.id, name:_first(m.name), model:m.model||'', status:m.status, plan:String(m.plan||''), founder:!!m.founder, subEnd:(_se && !isNaN(_se.getTime())) ? _se.getTime() : 0, banReason: m.status === 'banned' ? String(m.banReason||'').slice(0,200) : '' };
         }
       });
       // رمز QR السري: يُنشأ مرة لكل عضو ويُحفظ في مستنده (qrToken)، والبطاقة الكاملة في card_tokens/<الرمز>
@@ -2722,7 +2722,7 @@ window.rejectReset = async function(docId) {
 // members/vendors: subStart, subEnd (Timestamp), plan ('founder'|'paid'|'unpaid'), founder, seq
 // الحساب بلا subEnd = تجريبي/قديم → ساري دائماً (في القواعد والواجهة)
 const _PLAN_DEFAULTS = { memberMonths:12, memberPrice:0, vendorMonths:12, vendorPrice:0,
-  founderMembers:500, founderMemberMonths:12, founderVendors:10, founderVendorMonths:6, payInfo:'' };
+  founderMembers:500, founderMemberMonths:12, founderVendors:10, founderVendorMonths:6, payInfo:'', adminWhats:'' };
 window._randId6 = function(prefix, takenList) {
   const taken = new Set(takenList || []);
   for (let i = 0; i < 60; i++) {
@@ -2806,6 +2806,7 @@ window.savePlans = async function() {
   for (const k of Object.keys(_PLAN_DEFAULTS)) {
     const el = document.getElementById('pl-' + k); if (!el) continue;
     if (k === 'payInfo') d[k] = String(el.value || '').slice(0, 500);
+    else if (k === 'adminWhats') { d[k] = String(el.value || '').replace(/\D/g, '').slice(0, 15); if (d[k] && d[k].length < 10) { showToast('⚠️ رقم واتساب الإدارة غير صحيح','error'); return; } }
     else { const n = parseInt(el.value, 10); if (isNaN(n) || n < 0) { showToast('⚠️ قيمة غير صحيحة: ' + k,'error'); return; } d[k] = n; }
   }
   d.updatedAt = new Date();
@@ -3117,7 +3118,8 @@ window._isBannedPhone = function(phone){ return _banKeys(phone).some(function(k)
 const _tsMs = function(v){ const d = window._tsDate ? window._tsDate(v) : null; return d ? d.getTime() : 0; };
 const _rDate = function(v){ const ms = _tsMs(v); return ms ? new Date(ms).toLocaleString('ar-EG', { dateStyle:'medium', timeStyle:'short' }) : '—'; };
 function _setRptBadge(){
-  const n = (window._reports || []).filter(function(x){ return x.status === 'open'; }).length;
+  const n = (window._reports || []).filter(function(x){ return x.status === 'open'; }).length
+          + (window._appeals || []).filter(function(x){ return x.status === 'open'; }).length;
   const b = document.getElementById('rpt-badge'); if (b) { b.textContent = n; b.style.display = n ? 'inline-flex' : 'none'; }
   return n;
 }
@@ -3126,8 +3128,9 @@ window._loadReportsMeta = async function(){
   try { const b = await _fsGetCollection('banned_phones', true); const s = {}; b.forEach(function(x){ s[x.docId] = 1; }); window._bannedSet = s; } catch(e) {}
   try {
     window._reports = await _fsGetCollection('reports', true);
+    try { window._appeals = await _fsGetCollection('ban_appeals', true); } catch(_ap) { window._appeals = []; }
     const n = _setRptBadge();
-    if (n && !window._rptToasted) { window._rptToasted = true; showToast('🚩 لديك ' + n + ' بلاغ بانتظار المراجعة — الإعدادات ← البلاغات', 'info'); }
+    if (n && !window._rptToasted) { window._rptToasted = true; showToast('🚩 لديك ' + n + ' بلاغ/اعتراض بانتظار المراجعة — الإعدادات ← البلاغات والحظر', 'info'); }
   } catch(e) { window._reports = null; }
 };
 const _findAcc = function(pid){
@@ -3159,12 +3162,33 @@ function _renderReports(){
     (window._members || []).filter(function(m){ return m.status === 'banned'; }).map(function(m){ return { pid:m.id || '—', name:m.name, kind:'عضو', reason:m.banReason, at:m.bannedAt }; }),
     (window._vendors || []).filter(function(v){ return v.status === 'banned'; }).map(function(v){ return { pid:v.id || '—', name:v.storeName, kind:'تاجر', reason:v.banReason, at:v.bannedAt }; })
   );
-  [['open', open.length], ['closed', closed.length], ['banned', banned.length]].forEach(function(p){
+  const appeals = (window._appeals || []).slice().sort(function(a, b){ return (a.status === 'open' ? 0 : 1) - (b.status === 'open' ? 0 : 1) || _tsMs(b.createdAt) - _tsMs(a.createdAt); });
+  [['open', open.length], ['closed', closed.length], ['banned', banned.length], ['appeals', appeals.filter(function(x){ return x.status === 'open'; }).length]].forEach(function(p){
     const b = document.getElementById('rpt-tab-' + p[0]); if (!b) return;
     b.classList.toggle('on', p[0] === tab); b.querySelector('i').textContent = p[1];
   });
   _setRptBadge();
   const L = document.getElementById('rpt-list');
+  if (tab === 'appeals') {
+    const stL = { open:'⏳ قيد المراجعة', accepted:'✅ قُبل — رُفع الحظر', rejected:'✕ رُفض' };
+    L.innerHTML = appeals.length ? appeals.map(function(x){
+      const a = _findAcc(x.pid || ''), ph = a.x ? String(a.x.phone || '').replace(/\D/g, '') : '';
+      const wa = ph ? ('https://wa.me/' + (ph.charAt(0) === '0' ? '2' + ph : ph) + '?text=' + encodeURIComponent('مرحباً، بخصوص اعتراضك على حظر الحساب ' + (x.pid || '') + ' في Proton Egypt Official Group:\n')) : '';
+      return '<div class="rpt-card' + (x.status === 'open' ? '' : ' rpt-ban') + '"><div class="rpt-top"><span class="rpt-reason">' + (x.atype === 'resolution' ? '🤝 حل مقترح من ' : '📝 اعتراض ') + (x.kind === 'vendor' ? 'تاجر' : 'عضو') + '</span><span class="rpt-date">' + esc(_rDate(x.createdAt)) + '</span></div>'
+        + '<div class="rpt-line"><b class="rpt-id">' + esc(x.pid || '') + '</b> ' + esc(x.name || '') + (a.x ? ' <span class="rpt-st">' + esc(_stLbl[a.x.status] || a.x.status || '') + '</span>' : '') + '</div>'
+        + (a.x && a.x.banReason ? '<div class="rpt-line rpt-by">سبب الحظر: ' + esc(a.x.banReason) + '</div>' : '')
+        + '<div class="rpt-det">' + esc(x.text || '') + '</div>'
+        + (x.status === 'open'
+          ? '<div class="rpt-acts"><button class="btn btn-approve" onclick="window._appealDecide(\'' + jsq(x.docId) + '\',\'accepted\')">✅ قبول ورفع الحظر</button>'
+            + '<button class="btn btn-reject" onclick="window._appealDecide(\'' + jsq(x.docId) + '\',\'rejected\')">✕ رفض</button>'
+            + (wa ? '<button class="btn btn-view" onclick="window.open(\'' + jsq(wa) + '\',\'_blank\')">💬 واتساب</button>' : '<button class="btn btn-view" disabled>بدون هاتف</button>') + '</div>'
+          : '<div class="rpt-done">' + esc(stL[x.status] || x.status || '') + (x.decidedAt ? ' · ' + esc(_rDate(x.decidedAt)) : '') + '</div>'
+            + '<div class="rpt-acts" style="grid-template-columns:1fr 1fr">' + (wa ? '<button class="btn btn-view" onclick="window.open(\'' + jsq(wa) + '\',\'_blank\')">💬 واتساب</button>' : '<span></span>')
+            + '<button class="btn btn-view" onclick="window._appealDelete(\'' + jsq(x.docId) + '\')">🗑️ حذف (يسمح باعتراض جديد)</button></div>')
+        + '</div>';
+    }).join('') : '<div class="rpt-empty">لا توجد اعتراضات</div>';
+    return;
+  }
   if (tab === 'banned') {
     L.innerHTML = banned.length ? banned.map(function(x){
       return '<div class="rpt-card rpt-ban"><div class="rpt-top"><span class="rpt-reason">⛔ ' + esc(x.kind) + ' محظور</span><span class="rpt-date">' + esc(_rDate(x.at)) + '</span></div>'
@@ -3228,7 +3252,8 @@ window.banAccount = async function(pid, reason, rid){
   const a = _findAcc(pid);
   if (!a.x) { showToast('لا يوجد حساب بهذا الرقم', 'error'); return false; }
   if (a.x.status === 'banned') { showToast('الحساب محظور بالفعل', 'info'); return false; }
-  if (!confirm('⛔ حظر نهائي للحساب ' + pid + ' — ' + _accName(a) + '\n\nسيتم:\n• إيقاف دخوله فوراً وإلغاء عضويته\n• منع رقم هاتفه من التسجيل مرة أخرى\n• ظهور «محظور» في صفحة التحقق\n\nمتابعة؟')) return false;
+  if (!String(reason || '').trim()) { const _r = prompt('اكتب سبب الحظر (سيظهر لصاحب الحساب عند محاولة الدخول):', ''); if (_r === null) return false; reason = String(_r).trim(); }
+  if (!confirm('⛔ حظر نهائي للحساب ' + pid + ' — ' + _accName(a) + '\nالسبب: ' + (reason || '—') + '\n\nسيتم:\n• إيقاف دخوله فوراً وإلغاء عضويته\n• منع رقم هاتفه من التسجيل مرة أخرى\n• ظهور «محظور» في صفحة التحقق\n\nمتابعة؟')) return false;
   showLoading(true);
   try {
     await _fsPatch(a.col, a.x.docId, { status: 'banned', bannedAt: new Date(), banReason: String(reason || '').slice(0, 200) });
@@ -3253,9 +3278,36 @@ window.unbanAccount = async function(pid){
     await _fsPatch(a.col, a.x.docId, { status: 'frozen' });
     for (const k of _banKeys(a.x.phone)) { try { await _fsDelete('banned_phones', k); } catch(_d) {} delete window._bannedSet[k]; }
     try { await logActivity('رفع الحظر', pid, ''); } catch(_l) {}
-    showToast('✅ تم رفع الحظر — الحساب الآن مجمّد', 'success');
+    showToast('✅ تم رفع الحظر — الحساب الآن مجمّد، فعّله من القائمة', 'success');
     await loadAll();
+    showLoading(false); _renderReports(); return true;
   } catch(e) { showToast('خطأ: ' + e.message, 'error'); }
+  showLoading(false); _renderReports(); return false;
+};
+// r16: قرار الاعتراض — القبول يرفع الحظر (الحساب يصبح مجمّداً ثم تفعّله أنت)، والرفض يُبقي الحظر
+window._appealDecide = async function(id, decision){
+  if (window._currentRole !== 'admin' || !window._adminSecure) { showToast('⛔ للأدمن فقط', 'error'); return; }
+  const x = (window._appeals || []).find(function(a){ return a.docId === id; }); if (!x) return;
+  if (decision === 'accepted') {
+    const a = _findAcc(x.pid || '');
+    if (a.x && a.x.status === 'banned') { if (!(await window.unbanAccount(x.pid))) return; }
+    else if (!confirm('الحساب غير محظور حالياً — تسجيل الاعتراض كمقبول فقط؟')) return;
+  } else if (!confirm('رفض الاعتراض وإبقاء الحظر على ' + x.pid + '؟')) return;
+  showLoading(true);
+  try {
+    const when = new Date();
+    await _fsPatch('ban_appeals', id, { status: decision, decidedAt: when });
+    x.status = decision; x.decidedAt = when.toISOString();
+    try { await logActivity(decision === 'accepted' ? 'قبول اعتراض' : 'رفض اعتراض', x.pid, ''); } catch(_l) {}
+    showToast(decision === 'accepted' ? '✅ تم قبول الاعتراض — تواصل مع صاحب الحساب وفعّله من القائمة' : '✕ تم رفض الاعتراض', 'success');
+  } catch(e) { showToast('خطأ: ' + e.message, 'error'); }
+  showLoading(false); _renderReports();
+};
+window._appealDelete = async function(id){
+  if (window._currentRole !== 'admin') return;
+  if (!confirm('حذف الاعتراض؟ سيتمكن صاحب الحساب من تقديم اعتراض جديد.')) return;
+  showLoading(true);
+  try { await _fsDelete('ban_appeals', id); window._appeals = (window._appeals || []).filter(function(a){ return a.docId !== id; }); showToast('🗑️ تم الحذف', 'success'); } catch(e) { showToast('خطأ: ' + e.message, 'error'); }
   showLoading(false); _renderReports();
 };
 window._manualBan = async function(){
@@ -4140,7 +4192,7 @@ nav{position:sticky;top:0;z-index:100;background:rgba(10,10,10,0.92);backdrop-fi
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r15.1 · 2026-12-12</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r16 · 2026-12-12</div>
         </div>
 
         <div class="dv-sec">
@@ -4376,8 +4428,8 @@ select.dv-input{background:#17121f;}
 
   <!-- r15: البلاغات والحظر -->
   <style>
-  .rpt-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:12px}
-  .rpt-tabs button{padding:9px 4px;border-radius:11px;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.03);color:#bbb;font-family:'Cairo',sans-serif;font-size:12.5px;font-weight:800;cursor:pointer}
+  .rpt-tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:12px}
+  .rpt-tabs button{padding:9px 2px;border-radius:11px;line-height:1.5;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.03);color:#bbb;font-family:'Cairo',sans-serif;font-size:11.5px;font-weight:800;cursor:pointer}
   .rpt-tabs button.on{background:rgba(201,168,76,.14);border-color:rgba(201,168,76,.45);color:#E2C472}
   .rpt-tabs button i{font-style:normal;display:inline-block;min-width:18px;margin-right:4px;padding:0 5px;border-radius:9px;background:rgba(255,255,255,.08);font-size:11px}
   #rpt-list{max-height:52vh;overflow-y:auto}
@@ -4406,12 +4458,13 @@ select.dv-input{background:#17121f;}
         <button id="rpt-tab-open" onclick="window._rptSetTab('open')">مفتوحة<i>0</i></button>
         <button id="rpt-tab-closed" onclick="window._rptSetTab('closed')">مغلقة<i>0</i></button>
         <button id="rpt-tab-banned" onclick="window._rptSetTab('banned')">المحظورون<i>0</i></button>
+        <button id="rpt-tab-appeals" onclick="window._rptSetTab('appeals')">الاعتراضات<i>0</i></button>
       </div>
       <div id="rpt-list"></div>
       <div class="rpt-man">
         <div style="font-size:12.5px;font-weight:900;color:#f1a7a7;margin-bottom:8px">⛔ حظر يدوي برقم العضوية / التاجر</div>
         <input id="rpt-ban-id" dir="ltr" maxlength="10" placeholder="PEG-123456 / SRV-123456" style="text-align:center;letter-spacing:1px">
-        <input id="rpt-ban-why" maxlength="200" placeholder="سبب الحظر (يُحفظ في السجل)">
+        <input id="rpt-ban-why" maxlength="200" placeholder="سبب الحظر (يظهر لصاحب الحساب عند محاولة الدخول)">
         <button class="btn btn-reject" style="width:100%;padding:11px" onclick="window._manualBan()">⛔ حظر نهائي</button>
       </div>
     </div>
@@ -4755,6 +4808,12 @@ select.dv-input{background:#17121f;}
             <textarea id="pl-payInfo" class="pl-pay" rows="3" maxlength="500" placeholder="مثال:&#10;InstaPay: 01xxxxxxxxx — باسم ...&#10;فودافون كاش: 01xxxxxxxxx" oninput="window._plPreview()"></textarea>
             <div class="pl-prev-t">معاينة كما تظهر للعضو:</div>
             <div class="pl-prev" id="pl-prev"></div>
+          </div>
+
+          <!-- r16: رقم واتساب الإدارة (للحسابات المحظورة والاعتراضات) -->
+          <div class="plc">
+            <div class="plc-head"><div class="plc-ic">💬</div><div><div class="plc-t">واتساب الإدارة</div><div class="plc-s">يظهر للحساب المحظور في زر «تواصل مع الإدارة»</div></div></div>
+            <input id="pl-adminWhats" class="pl-pay" type="tel" inputmode="numeric" maxlength="15" dir="ltr" placeholder="01xxxxxxxxx" style="text-align:center;letter-spacing:1px;min-height:0">
           </div>
           <button class="btn btn-approve sx-save" onclick="window.savePlans()">💾 حفظ الخطط والأسعار</button>
         </div>
@@ -5453,7 +5512,7 @@ window.loadStatistics = async function() {
 const FIRESTORE_RULES_TEMPLATE = `rules_version = '2';
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r15, 2026-12-12)
+// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r16, 2026-12-12)
 // مجانية بالكامل (خطة Spark): لا Cloud Functions ولا أي خدمة مدفوعة.
 //
 // الفكرة:
@@ -5823,6 +5882,31 @@ service cloud.firestore {
     match /banned_phones/{phone} {
       allow get: if signedIn();
       allow list, write: if isAdmin();
+    }
+
+    // r16: اعتراض الحساب المحظور — بدون جلسة: القاعدة تتحقق أن الحساب محظور فعلاً وأن كلمة المرور صحيحة.
+    // اعتراض واحد لكل حساب (الإنشاء فقط)، والأدمن يقرأ ويقرر ويحذف (الحذف يسمح باعتراض جديد)
+    match /ban_appeals/{pid} {
+      allow read, update, delete: if isAdmin();
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['kind', 'pid', 'ref', 'name', 'atype', 'text', 'proof', 'status', 'createdAt'])
+        && request.resource.data.get('atype', 'objection') in ['objection', 'resolution']
+        && request.resource.data.pid == pid
+        && request.resource.data.status == 'open'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.text is string
+        && request.resource.data.text.size() >= 10 && request.resource.data.text.size() <= 800
+        && request.resource.data.name is string && request.resource.data.name.size() <= 80
+        && request.resource.data.ref is string
+        && request.resource.data.proof is string
+        && ((request.resource.data.kind == 'member'
+              && get(/databases/$(database)/documents/members/$(request.resource.data.ref)).data.status == 'banned'
+              && get(/databases/$(database)/documents/members/$(request.resource.data.ref)).data.id == pid
+              && get(/databases/$(database)/documents/member_secrets/$(request.resource.data.ref)).data.hash == request.resource.data.proof)
+            || (request.resource.data.kind == 'vendor'
+              && get(/databases/$(database)/documents/vendors/$(request.resource.data.ref)).data.status == 'banned'
+              && get(/databases/$(database)/documents/vendors/$(request.resource.data.ref)).data.id == pid
+              && get(/databases/$(database)/documents/vendor_secrets/$(request.resource.data.ref)).data.hash == request.resource.data.proof));
     }
 
     // حالة طلب العضوية برقم المرجع: ينشئها صاحب الطلب عند التسجيل، ويحدّثها الأدمن

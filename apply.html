@@ -101,7 +101,7 @@ async function _memberLookup(pegId){
       const c = await getDoc(doc(db,'public_cards',pegId));
       if (!c.exists()) return [];
       const cd = c.data();
-      return [{ id: cd.mdoc, data: function(){ return { id: pegId, status: cd.status, name: cd.name, model: cd.model, year: cd.year, date: cd.date }; } }];
+      return [{ id: cd.mdoc, data: function(){ return { id: pegId, status: cd.status, name: cd.name, model: cd.model, year: cd.year, date: cd.date, banReason: cd.banReason || '' }; } }];
     } catch(e) { return []; }
   }
   const snap = await getDocs(query(collection(db,'members'), where('id','==',pegId)));
@@ -445,9 +445,12 @@ window.doMemberLogin = async function() {
       errEl.textContent = '⚠️ لا توجد كلمة مرور لحسابك بعد — اضغط «نسيت كلمة المرور» لطلب كلمة مرور جديدة';
       errEl.classList.add('show'); return;
     }
-    if (!found && snap.docs.some(function(_d){ return _d.data().status === 'banned'; })) {
+    var _banDoc = !found ? snap.docs.find(function(_d){ return _d.data().status === 'banned'; }) : null;
+    if (_banDoc) {
       errEl.textContent = '⛔ تم إلغاء هذه العضوية وحظرها نهائياً بقرار من الإدارة';
-      errEl.classList.add('show'); return;
+      errEl.classList.add('show');
+      try { window._showBanBox({ kind:'member', pid:pegId, ref:_banDoc.id, name:String(_banDoc.data().name||'').slice(0,80), proof:hashed, reason:String(_banDoc.data().banReason||'') }); } catch(_bb) {}
+      return;
     }
     if (!found) {
       recordFail(pegId);
@@ -614,6 +617,15 @@ window._refreshMemberToken = async function() {
   const m = window._memberSession; if (!m || !m.docId) return false;
   try { const d = await getDoc(doc(db,'members',m.docId)); if (d.exists()) { const q = d.data().qrToken; if (q && q !== m.qrToken) { m.qrToken = q; return true; } } } catch(e) {}
   return false;
+};
+// r16: اعتراض الحساب المحظور (بدون جلسة — القواعد تتحقق من الحظر وكلمة المرور) + رقم واتساب الإدارة
+window._submitAppeal = async function(c, text, atype) {
+  atype = atype === 'resolution' ? 'resolution' : 'objection';
+  await setDoc(doc(db,'ban_appeals',c.pid), { kind:'member', pid:c.pid, ref:c.ref, name:String(c.name||'').slice(0,80), atype:atype, text:String(text).slice(0,800), proof:c.proof, status:'open', createdAt:serverTimestamp() });
+  try { sendNotification('admin', atype === 'resolution' ? '🤝 حل مقترح من محظور' : '📝 اعتراض على حظر', c.pid + ' — ' + String(text).slice(0,80), { type:'ban_appeal' }); } catch(_n) {}
+};
+window._getAdminWhats = async function() {
+  try { const ps = await getDoc(doc(db,'app_config','plans')); return ps.exists() ? String(ps.data().adminWhats||'') : ''; } catch(e) { return ''; }
 };
 window.openTermsViewer = async function() { window._openTermsBox({ gate:false, version: await window._termsCurrentVer() }); };
 // يعيد true إذا عرض البوابة (يجب انتظار الموافقة)
@@ -3105,6 +3117,101 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
     document.getElementById('rpt-reason').selectedIndex = 0;
     document.getElementById('rpt-details').value = '';
     err('');
+    box.style.display = 'flex';
+  };
+})();
+</script>
+<script>
+// ══ r16: رسالة الحظر عند تسجيل الدخول + اعتراض + تواصل مع الإدارة (مشترك بين الأعضاء والتجار) ══
+// window._showBanBox(ctx) — ctx = {kind, pid, ref, name, proof}. كل بوابة تعرّف window._submitAppeal(ctx, text) و window._getAdminWhats()
+(function(){
+  var box = null, ctx = null, atype = 'objection';
+  function build(){
+    box = document.createElement('div');
+    box.id = 'ban-overlay';
+    box.className = 'modal-overlay';
+    box.style.cssText = 'position:fixed;inset:0;padding:0;z-index:99991;background:rgba(0,0,0,.82);display:none;align-items:center;justify-content:center;font-family:Cairo,sans-serif;direction:rtl';
+    var css = 'width:100%;box-sizing:border-box;background:#0e0e14;border:1px solid rgba(201,168,76,.28);border-radius:12px;padding:12px;color:#fff;font-family:Cairo,sans-serif;font-size:14px;outline:none;resize:vertical;min-height:110px';
+    var btn = 'width:100%;padding:13px;border-radius:13px;font-family:Cairo,sans-serif;font-size:14px;font-weight:900;cursor:pointer;margin-top:8px';
+    box.innerHTML =
+      '<div style="width:calc(100% - 32px);max-width:420px;background:linear-gradient(160deg,#1a0d0d,#0b0b10);border:1px solid rgba(229,72,77,.35);border-radius:22px;padding:22px 18px;max-height:90vh;overflow-y:auto;box-sizing:border-box;text-align:center">'
+      + '<div style="font-size:50px;margin-bottom:6px">⛔</div>'
+      + '<div style="font-size:17px;font-weight:900;color:#ff8a8a;margin-bottom:6px">تم حظر هذا الحساب نهائياً</div>'
+      + '<div id="ban-sub" style="font-size:13px;color:rgba(237,224,196,.75);line-height:1.9;margin-bottom:6px"></div>'
+      + '<div id="ban-reason" style="display:none;text-align:right;background:rgba(229,72,77,.08);border:1px solid rgba(229,72,77,.3);border-radius:12px;padding:10px 12px;margin-bottom:10px"><div style="font-size:11px;color:#ff8a8a;font-weight:900;margin-bottom:3px">سبب الحظر</div><div id="ban-reason-t" style="font-size:13px;color:#EDE0C4;line-height:1.8;white-space:pre-wrap"></div></div>'
+      + '<div style="font-size:12px;color:rgba(237,224,196,.5);line-height:1.8;margin-bottom:12px">صدر القرار من إدارة المجموعة بعد مراجعة بلاغ أو مخالفة للقواعد. يمكنك الاعتراض إذا رأيت أن القرار خاطئ، أو تقديم حل للمشكلة، أو التواصل مع الإدارة مباشرة.</div>'
+      + '<div id="ban-main">'
+      + '<button type="button" id="ban-appeal-btn" style="' + btn + ';border:none;background:linear-gradient(135deg,#9A7A32,#C9A84C);color:#111">📝 تقديم اعتراض على القرار</button>'
+      + '<button type="button" id="ban-fix-btn" style="' + btn + ';border:1px solid rgba(201,168,76,.45);background:rgba(201,168,76,.08);color:#E2C472">🤝 تقديم حل للمشكلة</button>'
+      + '<button type="button" id="ban-wa-btn" style="' + btn + ';border:1px solid rgba(37,211,102,.45);background:rgba(37,211,102,.1);color:#5ee08f">💬 تواصل مع الإدارة (واتساب)</button>'
+      + '<button type="button" id="ban-close-btn" style="' + btn + ';border:1px solid rgba(255,255,255,.15);background:transparent;color:#aaa;font-weight:700">إغلاق</button>'
+      + '</div>'
+      + '<div id="ban-form" style="display:none;text-align:right">'
+      + '<label id="ban-form-t" style="display:block;font-size:12px;color:#C9A84C;font-weight:800;margin-bottom:5px">نص الاعتراض</label>'
+      + '<textarea id="ban-text" maxlength="800" placeholder="اشرح لماذا ترى أن القرار خاطئ، وأي معلومات تساعد الإدارة على المراجعة" style="' + css + '"></textarea>'
+      + '<div style="font-size:11px;color:rgba(237,224,196,.45);margin:6px 0 4px">يُقبل طلب واحد فقط (اعتراض أو حل) لكل حساب، وترد الإدارة عليك عبر الهاتف أو واتساب.</div>'
+      + '<div id="ban-err" style="display:none;background:rgba(229,115,115,.1);border:1px solid rgba(229,115,115,.35);color:#e57373;border-radius:10px;padding:9px 12px;font-size:12.5px;font-weight:700;margin:8px 0"></div>'
+      + '<button type="button" id="ban-send" style="' + btn + ';border:none;background:linear-gradient(135deg,#9A7A32,#C9A84C);color:#111">📨 إرسال الاعتراض</button>'
+      + '<button type="button" id="ban-back" style="' + btn + ';border:1px solid rgba(255,255,255,.15);background:transparent;color:#aaa;font-weight:700">رجوع</button>'
+      + '</div>'
+      + '<div id="ban-done" style="display:none"><div style="font-size:40px;margin:6px 0">✅</div><div style="font-size:15px;font-weight:900;color:#EDE0C4;margin-bottom:6px">تم إرسال طلبك للإدارة</div><div style="font-size:12.5px;color:rgba(237,224,196,.6);line-height:1.8">ستراجعه الإدارة وتتواصل معك. إذا قُبل الاعتراض سيُعاد تفعيل حسابك.</div>'
+      + '<button type="button" id="ban-done-close" style="' + btn + ';border:none;background:linear-gradient(135deg,#9A7A32,#C9A84C);color:#111">تم</button></div>'
+      + '</div>';
+    document.body.appendChild(box);
+    var $ = function(id){ return document.getElementById(id); };
+    $('ban-close-btn').onclick = close; $('ban-done-close').onclick = close;
+    var openForm = function(kind){
+      atype = kind;
+      $('ban-form-t').textContent = kind === 'resolution' ? 'الحل الذي تقترحه' : 'نص الاعتراض';
+      $('ban-text').placeholder = kind === 'resolution'
+        ? 'اكتب كيف ستعالج المشكلة: اعتذار للطرف الآخر، إصلاح أو استرجاع، تعهد بالالتزام بالقواعد، أي تسوية تقترحها…'
+        : 'اشرح لماذا ترى أن القرار خاطئ، وأي معلومات تساعد الإدارة على المراجعة';
+      $('ban-send').textContent = kind === 'resolution' ? '📨 إرسال الحل المقترح' : '📨 إرسال الاعتراض';
+      $('ban-main').style.display = 'none'; $('ban-form').style.display = 'block'; err(''); setTimeout(function(){ $('ban-text').focus(); }, 50);
+    };
+    $('ban-appeal-btn').onclick = function(){ openForm('objection'); };
+    $('ban-fix-btn').onclick = function(){ openForm('resolution'); };
+    $('ban-back').onclick = function(){ $('ban-form').style.display = 'none'; $('ban-main').style.display = 'block'; };
+    $('ban-wa-btn').onclick = openWa;
+    $('ban-send').onclick = send;
+  }
+  function close(){ if (box) box.style.display = 'none'; }
+  function err(m){ var e = document.getElementById('ban-err'); e.textContent = m; e.style.display = m ? 'block' : 'none'; }
+  async function openWa(){
+    var n = '';
+    try { n = typeof window._getAdminWhats === 'function' ? await window._getAdminWhats() : ''; } catch(e) {}
+    n = String(n || '').replace(/\D/g, '');
+    if (n.length < 8) { window.alert('رقم واتساب الإدارة غير متاح حالياً — تواصل عبر جروب المجموعة'); return; }
+    if (n.charAt(0) === '0') n = '2' + n;
+    var msg = 'مرحباً، أنا صاحب الحساب ' + (ctx ? ctx.pid : '') + ' في Proton Egypt Official Group.\nتم حظر حسابي وأرغب في الاستفسار / الاعتراض على القرار.';
+    window.open('https://wa.me/' + n + '?text=' + encodeURIComponent(msg), '_blank', 'noopener');
+  }
+  async function send(){
+    var text = String(document.getElementById('ban-text').value || '').trim().slice(0, 800);
+    if (text.length < 10) { err('⚠️ اكتب نص الاعتراض (10 أحرف على الأقل)'); return; }
+    if (!ctx || typeof window._submitAppeal !== 'function') { err('تعذّر الإرسال — أعد المحاولة'); return; }
+    var b = document.getElementById('ban-send'); b.disabled = true; b.textContent = '⏳ جارٍ الإرسال…'; err('');
+    try {
+      await window._submitAppeal(ctx, text, atype);
+      document.getElementById('ban-form').style.display = 'none';
+      document.getElementById('ban-done').style.display = 'block';
+    } catch(e) {
+      var m = String(e && (e.code || e.message) || '');
+      err(/permission/i.test(m) ? '⚠️ لم يُقبل الإرسال: ربما أرسلت اعتراضاً من قبل وهو قيد المراجعة، أو كلمة المرور غير صحيحة. يمكنك التواصل مع الإدارة عبر واتساب.' : '⚠️ تعذّر الإرسال — تحقّق من الاتصال وأعد المحاولة');
+    }
+    b.disabled = false; b.textContent = atype === 'resolution' ? '📨 إرسال الحل المقترح' : '📨 إرسال الاعتراض';
+  }
+  window._showBanBox = function(c){
+    ctx = c || null;
+    if (!box) build();
+    document.getElementById('ban-sub').innerHTML = 'الحساب: <b style="color:#E2C472;font-family:Rajdhani,Cairo,sans-serif;letter-spacing:1px">' + String((c && c.pid) || '').replace(/[^A-Z0-9-]/g, '') + '</b>';
+    var rs = String((c && c.reason) || '').trim();
+    document.getElementById('ban-reason').style.display = rs ? 'block' : 'none';
+    document.getElementById('ban-reason-t').textContent = rs;
+    document.getElementById('ban-main').style.display = 'block';
+    document.getElementById('ban-form').style.display = 'none';
+    document.getElementById('ban-done').style.display = 'none';
+    document.getElementById('ban-text').value = '';
     box.style.display = 'flex';
   };
 })();
