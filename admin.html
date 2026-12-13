@@ -1,6 +1,32 @@
 <!DOCTYPE html>
 <html lang="ar" dir="rtl" id="html-root">
 <head>
+<script>
+// ══ r20.2: بقاء الجلسة بعد الانتقال لتطبيق آخر ══
+// أندرويد قد يُغلق التطبيق في الخلفية ويعيد تحميله عند الرجوع، فتضيع الجلسة المحفوظة في الذاكرة/sessionStorage.
+// الحل: حفظ «من هو المستخدم» فقط في localStorage مع وقت آخر نشاط، والجلسة تنتهي تلقائياً بعد 15 دقيقة بلا نشاط
+// (نفس مهلة الخروج التلقائي) أو عند تسجيل الخروج. لا تُحفظ كلمات مرور، وصلاحيات القراءة تبقى محمية بقواعد Firestore.
+(function(){
+  if (window._PS) return;
+  window._PS = function(prefix, idleMs){
+    var LAST = prefix + '_last', P = prefix + ':', lastW = 0;
+    function alive(){ try { var t = +localStorage.getItem(LAST) || 0; return !!t && Date.now() - t < idleMs; } catch(e){ return false; } }
+    var api = {
+      alive: alive,
+      touch: function(force){ var n = Date.now(); if (!force && n - lastW < 15000) return; lastW = n; try { localStorage.setItem(LAST, String(n)); } catch(e){} },
+      get: function(k){ try { if (!alive()) { api.clear(); return null; } return localStorage.getItem(P + k); } catch(e){ return null; } },
+      set: function(k, v){ try { localStorage.setItem(P + k, v); } catch(e){} api.touch(true); },
+      remove: function(k){ try { localStorage.removeItem(P + k); } catch(e){} },
+      clear: function(){ try { Object.keys(localStorage).forEach(function(x){ if (x.indexOf(P) === 0) localStorage.removeItem(x); }); localStorage.removeItem(LAST); } catch(e){} }
+    };
+    ['pointerdown','keydown','touchstart','scroll','click'].forEach(function(ev){
+      window.addEventListener(ev, function(){ try { if (localStorage.getItem(LAST)) api.touch(); } catch(e){} }, { passive: true, capture: true });
+    });
+    return api;
+  };
+})();
+</script>
+<script>window._APS = window._PS('pe_admin', 15 * 60 * 1000);</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Proton Egypt — لوحة التحكم</title>
@@ -627,7 +653,7 @@ window.doLogin = async function() {
   // حفظ الجلسة لاستعادتها عند إعادة الفتح
   try {
     _adminSessionToken = generateSessionToken();
-    sessionStorage.setItem('admin_logged_in', JSON.stringify({
+    window._APS.set('admin_logged_in', JSON.stringify({
       token: _adminSessionToken, ts: Date.now(),
       role:  user.role,
       label: user.label
@@ -650,7 +676,7 @@ window.doLogout = function() {
   if (_notifPollTimer) { clearInterval(_notifPollTimer); _notifPollTimer = null; _notifSeen = null; }
   window._currentRole  = null;
   window._currentLabel = null;
-  sessionStorage.removeItem('admin_logged_in');
+  window._APS.clear(); // r20.2
   try { window._adminSecureReset(); } catch(_sr) {}
   document.getElementById('login-pass').value = '';
   document.getElementById('login-screen').style.display = 'flex';
@@ -679,9 +705,9 @@ function showApp() {
     `<span style="color:${isAdmin?'var(--gold)':'var(--silver)'};font-weight:700;font-size:13px">${esc(window._currentLabel)}</span>`;
   document.querySelectorAll('.admin-only').forEach(el => { el.style.display = isAdmin ? '' : 'none'; el.classList.toggle('role-hidden', !isAdmin); });
   applyLang();
-  // حفظ حالة الدخول في sessionStorage (تبقى حتى إغلاق التبويب)
+  // r20.2: حفظ حالة الدخول (تبقى بعد إعادة تحميل التطبيق وتنتهي بعد 15 دقيقة خمول)
   _adminSessionToken = generateSessionToken();
-  sessionStorage.setItem('admin_logged_in', JSON.stringify({ token: _adminSessionToken, ts: Date.now(), role: window._currentRole, label: window._currentLabel }));
+  window._APS.set('admin_logged_in', JSON.stringify({ token: _adminSessionToken, ts: Date.now(), role: window._currentRole, label: window._currentLabel }));
   // بدء عداد الجلسة
   resetAdminSessionTimer();
   // تسجيل الدخول في السجل
@@ -2208,7 +2234,7 @@ window.viewRequest = function(docId) {
     _adminAnonToken = au.idToken;
     window._adminSecure = true;
     if(au.refreshToken) _adminRT = au.refreshToken;
-    try { sessionStorage.setItem('admin_rt', _adminRT || ''); } catch(_s) {}
+    try { window._APS.set('admin_rt', _adminRT || ''); } catch(_s) {}
     if(_resolveToken){ var _r=_resolveToken; _resolveToken=null; _r(); }
     clearInterval(_adminRefreshTimer);
     _adminRefreshTimer = setInterval(function(){ _adminRefresh(); }, 45*60*1000);
@@ -2228,7 +2254,7 @@ window.viewRequest = function(docId) {
       if(!d.id_token) return false;
       _adminAnonToken = d.id_token; window._adminSecure = true;
       if(d.refresh_token) _adminRT = d.refresh_token;
-      try { sessionStorage.setItem('admin_rt', _adminRT); } catch(_s) {}
+      try { window._APS.set('admin_rt', _adminRT); } catch(_s) {}
       return true;
     } catch(e) { return false; }
   }
@@ -2257,7 +2283,7 @@ window.viewRequest = function(docId) {
   };
   // استعادة الجلسة الآمنة بعد إعادة تحميل الصفحة (من refresh token المحفوظ في الجلسة فقط)
   window._adminRestoreSecure = async function() {
-    try { _adminRT = sessionStorage.getItem('admin_rt') || null; } catch(_s) {}
+    try { _adminRT = window._APS.get('admin_rt') || null; } catch(_s) {}
     if(!_adminRT) return false;
     const ok = await _adminRefresh();
     if(ok) {
@@ -2288,7 +2314,7 @@ window.viewRequest = function(docId) {
     await _adminAcceptAuth(await r.json());
   };
   window._adminSecureReset = function() {
-    try { sessionStorage.removeItem('admin_rt'); } catch(_s) {}
+    try { window._APS.remove('admin_rt'); } catch(_s) {}
     clearInterval(_adminRefreshTimer); _adminRT = null;
     if(window._adminSecure) { window._adminSecure = false; _adminAnonToken = ''; }
     _adminUpdateSecureBadge();
@@ -4566,7 +4592,7 @@ window.addEventListener('load', async ()=>{
   window._loadAll=loadAll;
   window._fsGetCollection=_fsGetCollection;
   // استعادة الجلسة إذا عاد المستخدم من الرئيسية
-  const saved = sessionStorage.getItem('admin_logged_in');
+  const saved = window._APS.get('admin_logged_in');
   if (saved) {
     try {
       const { token, role, label, ts } = JSON.parse(saved);
@@ -4579,11 +4605,11 @@ window.addEventListener('load', async ()=>{
           const _accs = Object.keys(PASSWORDS).map(function(k){ return PASSWORDS[k]; });
           _accLoaded = _accs.length > 0;
           if (_accLoaded && !_accs.some(function(u){ return u && u.role === role && (u.label === label || role === 'admin'); })) {
-            sessionStorage.removeItem('admin_logged_in'); return;
+            window._APS.remove('admin_logged_in'); return;
           }
         } catch(_rv) {}
         // لا جلسة آمنة ولا حسابات مقروءة (القواعد الجديدة) → اطلب الدخول من جديد
-        if (!window._adminSecure && !_accLoaded) { sessionStorage.removeItem('admin_logged_in'); return; }
+        if (!window._adminSecure && !_accLoaded) { window._APS.remove('admin_logged_in'); return; }
         _adminSessionToken = token;
         window._currentRole  = role;
         window._currentLabel = label;
@@ -4591,8 +4617,8 @@ window.addEventListener('load', async ()=>{
         loadAll();
         window.loadRatingsSettings();
         return;
-      } else { sessionStorage.removeItem('admin_logged_in'); }
-    } catch(e) { sessionStorage.removeItem('admin_logged_in'); }
+      } else { window._APS.remove('admin_logged_in'); }
+    } catch(e) { window._APS.remove('admin_logged_in'); }
   }
 });
 
@@ -4613,7 +4639,7 @@ window.addEventListener('message', async function(ev) {
   // حفظ الجلسة
   try {
     _adminSessionToken = generateSessionToken();
-    sessionStorage.setItem('admin_logged_in', JSON.stringify({
+    window._APS.set('admin_logged_in', JSON.stringify({
       token: _adminSessionToken, ts: Date.now(), role, label
     }));
   } catch(_si) {}
@@ -5232,7 +5258,7 @@ nav{position:sticky;top:0;z-index:100;background:rgba(10,10,10,0.92);backdrop-fi
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r20.1 · 2026-12-13</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r20.2 · 2026-12-13</div>
         </div>
 
         <div class="dv-sec">

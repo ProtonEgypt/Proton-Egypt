@@ -1,6 +1,32 @@
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
+<script>
+// ══ r20.2: بقاء الجلسة بعد الانتقال لتطبيق آخر ══
+// أندرويد قد يُغلق التطبيق في الخلفية ويعيد تحميله عند الرجوع، فتضيع الجلسة المحفوظة في الذاكرة/sessionStorage.
+// الحل: حفظ «من هو المستخدم» فقط في localStorage مع وقت آخر نشاط، والجلسة تنتهي تلقائياً بعد 15 دقيقة بلا نشاط
+// (نفس مهلة الخروج التلقائي) أو عند تسجيل الخروج. لا تُحفظ كلمات مرور، وصلاحيات القراءة تبقى محمية بقواعد Firestore.
+(function(){
+  if (window._PS) return;
+  window._PS = function(prefix, idleMs){
+    var LAST = prefix + '_last', P = prefix + ':', lastW = 0;
+    function alive(){ try { var t = +localStorage.getItem(LAST) || 0; return !!t && Date.now() - t < idleMs; } catch(e){ return false; } }
+    var api = {
+      alive: alive,
+      touch: function(force){ var n = Date.now(); if (!force && n - lastW < 15000) return; lastW = n; try { localStorage.setItem(LAST, String(n)); } catch(e){} },
+      get: function(k){ try { if (!alive()) { api.clear(); return null; } return localStorage.getItem(P + k); } catch(e){ return null; } },
+      set: function(k, v){ try { localStorage.setItem(P + k, v); } catch(e){} api.touch(true); },
+      remove: function(k){ try { localStorage.removeItem(P + k); } catch(e){} },
+      clear: function(){ try { Object.keys(localStorage).forEach(function(x){ if (x.indexOf(P) === 0) localStorage.removeItem(x); }); localStorage.removeItem(LAST); } catch(e){} }
+    };
+    ['pointerdown','keydown','touchstart','scroll','click'].forEach(function(ev){
+      window.addEventListener(ev, function(){ try { if (localStorage.getItem(LAST)) api.touch(); } catch(e){} }, { passive: true, capture: true });
+    });
+    return api;
+  };
+})();
+</script>
+<script>window._MPS = window._PS('pe_member', 15 * 60 * 1000);</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Proton Egypt — بوابة الأعضاء</title>
@@ -507,6 +533,7 @@ window.toggleLoginPass = function() {
 };
 
 window.doMemberLogout = function() {
+  try { window._MPS.clear(); } catch(_ps) {}
   stopMemberInactivityWatcher();
   try { window._unbindMemberSession(); } catch(_ub) {}
   try{if(window._memberNotifUnsub){window._memberNotifUnsub();window._memberNotifUnsub=null;}}catch(_e){}
@@ -704,6 +731,7 @@ window.openMemberDashboard = async function(fromLogin) {
   if (!m) return;
   // r14: موافقة القواعد والتعليمات (تشمل الخصوصية) — تُطلب أول مرة وعند كل نسخة جديدة
   if (fromLogin && await window._memberTermsGate()) return;
+  try { window._MPS.set('pid', String(m.id || '')); } catch(_ps) {} // r20.2: بقاء الجلسة بعد إعادة التحميل
   startMemberInactivityWatcher();
   document.getElementById('member-auth-wrap').style.display  = 'none';
   document.getElementById('member-dashboard').style.display  = 'block';
@@ -1326,6 +1354,15 @@ window._bioApplyCompleteLogin = async function(pegId){
     return {ok:false, reason:'error', message:e.message};
   }
 };
+// r20.2: استعادة جلسة العضو بعد أن يعيد أندرويد تحميل التطبيق — من نفس ربط الجلسة الموثّق (sessions/{uid}_m)
+_authReady.then(async function(){
+  try {
+    const pid = window._MPS && window._MPS.get('pid');
+    if (!pid || window._memberSession) return;
+    const r = await window._bioApplyCompleteLogin(pid);
+    if (r && r.ok === false && r.reason === 'not_found') window._MPS.clear();
+  } catch(_r) {}
+});
 </script>
 <style>
 :root{--gold:#C9A84C;--gold-dark:#9A7A32;--darker:#0A0A0A;--border:rgba(201,168,76,0.2);--text:#E8E0D0;--text-muted:#A09070;}
