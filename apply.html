@@ -3282,6 +3282,7 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
     'refused':          { t:'↩️ رُفض عند الاستلام — أُرجع مجاناً', c:'#e5a54b' },
     'return_requested': { t:'↩️ طلب إرجاع — قيد المراجعة', c:'#64B4FF' },
     'return_approved':  { t:'↩️ تمت الموافقة على الإرجاع', c:'#F5A623' },
+    'return_received':  { t:'🔍 استلمنا المنتج — قيد الفحص والمراجعة', c:'#64B4FF' },
     'returned':         { t:'✅ تم الإرجاع ورد المبلغ', c:'#2ecc71' },
     'return_rejected':  { t:'⛔ رُفض طلب الإرجاع', c:'#e57373' }
   };
@@ -3558,6 +3559,7 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
     }
     else if (o.status === 'return_requested') t = 'سبب الإرجاع: ' + _e(RET_REASONS[o.returnReason] || '') + ' — ستراجع الإدارة الطلب وتتواصل معك.';
     else if (o.status === 'return_approved') t = 'سلّم المنتج بحالته الأصلية بعبوته ومرفقاته حسب تعليمات الإدارة. المبلغ المتوقع رده: <b>' + money(o.refundAmount != null ? o.refundAmount : (o.returnReason === 'not_needed' ? fin - ship : fin)) + '</b>' + (o.returnReason === 'not_needed' && ship ? ' (بدون رسوم الشحن ' + money(ship) + ')' : '');
+    else if (o.status === 'return_received') t = 'استلمنا المنتج المرتجع وجارٍ فحصه للتأكد من أنه بحالته الأصلية. بعد انتهاء المراجعة يُرد لك <b>' + money(o.refundAmount != null ? o.refundAmount : fin) + '</b> وستصلك رسالة.';
     else if (o.status === 'returned') t = 'تم استلام المرتجع — المبلغ المسترد: <b>' + money(o.refundAmount || 0) + '</b>';
     else if (o.status === 'return_rejected') t = 'سبب الرفض: ' + _e(o.returnDecisionNote || '—');
     else if (o.status === 'refused') t = 'تم رفض الطلب عند الاستلام وإرجاعه بدون أي رسوم.';

@@ -116,19 +116,29 @@ function updateNotifBadge(count) {
 let _notifPollTimer = null, _notifSeen = null;
 function _startAdminNotifPolling() {
   if (_notifPollTimer) return;
+  // r17.2: نقرأ إشعارات الأدمن غير المقروءة فقط (بدل المجموعة كاملة) كل 20 ثانية، ونتوقف عندما تكون الصفحة في الخلفية
   const tick = async function() {
+    if (document.hidden) return;
     try {
-      const docs = await _fsGetCollection('notifications');
-      const adm = docs.filter(function(d){ return d.target === 'admin'; });
-      updateNotifBadge(adm.filter(function(d){ return !d.read; }).length);
-      var _newN = false;
-      if (_notifSeen) adm.forEach(function(d){ if (!_notifSeen.has(d.docId) && !d.read) { _newN = true; showToast('🔔 ' + d.title + ' — ' + d.body, 'info'); } });
+      const adm = await _fsQuery('notifications', [['target','admin'], ['read', false]]);
+      updateNotifBadge(adm.length);
+      var _newN = false, _newStore = false;
+      if (_notifSeen) adm.forEach(function(d){
+        if (!_notifSeen.has(d.docId)) {
+          const ty = String(d.type || (d.data && d.data.type) || '');
+          if (ty === 'store_order') _newStore = true; else _newN = true;
+          showToast('🔔 ' + d.title + ' — ' + d.body, 'info');
+          try { if (window.Notification && Notification.permission === 'granted') new Notification('🔔 Proton Egypt — ' + d.title, { body: d.body || '', tag: d.docId }); } catch(_bn) {}
+        }
+      });
       if (_newN) { try { loadAll(); } catch(_la) {} }
+      if (_newStore) { try { window._stOnNotif && window._stOnNotif(); } catch(_so) {} }
       _notifSeen = new Set(adm.map(function(d){ return d.docId; }));
     } catch(e) {}
   };
   tick();
-  _notifPollTimer = setInterval(tick, 60000);
+  _notifPollTimer = setInterval(tick, 20000);
+  document.addEventListener('visibilitychange', function(){ if (!document.hidden) tick(); });
 }
 function startAdminNotificationListener() {
   if (_notifUnsubscribe) _notifUnsubscribe();
@@ -160,7 +170,10 @@ function startAdminNotificationListener() {
           }
         });
       }
-      if (_initialized && snap.docChanges().some(function(c){ return c.type === 'added'; })) { try { loadAll(); } catch(_la) {} }
+      if (_initialized && snap.docChanges().some(function(c){ return c.type === 'added'; })) {
+        try { loadAll(); } catch(_la) {}
+        if (snap.docChanges().some(function(c){ const x = c.doc.data(); return c.type === 'added' && String(x.type || (x.data && x.data.type) || '') === 'store_order'; })) { try { window._stOnNotif && window._stOnNotif(); } catch(_so) {} }
+      }
       _initialized = true;
     }, err => {
       _startAdminNotifPolling();
@@ -175,8 +188,8 @@ window.openNotificationsPanel = async function() {
   panel.style.display = "block";
   panel.innerHTML = "<div style='text-align:center;padding:20px;color:rgba(255,255,255,0.4);font-size:12px'>جارٍ التحميل...</div>";
   try {
-    const _allNotifs2 = await _fsGetCollection('notifications');
-    window._notifItems = _allNotifs2.filter(function(d2){ return d2.target==='admin'; }).map(function(d2){ return Object.assign({},d2,{id:d2.docId}); });
+    const _allNotifs2 = await _fsQuery('notifications', [['target','admin']]);
+    window._notifItems = _allNotifs2.map(function(d2){ return Object.assign({},d2,{id:d2.docId}); });
     window._notifItems.sort(function(a2,b2){
       var ta=a2.createdAt&&a2.createdAt.toDate?a2.createdAt.toDate().getTime():0;
       var tb=b2.createdAt&&b2.createdAt.toDate?b2.createdAt.toDate().getTime():0;
@@ -1271,6 +1284,18 @@ async function _fsAuthHeaders(){ await _ensureToken(); const ac=await _getAcHead
     return r;
   }
   async function _fsGetDocRaw(col,id){const r=await _fsReadFetch(_FS_BASE+'/'+col+'/'+id+'?key='+_FS_KEY);if(r.status===404)return null;if(!r.ok)throw new Error('FS HTTP '+r.status);const d=await r.json();return d.fields?_fsParseDoc(d):null;}
+  // r17.2: استعلام REST بشروط تساوي — يقرأ المستندات المطابقة فقط (توفير قراءات Spark)
+  async function _fsQuery(col, eqs, lim){
+    const w = (eqs || []).map(function(e){ return { fieldFilter: { field: { fieldPath: e[0] }, op: 'EQUAL', value: _fsVal(e[1]) } }; });
+    const sq = { from: [{ collectionId: col }] };
+    if (w.length === 1) sq.where = w[0]; else if (w.length) sq.where = { compositeFilter: { op: 'AND', filters: w } };
+    if (lim) sq.limit = lim;
+    const r = await fetch(_FS_BASE + ':runQuery?key=' + _FS_KEY, { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, await _fsAuthHeaders()), body: JSON.stringify({ structuredQuery: sq }) });
+    if (!r.ok) throw new Error('Firestore HTTP ' + r.status + ' (' + col + ')');
+    const arr = await r.json();
+    return (arr || []).filter(function(x){ return x && x.document; }).map(function(x){ return _fsParseDoc(x.document); });
+  }
+  window._fsQuery = _fsQuery;
   async function _fsGetCollection(collName, quiet){const docs=[];let pt=null;const _h=await _fsAuthHeaders();do{let url=_FS_BASE+'/'+collName+'?key='+_FS_KEY+'&pageSize=300';if(pt)url+='&pageToken='+encodeURIComponent(pt);const res=await _fsReadFetch(url, quiet);if(!res.ok)throw new Error('Firestore HTTP '+res.status+' ('+collName+')');const data=await res.json();(data.documents||[]).forEach(d=>docs.push(_fsParseDoc(d)));pt=data.nextPageToken||null;}while(pt);return docs;}
   async function _fsDeleteFields(col,id,keys){const mask=keys.map(k=>'updateMask.fieldPaths='+encodeURIComponent(k)).join('&');const r=await fetch(_FS_BASE+'/'+col+'/'+id+'?key='+_FS_KEY+'&'+mask+'&currentDocument.exists=true',{method:'PATCH',headers:await _fsHeaders(),body:JSON.stringify({fields:{}})});if(!r.ok&&r.status!==404&&r.status!==400){const e=await r.json().catch(()=>({}));throw new Error((e.error&&e.error.message)||r.status);}}
   // r9: هل قواعد Phase B1 منشورة؟ (في القواعد الجديدة يقرأ الأدمن sessions، وفي القديمة تُرفض)
@@ -3133,6 +3158,7 @@ const _ST_ST = {
   'refused':          ['↩️ رُفض عند الاستلام', '#e5a54b'],
   'return_requested': ['↩️ طلب إرجاع — راجِع', '#64B4FF'],
   'return_approved':  ['↩️ إرجاع مقبول — بانتظار المنتج', '#F5A623'],
+  'return_received':  ['🔍 المرتجع مستلم — قيد الفحص', '#64B4FF'],
   'returned':         ['✅ تم الإرجاع', '#2ecc71'],
   'return_rejected':  ['⛔ إرجاع مرفوض', '#e57373']
 };
@@ -3193,12 +3219,12 @@ window._stLoadOrders = async function(){
   window._stBadge(); window._stRenderOrders();
 };
 window._stBadge = function(){
-  const n = (window._stOrders || []).filter(function(o){ return o.status === 'new' || o.status === 'payment_sent' || o.status === 'return_requested' || _stNeedsRefund(o); }).length;
+  const n = (window._stOrders || []).filter(function(o){ return o.status === 'new' || o.status === 'payment_sent' || o.status === 'return_requested' || o.status === 'return_received' || _stNeedsRefund(o); }).length;
   try { window._setNavBadge('store-badge', n); } catch(e) { const b = document.getElementById('store-badge'); if (b) { b.textContent = n; b.style.display = n ? 'inline-flex' : 'none'; } }
   const k = document.getElementById('st-kpis'); if (!k) return;
   const os = window._stOrders || [], c = function(s){ return os.filter(function(o){ return s.indexOf(o.status) >= 0; }).length; };
   const sales = os.filter(function(o){ return o.status === 'delivered'; }).reduce(function(a, o){ return a + (Number(o.finalTotal) || Number(o.total) || 0); }, 0);
-  k.innerHTML = '<div class="sx-kpi k-warn" onclick="window._stSetFilter(\'todo\')"><b>' + (c(['new','payment_sent','return_requested']) + os.filter(_stNeedsRefund).length) + '</b><span>تحتاج إجراء</span></div>'
+  k.innerHTML = '<div class="sx-kpi k-warn" onclick="window._stSetFilter(\'todo\')"><b>' + (c(['new','payment_sent','return_requested','return_received']) + os.filter(_stNeedsRefund).length) + '</b><span>تحتاج إجراء</span></div>'
     + '<div class="sx-kpi k-gold" onclick="window._stSetFilter(\'active\')"><b>' + c(['awaiting_payment','confirmed','shipped']) + '</b><span>قيد التنفيذ</span></div>'
     + '<div class="sx-kpi k-ok" onclick="window._stSetFilter(\'done\')"><b>' + _stMoney(sales) + '</b><span>مبيعات مُسلّمة</span></div>';
 };
@@ -3207,7 +3233,7 @@ window._stRenderOrders = function(){
   const L = document.getElementById('st-orders-list'); if (!L) return;
   const flt = window._stFilter;
   document.querySelectorAll('#st-ord-flt button').forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-f') === flt); });
-  const sets = { todo:['new','payment_sent','return_requested'], active:['new','payment_sent','awaiting_payment','confirmed','shipped'], returns:['return_requested','return_approved','returned','return_rejected','refused'], done:['delivered','returned','return_rejected'], cancelled:['cancelled','refused'] };
+  const sets = { todo:['new','payment_sent','return_requested','return_received'], active:['new','payment_sent','awaiting_payment','confirmed','shipped'], returns:['return_requested','return_approved','return_received','returned','return_rejected','refused'], done:['delivered','returned','return_rejected'], cancelled:['cancelled','refused'] };
   const list = (window._stOrders || []).filter(function(o){ return (sets[flt] || sets.active).indexOf(o.status) >= 0 || (flt === 'todo' && _stNeedsRefund(o)); })
     .sort(function(a, b){ return _stMs(b.createdAt) - _stMs(a.createdAt); });
   if (!list.length) { L.innerHTML = '<div class="st-empty">لا توجد طلبات هنا</div>'; return; }
@@ -3227,7 +3253,8 @@ window._stRenderOrders = function(){
     else if (o.status === 'confirmed') acts = '<button class="btn btn-approve" onclick="window._stSetStatus(\'' + jsq(o.docId) + '\',\'shipped\')">🚚 تم الشحن</button><button class="btn btn-reject" onclick="window._stCancel(\'' + jsq(o.docId) + '\')">❌ إلغاء</button>';
     else if (o.status === 'shipped') acts = '<button class="btn btn-approve" onclick="window._stSetStatus(\'' + jsq(o.docId) + '\',\'delivered\')">📦 تم التسليم</button><button class="btn btn-view" onclick="window._stRefused(\'' + jsq(o.docId) + '\')">↩️ رُفض عند الاستلام</button>';
     else if (o.status === 'return_requested') acts = '<button class="btn btn-approve" onclick="window._stReturnDecide(\'' + jsq(o.docId) + '\',true)">✅ قبول الإرجاع</button><button class="btn btn-reject" onclick="window._stReturnDecide(\'' + jsq(o.docId) + '\',false)">⛔ رفض</button>';
-    else if (o.status === 'return_approved') acts = '<button class="btn btn-approve" onclick="window._stReturnDone(\'' + jsq(o.docId) + '\')">📦 استلمت المرتجع ورددت المبلغ</button>';
+    else if (o.status === 'return_approved') acts = '<button class="btn btn-approve" onclick="window._stReturnReceived(\'' + jsq(o.docId) + '\')">📦 استلمت المنتج — بدء الفحص</button>';
+    else if (o.status === 'return_received') acts = '<button class="btn btn-approve" onclick="window._stReturnDone(\'' + jsq(o.docId) + '\')">✅ سليم — رد المبلغ</button><button class="btn btn-reject" onclick="window._stReturnFail(\'' + jsq(o.docId) + '\')">⛔ غير مطابق للشروط</button>';
     if (_stNeedsRefund(o)) acts += '<button class="btn btn-approve" onclick="window._stMarkRefunded(\'' + jsq(o.docId) + '\')">💸 تم رد ' + _stMoney(Number(o.finalTotal) || Number(o.total) || 0) + '</button>';
     if (wa) acts += '<button class="btn btn-view" onclick="window.open(\'https://wa.me/2' + jsq(wa.replace(/^2/, '')) + '\',\'_blank\')">💬 واتساب</button>';
     return '<div class="st-ord"><div class="st-ord-top"><b dir="ltr">#' + esc(_stShort(o.docId)) + '</b><span style="color:' + st[1] + '">' + st[0] + '</span></div>'
@@ -3338,15 +3365,45 @@ window._stReturnDecide = async function(id, ok){
   } catch(e) { showToast('خطأ: ' + e.message, 'error'); }
   showLoading(false); window._stBadge(); window._stRenderOrders();
 };
-window._stReturnDone = async function(id){
+// r17.2: استلام المرتجع من المندوب ← فترة فحص ومراجعة (يراها العضو) ← رد المبلغ أو الرفض
+window._stReturnReceived = async function(id){
   const o = (window._stOrders || []).find(function(x){ return x.docId === id; }); if (!o) return;
-  if (!confirm('تأكيد: استلمت المنتج المرتجع للطلب #' + _stShort(id) + ' ورددت ' + _stMoney(o.refundAmount || 0) + ' للعضو؟')) return;
-  const back = confirm('هل المنتج سليم؟ اضغط «موافق» لإعادة الكمية للمخزون، أو «إلغاء» لعدم إعادتها.');
+  if (!confirm('تسجيل استلام المنتج المرتجع للطلب #' + _stShort(id) + ' وبدء فحصه؟\nسيظهر للعضو أن المنتج «قيد الفحص والمراجعة».')) return;
   showLoading(true);
   try {
-    await _fsPatch('store_orders', id, { status: 'returned', refunded: true, updatedAt: new Date() });
+    const upd = { status: 'return_received', returnReceivedAt: new Date(), updatedAt: new Date() };
+    await _fsPatch('store_orders', id, upd); Object.assign(o, upd);
+    await _stNotify(o, '🔍 استلمنا المنتج المرتجع', 'طلبك #' + _stShort(id) + ' قيد الفحص والمراجعة — سيُرد المبلغ بعد التأكد من حالته');
+    try { await logActivity('استلام مرتجع متجر', _stShort(id), ''); } catch(_l) {}
+    showToast('✅ تم — المنتج الآن قيد الفحص', 'success');
+  } catch(e) { showToast('خطأ: ' + e.message, 'error'); }
+  showLoading(false); window._stBadge(); window._stRenderOrders();
+};
+window._stReturnFail = async function(id){
+  const o = (window._stOrders || []).find(function(x){ return x.docId === id; }); if (!o) return;
+  const r = prompt('المنتج غير مطابق لشروط الإرجاع — اكتب السبب (يظهر للعضو):', 'المنتج مُركّب/مستخدم أو بدون عبوته الأصلية — سيتم إعادته إليك');
+  if (r === null) return;
+  showLoading(true);
+  try {
+    const upd = { status: 'return_rejected', returnDecisionNote: String(r).slice(0, 200), updatedAt: new Date() };
+    await _fsPatch('store_orders', id, upd); Object.assign(o, upd);
+    await _stNotify(o, '⛔ المنتج المرتجع غير مطابق للشروط', String(r).slice(0, 150));
+    try { await logActivity('رفض مرتجع بعد الفحص', _stShort(id), r); } catch(_l) {}
+    showToast('تم التسجيل', 'success');
+  } catch(e) { showToast('خطأ: ' + e.message, 'error'); }
+  showLoading(false); window._stBadge(); window._stRenderOrders();
+};
+window._stReturnDone = async function(id){
+  const o = (window._stOrders || []).find(function(x){ return x.docId === id; }); if (!o) return;
+  const a = prompt('الفحص سليم — المبلغ الذي رددته للعضو (ج.م):', String(o.refundAmount || 0));
+  if (a === null) return;
+  const amt = Math.max(0, parseInt(String(a).replace(/\D/g, '')) || 0);
+  const back = confirm('إعادة الكمية للمخزون؟ (موافق = المنتج صالح للبيع)');
+  showLoading(true);
+  try {
+    await _fsPatch('store_orders', id, { status: 'returned', refunded: true, refundAmount: amt, updatedAt: new Date() });
     if (back) await _stStock(o, +1);
-    Object.assign(o, { status: 'returned', refunded: true });
+    Object.assign(o, { status: 'returned', refunded: true, refundAmount: amt });
     await _stNotify(o, '✅ تم الإرجاع ورد المبلغ', 'تم استلام المرتجع ورد ' + _stMoney(o.refundAmount || 0));
     try { await logActivity('إتمام إرجاع متجر', _stShort(id), String(o.refundAmount || 0)); } catch(_l) {}
     showToast('✅ تم', 'success');
@@ -3498,6 +3555,11 @@ window._stDeleteItem = async function(){
     await window._stLoadItems();
   } catch(e) { showToast('خطأ: ' + e.message, 'error'); }
   showLoading(false);
+};
+// r17.2: عند وصول إشعار متجر جديد نحدّث الطلبات فوراً (الصفحة مفتوحة) أو العدّاد فقط
+window._stOnNotif = function(){
+  const pg = document.getElementById('page-store');
+  if (pg && pg.classList.contains('active')) window._stLoadOrders(); else window._stRefreshBadge();
 };
 // عدّاد الطلبات الجديدة بعد تحميل لوحة التحكم (قراءة صامتة)
 window._stRefreshBadge = async function(){
@@ -4593,7 +4655,7 @@ nav{position:sticky;top:0;z-index:100;background:rgba(10,10,10,0.92);backdrop-fi
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r17.1 · 2026-12-13</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r17.2 · 2026-12-13</div>
         </div>
 
         <div class="dv-sec">
@@ -4903,7 +4965,8 @@ select.dv-input{background:#17121f;}
   .st-warn{font-size:10.5px;padding:1px 6px;border-radius:7px;background:rgba(245,166,35,.18);color:#F5C26B}
   .st-mute{color:var(--text-muted);font-size:12px}
   .st-empty{text-align:center;color:var(--text-muted);padding:24px 8px;font-size:13px}
-  .st-acts{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:6px;margin-top:10px}.st-acts .btn{padding:9px 4px;font-size:12px}
+  .st-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+  .st-acts .btn{flex:1 1 130px;min-width:0;min-height:44px;padding:10px 8px;font-size:12.5px;line-height:1.45;white-space:normal;border-radius:12px;display:flex;align-items:center;justify-content:center;text-align:center}
   .st-tools{display:grid;grid-template-columns:1fr auto;gap:8px;margin-bottom:8px}.st-tools .btn{white-space:nowrap}
   .st-item{display:flex;align-items:center;gap:10px;padding:10px;border:1px solid rgba(201,168,76,.15);border-radius:14px;margin-bottom:8px;cursor:pointer;background:#111}
   .st-item.off{opacity:.6}
