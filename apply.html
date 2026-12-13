@@ -554,6 +554,10 @@ window.toggleLoginPass = function() {
 
 window.doMemberLogout = function() {
   try { window._MPS.clear(); } catch(_ps) {}
+  // r21.3: لا تبقى بيانات العضو السابق ظاهرة لمن يدخل بعده على نفس الجهاز
+  try { window._mktReset && window._mktReset(); } catch(_mr) {}
+  try { window._mstReset && window._mstReset(); } catch(_sr) {}
+  window._mdashOwner = null;
   stopMemberInactivityWatcher();
   try { window._unbindMemberSession(); } catch(_ub) {}
   try{if(window._memberNotifUnsub){window._memberNotifUnsub();window._memberNotifUnsub=null;}}catch(_e){}
@@ -798,6 +802,13 @@ window.openMemberDashboard = async function(fromLogin) {
   if (fromLogin && await window._memberTermsGate()) return;
   try { window._MPS.set('pid', String(m.id || '')); window._MPS.set('uid', (window._fbUid && window._fbUid()) || ''); } catch(_ps) {} // r20.2: بقاء الجلسة بعد إعادة التحميل
   startMemberInactivityWatcher();
+  // r21.3: حساب مختلف عن آخر حساب فُتحت له اللوحة → مسح بيانات العرض السابقة والبدء من «العروض»
+  if (window._mdashOwner !== m.docId) {
+    try { window._mktReset && window._mktReset(); } catch(_mr) {}
+    try { window._mstReset && window._mstReset(); } catch(_sr) {}
+    try { window.switchMemberDash('mdash-offers', document.getElementById('mdash-tab-offers-btn')); } catch(_sw) {}
+    window._mdashOwner = m.docId;
+  }
   document.getElementById('member-auth-wrap').style.display  = 'none';
   document.getElementById('member-dashboard').style.display  = 'block';
   document.getElementById('mdash-name').textContent = m.name || '';
@@ -3840,6 +3851,12 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
     catch(e) { toast('⚠️ تعذّر الإرسال — أعد المحاولة', 'error'); }
   };
 
+  // r21.3: مسح حالة المتجر (السلة والطلبات) عند الخروج أو تبديل الحساب على نفس الجهاز
+  window._mstReset = function(){
+    S.cart = {}; saveCart(); S.orders = null; S.sel = null; S.view = 'shop'; S.loaded = false;
+    var r = $('mst-root'); if (r) r.innerHTML = '';
+    try { renderFab(); } catch(e) {} try { window._mstClose(); } catch(e) {}
+  };
   // ── إظهار التبويب حسب مفتاح التشغيل ──
   window._mstInitTab = async function(){
     var btn = $('mdash-tab-store-btn'), set = $('mdash-tab-settings-btn'); if (!btn) return;
@@ -4547,6 +4564,11 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
     }
   };
 
+  // r21.3: مسح حالة السوق عند الخروج أو تبديل الحساب على نفس الجهاز (لا تظهر إعلانات عضو لعضو آخر)
+  window._mktReset = function(){
+    M.mine = []; M.ads = []; M.view = 'browse'; M.flt = { model: '', gov: '', sort: 'new' };
+    var r = $('mkt-root'); if (r) r.innerHTML = ''; try { window._mktClose(); } catch(e) {}
+  };
   // ── إظهار التبويب حسب مفتاح التشغيل ──
   window._mktInitTab = async function(){
     var f = {}; try { f = await window._mktApi.features(); } catch(e) {}
