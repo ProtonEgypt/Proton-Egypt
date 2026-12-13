@@ -392,3 +392,9 @@ Constraint unchanged: Firebase Spark only, no paid services, no Cloud Functions.
 ### r16.1 (2026-12-12) — owner: report/appeal notifications' «فتح الطلب» did nothing
 - Owner confirmed r16 works end to end (appeal submitted, accepted, ban lifted).
 - `window.notifNavigate` (admin, non-module script ~line 398) had no branch for `type: 'report'` / `'ban_appeal'`. Added: admin only → sets `window._rptTab` ('open' / 'appeals') and calls `window.openReportsAdmin()`. Any new notification type must get a branch here.
+
+## 2026-12-13 — Billing incident (no code change)
+- Owner saw a Google Account «Payment pending» banner (Google Cloud billing account `01DD63-E64AF7-74C2E1` asking a US$10 prepayment). Investigation with the owner (screenshots): project `proton-egypt-official` WAS linked to billing account `01BC81-457698-3B684C` and Firebase showed **Blaze** (not set up by our code — someone clicked Upgrade earlier; costs were $0.00).
+- Fixed by the owner: billing disabled on the project, billing account `01BC81…` closed (do NOT reopen), no open billing accounts remain, Firebase plan downgraded to **Spark (No-cost)** — confirmed by screenshot.
+- Firebase console shortcuts list SQL Connect / Storage / Phone Verification — the app uses NONE of them (proof images are base64 in Firestore). Never press «Upgrade», «Create Gemini API key», Storage «Get started» or anything requiring Blaze. Google One (30 GB) is the owner's personal subscription, unrelated.
+- Spark limits to keep in mind for future phases (store / market): Firestore ~50k reads, 20k writes, 20k deletes per day, 1 GiB stored; images must stay small (compressed base64 ≤ ~700 KB) — design Phase 2/3 to fit.
