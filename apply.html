@@ -655,6 +655,8 @@ window._storeApi = {
     const m = window._memberSession || {};
     try { sendNotification('admin','↩️ طلب إرجاع من المتجر', (m.id || '') + ' طلب إرجاع الطلب ' + id.slice(-6).toUpperCase(), { type:'store_order', orderId: id }); } catch(_n) {}
   },
+  // r17.3: إخفاء طلب منتهٍ من قائمة العضو (لا يُحذف من سجلات المتجر)
+  hide: async function(id) { await updateDoc(doc(db,'store_orders',id), { hiddenByMember: true }); },
   sendPay: async function(id, ref) {
     await updateDoc(doc(db,'store_orders',id), { status:'payment_sent', payRef: String(ref).slice(0,60), updatedAt: serverTimestamp() });
     const m = window._memberSession || {};
@@ -3281,7 +3283,7 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
     'cancelled':        { t:'❌ ملغي', c:'#e57373' },
     'refused':          { t:'↩️ رُفض عند الاستلام — أُرجع مجاناً', c:'#e5a54b' },
     'return_requested': { t:'↩️ طلب إرجاع — قيد المراجعة', c:'#64B4FF' },
-    'return_approved':  { t:'↩️ تمت الموافقة على الإرجاع', c:'#F5A623' },
+    'return_approved':  { t:'📦 قُبل طلب الإرجاع مبدئياً — بانتظار تسليم المنتج للمندوب', c:'#F5A623' },
     'return_received':  { t:'🔍 استلمنا المنتج — قيد الفحص والمراجعة', c:'#64B4FF' },
     'returned':         { t:'✅ تم الإرجاع ورد المبلغ', c:'#2ecc71' },
     'return_rejected':  { t:'⛔ رُفض طلب الإرجاع', c:'#e57373' }
@@ -3518,18 +3520,47 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
       var ms = function(v){ return !v ? 0 : (v.toMillis ? v.toMillis() : new Date(v).getTime() || 0); };
       list.sort(function(a, b){ return ms(b.createdAt) - ms(a.createdAt); });
       S.orders = list;
-      if (!list.length) { box.innerHTML = '<div class="mst-empty">لا توجد طلبات من المتجر بعد</div>'; return; }
-      box.innerHTML = list.map(function(o){
+      renderOrders();
+    } catch(e) {
+      box.innerHTML = '<div class="mst-empty">تعذّر تحميل الطلبات — أعد المحاولة</div>';
+    }
+  };
+  // r17.3: فلتر الطلبات + تحديد وحذف (الحذف يُخفي الطلب من قائمة العضو فقط، ويبقى في سجلات المتجر)
+  var OF = { all:['الكل', null], active:['الجارية', ['new','awaiting_payment','payment_sent','confirmed','shipped']], done:['المكتملة', ['delivered','returned']],
+             returns:['الإرجاع', ['return_requested','return_approved','return_received','returned','return_rejected','refused']], cancelled:['الملغاة', ['cancelled','refused','return_rejected']] };
+  var FINAL = ['delivered','returned','cancelled','refused','return_rejected'];
+  S.of = 'all'; S.sel = null;
+  function canHide(o){ return FINAL.indexOf(o.status) >= 0 && !(o.status === 'delivered' && retLeft(o) > 0); }
+  function renderOrders(){
+    var box = $('mst-orders'); if (!box) return;
+    var ms = msOf;
+    var all = (S.orders || []).filter(function(o){ return !o.hiddenByMember; });
+    if (!all.length) { box.innerHTML = '<div class="mst-empty">لا توجد طلبات من المتجر بعد</div>'; return; }
+    var cnt = function(k){ return k === 'all' ? all.length : all.filter(function(o){ return OF[k][1].indexOf(o.status) >= 0; }).length; };
+    var list = S.of === 'all' ? all : all.filter(function(o){ return OF[S.of][1].indexOf(o.status) >= 0; });
+    var selMode = !!S.sel;
+    var tools = '<div class="mst-otools"><div class="mst-ofl">' + Object.keys(OF).map(function(k){ return '<button class="' + (k === S.of ? 'on' : '') + '" onclick="window._mstOf(\'' + k + '\')">' + OF[k][0] + ' <i>' + cnt(k) + '</i></button>'; }).join('') + '</div>'
+      + '<button class="mst-selbtn' + (selMode ? ' on' : '') + '" onclick="window._mstSelMode()">' + (selMode ? '✕ إلغاء التحديد' : '☑️ تحديد') + '</button></div>';
+    if (selMode) {
+      var hideable = list.filter(canHide);
+      tools += '<div class="mst-selbar"><button onclick="window._mstSelAll()">' + (hideable.length && hideable.every(function(o){ return S.sel[o.id]; }) ? 'إلغاء تحديد الكل' : 'تحديد الكل') + '</button>'
+        + '<button class="del" onclick="window._mstHideSel()">🗑️ حذف المحدد (' + Object.keys(S.sel).length + ')</button></div>'
+        + '<div class="mst-selnote">يمكن حذف الطلبات المنتهية فقط (المُسلّمة بعد انتهاء مدة الإرجاع، المُرجعة، الملغاة). الحذف يُخفيها من قائمتك فقط وتبقى في سجلات المتجر.</div>';
+    }
+    if (!list.length) { box.innerHTML = tools + '<div class="mst-empty">لا توجد طلبات هنا</div>'; return; }
+    box.innerHTML = tools + list.map(function(o){
         var st = ST[o.status] || { t: o.status, c:'#ccc' };
         var d = ms(o.createdAt) ? new Date(ms(o.createdAt)).toLocaleDateString('ar-EG') : '';
         var fin = Number(o.finalTotal) || 0;
-        var h = '<div class="mst-ord"><div class="mst-ord-top"><b dir="ltr">#' + _e(o.id.slice(-6).toUpperCase()) + '</b><span>' + _e(d) + '</span></div>'
+        var chk = selMode ? (canHide(o) ? '<input type="checkbox" class="mst-chk"' + (S.sel[o.id] ? ' checked' : '') + ' onclick="window._mstSel(\'' + _e(o.id) + '\',this.checked)">' : '<span class="mst-chk-off" title="طلب جارٍ">🔒</span>') : '';
+        var h = '<div class="mst-ord' + (selMode && S.sel[o.id] ? ' sel' : '') + '"><div class="mst-ord-top">' + chk + '<b dir="ltr">#' + _e(o.id.slice(-6).toUpperCase()) + '</b><span>' + _e(d) + '</span></div>'
           + '<div class="mst-ord-st" style="color:' + st.c + '">' + st.t + '</div>'
           + '<div class="mst-ord-items">' + (o.items || []).map(function(x){ return _e(x.name) + ' × ' + (parseInt(x.qty) || 1); }).join('<br>') + '</div>'
           + '<div class="mst-ord-sum">' + (fin ? 'الإجمالي النهائي: <b>' + money(fin) + '</b>' + (Number(o.shipFee) ? ' <small>(شامل شحن ' + money(o.shipFee) + ')</small>' : '') : 'الإجمالي: <b>' + money(o.total) + '</b> <small>+ الشحن بعد التأكيد</small>') + ' · ' + _e(PAY[o.payMethod] || '') + '</div>'
           + (o.adminNote ? '<div class="mst-ord-note">📝 ' + _e(o.adminNote) + '</div>' : '')
           + (o.status === 'cancelled' && o.cancelReason ? '<div class="mst-ord-note">سبب الإلغاء: ' + _e(o.cancelReason) + '</div>' : '')
-          + hint(o);
+          + retTrack(o) + hint(o);
+        if (selMode) return h + '</div>';
         if (o.status === 'awaiting_payment') {
           h += '<div class="mst-paybox"><div>حوّل <b>' + money(fin || o.total) + '</b> عبر ' + _e(PAY[o.payMethod] || '') + ' إلى:</div>'
             + '<pre>' + _e((S.plans && S.plans.payInfo) || 'تواصل مع الإدارة لبيانات الدفع') + '</pre>'
@@ -3540,10 +3571,39 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
         if (o.status === 'delivered' && retLeft(o) > 0) h += '<button class="mst-ret" onclick="window._mstReturn(\'' + _e(o.id) + '\')">↩️ طلب إرجاع</button>';
         return h + '</div>';
       }).join('');
-    } catch(e) {
-      box.innerHTML = '<div class="mst-empty">تعذّر تحميل الطلبات — أعد المحاولة</div>';
-    }
+  }
+  window._mstOf = function(k){ S.of = k; renderOrders(); };
+  window._mstSelMode = function(){ S.sel = S.sel ? null : {}; renderOrders(); };
+  window._mstSel = function(id, on){ if (!S.sel) return; if (on) S.sel[id] = 1; else delete S.sel[id]; renderOrders(); };
+  window._mstSelAll = function(){
+    var list = (S.orders || []).filter(function(o){ return !o.hiddenByMember && (S.of === 'all' || OF[S.of][1].indexOf(o.status) >= 0) && canHide(o); });
+    var allOn = list.length && list.every(function(o){ return S.sel[o.id]; });
+    S.sel = {}; if (!allOn) list.forEach(function(o){ S.sel[o.id] = 1; });
+    renderOrders();
   };
+  window._mstHideSel = async function(){
+    var ids = Object.keys(S.sel || {});
+    if (!ids.length) { toast('حدّد طلباً واحداً على الأقل'); return; }
+    if (!confirm('حذف ' + ids.length + ' طلب من قائمتك؟\nستبقى الطلبات في سجلات المتجر للرجوع إليها عند الحاجة.')) return;
+    var ok = 0;
+    for (var i = 0; i < ids.length; i++) { try { await window._storeApi.hide(ids[i]); ok++; var o = S.orders.find(function(x){ return x.id === ids[i]; }); if (o) o.hiddenByMember = true; } catch(e) {} }
+    S.sel = null; renderOrders();
+    toast(ok === ids.length ? '🗑️ تم حذف ' + ok + ' طلب' : '⚠️ حُذف ' + ok + ' من ' + ids.length, ok === ids.length ? '' : 'error');
+  };
+  // r17.3: مسار الإرجاع خطوة بخطوة
+  function retTrack(o){
+    var steps = ['طلب الإرجاع','قبول مبدئي','تسليم للمندوب','الفحص والمراجعة','رد المبلغ'];
+    var map = { return_requested:1, return_approved:2, return_received:4, returned:5, return_rejected:-1 };
+    if (!(o.status in map)) return '';
+    var done = map[o.status];
+    if (done === -1) done = o.returnReceivedAt ? 3 : 1;
+    var failed = o.status === 'return_rejected';
+    return '<div class="mst-track">' + steps.map(function(s, i){
+      var cls = i < done ? 'ok' : (i === done ? (failed ? 'bad' : 'cur') : '');
+      var ic = i < done ? '✓' : (i === done ? (failed ? '✕' : '●') : '');
+      return '<div class="mst-st ' + cls + '"><span>' + ic + '</span><small>' + (failed && i === done ? 'مرفوض' : s) + '</small></div>';
+    }).join('') + '</div>';
+  }
   function delivMs(o){ return msOf(o.deliveredAt) || (o.status === 'delivered' ? msOf(o.updatedAt) : 0); }
   function retLeft(o){ var d = delivMs(o); return d ? (d + RET_DAYS * 86400000 - Date.now()) : 0; }
   function paidByTransfer(o){ return o.payMethod !== 'cod' && (o.status === 'payment_sent' || o.status === 'confirmed' || !!o.payRef); }
@@ -3558,7 +3618,12 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
                    : 'انتهت مدة الإرجاع (' + RET_DAYS + ' يوماً من التسليم).';
     }
     else if (o.status === 'return_requested') t = 'سبب الإرجاع: ' + _e(RET_REASONS[o.returnReason] || '') + ' — ستراجع الإدارة الطلب وتتواصل معك.';
-    else if (o.status === 'return_approved') t = 'سلّم المنتج بحالته الأصلية بعبوته ومرفقاته حسب تعليمات الإدارة. المبلغ المتوقع رده: <b>' + money(o.refundAmount != null ? o.refundAmount : (o.returnReason === 'not_needed' ? fin - ship : fin)) + '</b>' + (o.returnReason === 'not_needed' && ship ? ' (بدون رسوم الشحن ' + money(ship) + ')' : '');
+    else if (o.status === 'return_approved') t = '<b class="mst-h-t">✅ تم قبول طلب الإرجاع مبدئياً</b>'
+      + 'في انتظار تسليم المنتج إلى مندوب الشحن.<br>'
+      + '📦 جهّز المنتج بحالته الأصلية: غير مُركّب وغير مستخدم وبعبوته ومرفقاته.<br>'
+      + (o.returnDecisionNote ? '🚚 ' + _e(o.returnDecisionNote) + '<br>' : '🚚 سيتواصل معك المندوب لتحديد موعد الاستلام.<br>')
+      + '🔍 بعد الاستلام يُفحص المنتج، ثم يُرد لك المبلغ المتوقع: <b>' + money(o.refundAmount != null ? o.refundAmount : (o.returnReason === 'not_needed' ? fin - ship : fin)) + '</b>' + (o.returnReason === 'not_needed' && ship ? ' (بدون رسوم الشحن ' + money(ship) + ')' : '') + '<br>'
+      + '<small>القبول نهائي بعد التأكد من حالة المنتج أثناء الفحص.</small>';
     else if (o.status === 'return_received') t = 'استلمنا المنتج المرتجع وجارٍ فحصه للتأكد من أنه بحالته الأصلية. بعد انتهاء المراجعة يُرد لك <b>' + money(o.refundAmount != null ? o.refundAmount : fin) + '</b> وستصلك رسالة.';
     else if (o.status === 'returned') t = 'تم استلام المرتجع — المبلغ المسترد: <b>' + money(o.refundAmount || 0) + '</b>';
     else if (o.status === 'return_rejected') t = 'سبب الرفض: ' + _e(o.returnDecisionNote || '—');
@@ -3690,6 +3755,29 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
 .mst-agree input{width:auto !important;margin-top:4px;accent-color:#C9A84C}
 .mst-hint{font-size:12px;color:rgba(237,224,196,.8);line-height:1.85;margin-top:8px;padding:8px 10px;border-radius:10px;background:rgba(100,180,255,.06);border:1px solid rgba(100,180,255,.18)}
 .mst-hint b{color:#E2C472}
+.mst-otools{display:flex;gap:8px;align-items:flex-start;margin-bottom:10px}
+.mst-ofl{flex:1;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}.mst-ofl::-webkit-scrollbar{display:none}
+.mst-ofl button,.mst-selbtn{flex-shrink:0;padding:8px 12px;border-radius:20px;border:1px solid rgba(201,168,76,.22);background:transparent;color:#bbb;font-family:'Cairo',sans-serif;font-size:12px;font-weight:800;cursor:pointer;white-space:nowrap}
+.mst-ofl button.on{background:rgba(201,168,76,.16);border-color:rgba(201,168,76,.5);color:#E2C472}
+.mst-ofl button i{font-style:normal;font-size:10.5px;padding:0 6px;border-radius:8px;background:rgba(255,255,255,.08);margin-right:3px}
+.mst-selbtn.on{border-color:rgba(229,115,115,.45);color:#e57373}
+.mst-selbar{display:grid;grid-template-columns:1fr 1.4fr;gap:8px;margin-bottom:6px}
+.mst-selbar button{padding:10px;border-radius:12px;border:1px solid rgba(201,168,76,.3);background:rgba(201,168,76,.06);color:#E2C472;font-family:'Cairo',sans-serif;font-size:12.5px;font-weight:800;cursor:pointer}
+.mst-selbar button.del{border-color:rgba(229,115,115,.4);background:rgba(229,115,115,.08);color:#ff9a9a}
+.mst-selnote{font-size:11px;color:var(--text-muted);line-height:1.7;margin-bottom:10px}
+.mst-chk{width:20px;height:20px;accent-color:#C9A84C;margin-left:8px;flex-shrink:0}.mst-chk-off{margin-left:8px;opacity:.5;font-size:13px}
+.mst-ord-top{align-items:center}.mst-ord-top b{flex:1}
+.mst-ord.sel{border-color:rgba(201,168,76,.6);background:linear-gradient(160deg,#1d1810,#0d0d0d)}
+.mst-track{display:grid;grid-template-columns:repeat(5,1fr);gap:2px;margin:10px 0 4px;position:relative}
+.mst-st{text-align:center;position:relative}
+.mst-st span{display:flex;align-items:center;justify-content:center;width:24px;height:24px;margin:0 auto 4px;border-radius:50%;border:2px solid rgba(255,255,255,.15);font-size:12px;font-weight:900;color:#111;background:#151515;position:relative;z-index:1}
+.mst-st small{display:block;font-size:9.5px;line-height:1.4;color:var(--text-muted)}
+.mst-st.ok span{background:#2ecc71;border-color:#2ecc71}.mst-st.ok small{color:#8fe3b0}
+.mst-st.cur span{background:#F5A623;border-color:#F5A623}.mst-st.cur small{color:#F5C26B;font-weight:800}
+.mst-st.bad span{background:#e57373;border-color:#e57373}.mst-st.bad small{color:#ff9a9a;font-weight:800}
+.mst-st:not(:last-child)::after{content:'';position:absolute;top:11px;left:-50%;width:100%;height:2px;background:rgba(255,255,255,.12)}
+.mst-st.ok:not(:last-child)::after{background:#2ecc71}
+.mst-h-t{display:block;color:#5ee08f !important;font-size:13px;margin-bottom:4px}
 .mst-ret{width:100%;margin-top:8px;padding:11px;border-radius:13px;border:1px solid rgba(201,168,76,.4);background:rgba(201,168,76,.08);color:#E2C472;font-family:'Cairo',sans-serif;font-size:13px;font-weight:800;cursor:pointer}
 </style>
 </body>

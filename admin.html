@@ -964,7 +964,10 @@ window.runPublicSync = async function() {
 };
 
 window.openFactoryReset = function() {
+  // r17.3: الريسيت يتطلب أدمن بدخول آمن (القواعد تسمح بالحذف للأدمن فقط)
+  if (window._currentRole !== 'admin' || !window._adminSecure) { showToast('⛔ إعادة ضبط المصنع للأدمن فقط بدخول آمن — سجّل الخروج ثم ادخل بحساب Firebase', 'error'); return; }
   closeModal('dev-privacy-modal');
+  try { const _ks = document.getElementById('fr-keep-store'); if (_ks) _ks.checked = false; } catch(_k) {}
   document.getElementById('fr-step1').style.display = 'block';
   document.getElementById('fr-step2').style.display = 'none';
   document.getElementById('fr-step3').style.display = 'none';
@@ -1009,45 +1012,53 @@ async function executeFactoryReset() {
   document.getElementById('fr-step2').style.display = 'none';
   document.getElementById('fr-step3').style.display = 'block';
   const msg = document.getElementById('fr-progress-msg');
-  const collections = ['members','vendors','offers','offer_requests','activity_log','ratings','notifications','member_secrets','vendor_secrets','member_private','sessions','public_cards','request_status','phone_index'];
+  // r17.3: كل بيانات التطبيق (حتى المراحل الجديدة). يبقى: حسابات الإدارة والمساعدين (admins/staff) والإعدادات (app_config/settings).
+  // منتجات المتجر تُحذف إلا إذا اختار الأدمن الإبقاء عليها.
+  const keepStore = !!(document.getElementById('fr-keep-store') || {}).checked;
+  const collections = ['notifications','sessions','offer_requests','offers','ratings','payment_proof_images','payment_proofs',
+    'store_orders','reports','ban_appeals','banned_phones','card_tokens','public_cards','request_status','phone_index',
+    'member_private','member_secrets','vendor_secrets','members','vendors','counters','fcm_tokens','activity_log']
+    .concat(keepStore ? [] : ['store_item_images','store_items']);
+  const log = []; let total = 0, failed = 0;
   for(const col of collections) {
     msg.textContent = `جارٍ حذف ${col}…`;
     try {
-      const _frDocs = await _fsGetCollection(col);
-      const batchSize = _frDocs.length;
+      const _frDocs = await _fsGetCollection(col, true);
       let deleted = 0;
       for(const d of _frDocs) {
-        try {
-          await _fsDelete(col, d.docId);
-          deleted++;
-        } catch(delErr) {
-          console.warn('Cannot delete from '+col+':', delErr.message);
-        }
+        try { await _fsDelete(col, d.docId); deleted++; }
+        catch(delErr) { failed++; console.warn('Cannot delete from '+col+':', delErr.message); }
       }
-      msg.textContent = `✅ ${col}: حُذف ${deleted}/${batchSize}`;
-    } catch(e) { 
-      console.error('Error accessing '+col, e);
-      msg.textContent = `⚠️ ${col}: ${e.message}`;
+      total += deleted;
+      log.push(col + ': ' + deleted + '/' + _frDocs.length);
+    } catch(e) {
+      failed++; log.push(col + ': ⚠️ ' + e.message);
     }
+    msg.textContent = log.slice(-6).join('\n');
   }
-  msg.textContent = '✅ تم الريسيت الكامل!';
+  // إيقاف المراحل بعد الريسيت (الاشتراكات/المتجر/السوق) لتبدأ من جديد بأمان
+  try { await _fsSet('app_config','features', { subscriptions:false, store:false, market:false, updatedAt:new Date() }); } catch(_f) {}
+  try { await logActivity('إعادة ضبط المصنع', 'factory-reset', 'حُذف ' + total + ' مستند' + (failed ? ' — فشل ' + failed : '') + (keepStore ? ' — مع الإبقاء على منتجات المتجر' : '')); } catch(_l) {}
+  msg.style.whiteSpace = 'pre-line';
+  msg.textContent = (failed ? '⚠️ اكتمل مع ' + failed + ' خطأ — أعد المحاولة لحذف المتبقي\n' : '✅ تم الريسيت الكامل — حُذف ' + total + ' مستند\n') + log.join('\n');
   setTimeout(() => {
-    closeModal('factory-reset-modal');
-    showToast('✅ تم إعادة ضبط المصنع بنجاح','success');
+    if (!failed) closeModal('factory-reset-modal');
+    showToast(failed ? '⚠️ الريسيت اكتمل جزئياً — راجع التفاصيل' : '✅ تم إعادة ضبط المصنع بنجاح', failed ? 'error' : 'success');
     loadAll();
-  }, 1500);
+  }, failed ? 400 : 2500);
 }
 
 window.doBackup = async function() {
   try {
     showToast('جارٍ تحضير النسخة الاحتياطية...', 'info');
-    const cols = ['members','vendors','offers','offer_requests','activity_log','ratings','settings','notifications','member_secrets','vendor_secrets','member_private','public_cards','request_status','phone_index'];
+    const cols = ['members','vendors','offers','offer_requests','activity_log','ratings','settings','notifications','member_secrets','vendor_secrets','member_private','public_cards','request_status','phone_index',
+      'payment_proofs','counters','card_tokens','reports','banned_phones','ban_appeals','store_items','store_orders','app_config'];
     const backup = { version: 1, date: new Date().toISOString(), data: {} };
     for (const col of cols) {
       backup.data[col] = [];
       try {
         // REST API بدلاً من SDK لتجنب مشكلة blob:// origin
-        const docs = await _fsGetCollection(col);
+        const docs = await _fsGetCollection(col, true);
         docs.forEach(d => backup.data[col].push(d));
       } catch(e) { /* تجاهل الأخطاء لكل collection على حدة */ }
     }
@@ -3157,7 +3168,7 @@ const _ST_ST = {
   'cancelled':        ['❌ ملغي', '#e57373'],
   'refused':          ['↩️ رُفض عند الاستلام', '#e5a54b'],
   'return_requested': ['↩️ طلب إرجاع — راجِع', '#64B4FF'],
-  'return_approved':  ['↩️ إرجاع مقبول — بانتظار المنتج', '#F5A623'],
+  'return_approved':  ['📦 قبول مبدئي — بانتظار تسليم المندوب', '#F5A623'],
   'return_received':  ['🔍 المرتجع مستلم — قيد الفحص', '#64B4FF'],
   'returned':         ['✅ تم الإرجاع', '#2ecc71'],
   'return_rejected':  ['⛔ إرجاع مرفوض', '#e57373']
@@ -3233,9 +3244,23 @@ window._stRenderOrders = function(){
   const L = document.getElementById('st-orders-list'); if (!L) return;
   const flt = window._stFilter;
   document.querySelectorAll('#st-ord-flt button').forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-f') === flt); });
-  const sets = { todo:['new','payment_sent','return_requested','return_received'], active:['new','payment_sent','awaiting_payment','confirmed','shipped'], returns:['return_requested','return_approved','return_received','returned','return_rejected','refused'], done:['delivered','returned','return_rejected'], cancelled:['cancelled','refused'] };
+  const sets = { all:Object.keys(_ST_ST), todo:['new','payment_sent','return_requested','return_received'], active:['new','payment_sent','awaiting_payment','confirmed','shipped'], returns:['return_requested','return_approved','return_received','returned','return_rejected','refused'], done:['delivered','returned','return_rejected'], cancelled:['cancelled','refused'] };
   const list = (window._stOrders || []).filter(function(o){ return (sets[flt] || sets.active).indexOf(o.status) >= 0 || (flt === 'todo' && _stNeedsRefund(o)); })
     .sort(function(a, b){ return _stMs(b.createdAt) - _stMs(a.createdAt); });
+  const selMode = !!window._stSel;
+  const finals = ['delivered','returned','cancelled','refused','return_rejected'];
+  const canDel = function(o){ return finals.indexOf(o.status) >= 0 && !_stNeedsRefund(o); };
+  const selBtn = document.getElementById('st-sel-btn'); if (selBtn) { selBtn.textContent = selMode ? '✕ إلغاء التحديد' : '☑️ تحديد'; selBtn.classList.toggle('on', selMode); }
+  const bar = document.getElementById('st-selbar');
+  if (bar) {
+    bar.style.display = selMode ? 'block' : 'none';
+    if (selMode) {
+      const dl = list.filter(canDel), n = Object.keys(window._stSel).length;
+      bar.innerHTML = '<div class="st-selrow"><button class="btn btn-view" onclick="window._stSelAll()">' + (dl.length && dl.every(function(o){ return window._stSel[o.docId]; }) ? 'إلغاء تحديد الكل' : 'تحديد الكل (' + dl.length + ')') + '</button>'
+        + '<button class="btn btn-reject" onclick="window._stDelSel()">🗑️ حذف نهائي (' + n + ')</button></div>'
+        + '<div class="st-mute" style="margin:6px 2px 10px;line-height:1.7">يمكن حذف الطلبات المنتهية فقط (المُسلّمة، المُرجعة، الملغاة، المرفوضة) — وليس طلباً عليه مبلغ لم يُرد بعد. الحذف نهائي من قاعدة البيانات.</div>';
+    }
+  }
   if (!list.length) { L.innerHTML = '<div class="st-empty">لا توجد طلبات هنا</div>'; return; }
   const priceNow = {}; (window._stItems || []).forEach(function(i){ priceNow[i.id] = Number(i.price) || 0; });
   L.innerHTML = list.map(function(o){
@@ -3257,7 +3282,9 @@ window._stRenderOrders = function(){
     else if (o.status === 'return_received') acts = '<button class="btn btn-approve" onclick="window._stReturnDone(\'' + jsq(o.docId) + '\')">✅ سليم — رد المبلغ</button><button class="btn btn-reject" onclick="window._stReturnFail(\'' + jsq(o.docId) + '\')">⛔ غير مطابق للشروط</button>';
     if (_stNeedsRefund(o)) acts += '<button class="btn btn-approve" onclick="window._stMarkRefunded(\'' + jsq(o.docId) + '\')">💸 تم رد ' + _stMoney(Number(o.finalTotal) || Number(o.total) || 0) + '</button>';
     if (wa) acts += '<button class="btn btn-view" onclick="window.open(\'https://wa.me/2' + jsq(wa.replace(/^2/, '')) + '\',\'_blank\')">💬 واتساب</button>';
-    return '<div class="st-ord"><div class="st-ord-top"><b dir="ltr">#' + esc(_stShort(o.docId)) + '</b><span style="color:' + st[1] + '">' + st[0] + '</span></div>'
+    const chk = selMode ? (canDel(o) ? '<input type="checkbox" class="st-chk"' + (window._stSel[o.docId] ? ' checked' : '') + ' onclick="window._stSelOne(\'' + jsq(o.docId) + '\',this.checked)">' : '<span class="st-chk-off">🔒</span>') : '';
+    if (selMode) acts = '';
+    return '<div class="st-ord' + (selMode && window._stSel[o.docId] ? ' sel' : '') + '"><div class="st-ord-top">' + chk + '<b dir="ltr">#' + esc(_stShort(o.docId)) + '</b><span style="color:' + st[1] + '">' + st[0] + '</span></div>'
       + '<div class="st-line">👤 ' + esc(o.name || '') + ' <b class="st-pid">' + esc(o.pid || '') + '</b> · 📞 <span dir="ltr">' + esc(o.phone || '') + '</span></div>'
       + '<div class="st-line">📍 ' + esc(o.gov || '') + ' — ' + esc(o.address || '') + '</div>'
       + '<div class="st-items">' + items + '</div>'
@@ -3272,6 +3299,36 @@ window._stRenderOrders = function(){
       + (acts ? '<div class="st-acts">' + acts + '</div>' : '')
       + '</div>';
   }).join('');
+};
+// r17.3: تحديد وحذف نهائي للطلبات المنتهية (أدمن فقط)
+window._stSel = null;
+window._stSelMode = function(){
+  if (window._currentRole !== 'admin') { showToast('⛔ الحذف للأدمن فقط','error'); return; }
+  window._stSel = window._stSel ? null : {}; window._stRenderOrders();
+};
+window._stSelOne = function(id, on){ if (!window._stSel) return; if (on) window._stSel[id] = 1; else delete window._stSel[id]; window._stRenderOrders(); };
+window._stSelAll = function(){
+  const finals = ['delivered','returned','cancelled','refused','return_rejected'];
+  const sets = { all:null, todo:['new','payment_sent','return_requested','return_received'], active:['new','payment_sent','awaiting_payment','confirmed','shipped'], returns:['return_requested','return_approved','return_received','returned','return_rejected','refused'], done:['delivered','returned','return_rejected'], cancelled:['cancelled','refused'] };
+  const s = sets[window._stFilter];
+  const dl = (window._stOrders || []).filter(function(o){ return (!s || s.indexOf(o.status) >= 0) && finals.indexOf(o.status) >= 0 && !_stNeedsRefund(o); });
+  const allOn = dl.length && dl.every(function(o){ return window._stSel[o.docId]; });
+  window._stSel = {}; if (!allOn) dl.forEach(function(o){ window._stSel[o.docId] = 1; });
+  window._stRenderOrders();
+};
+window._stDelSel = async function(){
+  const ids = Object.keys(window._stSel || {});
+  if (!ids.length) { showToast('حدّد طلباً واحداً على الأقل','error'); return; }
+  if (window._currentRole !== 'admin' || !window._adminSecure) { showToast('⛔ للأدمن فقط (دخول آمن)','error'); return; }
+  if (!confirm('حذف ' + ids.length + ' طلب نهائياً من قاعدة البيانات؟\nلا يمكن التراجع عن هذه العملية.')) return;
+  showLoading(true);
+  let ok = 0;
+  for (const id of ids) { try { await _fsDelete('store_orders', id); ok++; } catch(e) {} }
+  window._stOrders = (window._stOrders || []).filter(function(o){ return !(window._stSel[o.docId] && ok); });
+  try { await logActivity('حذف طلبات متجر', String(ok), ids.map(_stShort).join(',')); } catch(_l) {}
+  window._stSel = null; showLoading(false);
+  showToast(ok === ids.length ? '🗑️ تم حذف ' + ok + ' طلب' : '⚠️ حُذف ' + ok + ' من ' + ids.length, ok === ids.length ? 'success' : 'error');
+  await window._stLoadOrders();
 };
 async function _stNotify(o, title, body){
   try { await _fsCreate('notifications', { target: o.pid, title: title, body: body, type: 'store_order', read: false, createdAt: new Date().toISOString() }); } catch(_n) {}
@@ -3359,7 +3416,7 @@ window._stReturnDecide = async function(id, ok){
   showLoading(true);
   try {
     await _fsPatch('store_orders', id, upd); Object.assign(o, upd);
-    await _stNotify(o, ok ? '✅ تمت الموافقة على الإرجاع' : '⛔ تم رفض طلب الإرجاع', ok ? ('المبلغ الذي سيُرد ' + _stMoney(upd.refundAmount) + ' — ' + upd.returnDecisionNote) : upd.returnDecisionNote);
+    await _stNotify(o, ok ? '✅ تم قبول طلب الإرجاع مبدئياً' : '⛔ تم رفض طلب الإرجاع', ok ? ('في انتظار تسليم المنتج لمندوب الشحن — ' + upd.returnDecisionNote + ' — المبلغ المتوقع رده ' + _stMoney(upd.refundAmount) + ' بعد الفحص') : upd.returnDecisionNote);
     try { await logActivity(ok ? 'قبول إرجاع متجر' : 'رفض إرجاع متجر', _stShort(id), upd.returnDecisionNote); } catch(_l) {}
     showToast('✅ تم الحفظ', 'success');
   } catch(e) { showToast('خطأ: ' + e.message, 'error'); }
@@ -4655,7 +4712,7 @@ nav{position:sticky;top:0;z-index:100;background:rgba(10,10,10,0.92);backdrop-fi
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r17.2 · 2026-12-13</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r17.3 · 2026-12-13</div>
         </div>
 
         <div class="dv-sec">
@@ -4953,6 +5010,13 @@ select.dv-input{background:#17121f;}
     </div>
   </div>
   <style>
+  .st-ordtools{display:flex;gap:8px;align-items:flex-start;margin-bottom:10px}
+  .st-ordtools .st-flt{flex:1;margin-bottom:0}
+  .st-selbtn{flex-shrink:0;padding:8px 12px;border-radius:20px;border:1px solid rgba(201,168,76,.3);background:transparent;color:#E2C472;font-family:'Cairo',sans-serif;font-size:12px;font-weight:800;cursor:pointer;white-space:nowrap}
+  .st-selbtn.on{border-color:rgba(229,115,115,.5);color:#e57373}
+  .st-selrow{display:grid;grid-template-columns:1fr 1.3fr;gap:8px}.st-selrow .btn{min-height:42px;font-size:12.5px}
+  .st-chk{width:20px;height:20px;accent-color:#C9A84C;margin-left:8px;flex-shrink:0}.st-chk-off{margin-left:8px;opacity:.5}
+  .st-ord-top b{flex:1}.st-ord.sel{border-color:rgba(201,168,76,.65);background:linear-gradient(160deg,#1d1810,#0d0d0d)}
   .st-flt{display:flex;gap:6px;overflow-x:auto;margin-bottom:12px}
   .st-flt button{flex-shrink:0;padding:8px 14px;border-radius:20px;border:1px solid rgba(201,168,76,.2);background:transparent;color:var(--text-muted);font-family:'Cairo',sans-serif;font-size:12px;font-weight:800;cursor:pointer}
   .st-flt button.on{background:rgba(201,168,76,.16);color:#E2C472;border-color:rgba(201,168,76,.5)}
@@ -5081,8 +5145,10 @@ select.dv-input{background:#17121f;}
       <div id="fr-step1">
         <p style="font-size:13px;color:#FF6B6B;margin-bottom:16px;text-align:center;line-height:1.7">
           سيتم حذف <strong>جميع البيانات</strong> نهائياً:<br>
-          الأعضاء • التجار • العروض • الطلبات • السجل • التقييمات
+          الأعضاء • التجار • العروض • الطلبات • التقييمات • الاشتراكات ومستندات الدفع • البلاغات والحظر والاعتراضات • طلبات المتجر • الإشعارات • السجل
         </p>
+        <p style="font-size:12px;color:var(--text-muted);margin-bottom:12px;text-align:center;line-height:1.7">يبقى: حسابات الإدارة والمساعدين والإعدادات والأسعار والقواعد. وتُطفأ مفاتيح الاشتراكات والمتجر والسوق.</p>
+        <label style="display:flex;gap:8px;align-items:center;justify-content:center;font-size:12.5px;color:#ddd;margin-bottom:12px;cursor:pointer"><input type="checkbox" id="fr-keep-store" style="accent-color:#C9A84C"> الإبقاء على منتجات المتجر (الكتالوج)</label>
         <p style="font-size:13px;color:var(--text-muted);margin-bottom:12px;text-align:center">أدخل جملة التأكيد السرية للمتابعة:</p>
         <input type="text" id="fr-confirm-input" class="modal-input" placeholder="اكتب الجملة السرية هنا" style="margin-bottom:12px;direction:rtl;" oninput="checkFrPhrase()">
         <div id="fr-phrase-error" style="color:#FF6B6B;font-size:12px;text-align:center;display:none;margin-bottom:8px">❌ الجملة غير صحيحة</div>
@@ -5243,13 +5309,18 @@ select.dv-input{background:#17121f;}
         <button class="sx-tab admin-only" id="st-tab-settings" onclick="window._stShowTab('settings')">⚙️ الإعدادات</button>
       </div>
       <div class="sx-pane" id="st-pane-orders">
+        <div class="st-ordtools">
         <div class="st-flt" id="st-ord-flt">
+          <button data-f="all" onclick="window._stSetFilter('all')">الكل</button>
           <button data-f="todo" onclick="window._stSetFilter('todo')">تحتاج إجراء</button>
           <button data-f="active" onclick="window._stSetFilter('active')">الجارية</button>
           <button data-f="returns" onclick="window._stSetFilter('returns')">الإرجاع</button>
           <button data-f="done" onclick="window._stSetFilter('done')">المُسلّمة</button>
           <button data-f="cancelled" onclick="window._stSetFilter('cancelled')">الملغاة</button>
         </div>
+        <button class="st-selbtn admin-only" id="st-sel-btn" onclick="window._stSelMode()">☑️ تحديد</button>
+        </div>
+        <div id="st-selbar" style="display:none"></div>
         <div id="st-orders-list"><div class="loading-spinner">⏳ جارٍ التحميل…</div></div>
       </div>
       <div class="sx-pane admin-only" id="st-pane-items" style="display:none">
@@ -6067,7 +6138,7 @@ window.loadStatistics = async function() {
 const FIRESTORE_RULES_TEMPLATE = `rules_version = '2';
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r17.1, 2026-12-13)
+// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r17.3, 2026-12-13)
 // مجانية بالكامل (خطة Spark): لا Cloud Functions ولا أي خدمة مدفوعة.
 //
 // الفكرة:
@@ -6488,6 +6559,9 @@ service cloud.firestore {
                   && request.resource.data.returnReason in ['defect', 'wrong_item', 'not_needed']
                   && request.resource.data.returnNote is string && request.resource.data.returnNote.size() <= 300
                   && request.resource.data.returnAt == request.time)
+                // r17.3: إخفاء طلب منتهٍ من قائمة العضو فقط
+                || (resource.data.status in ['delivered', 'returned', 'cancelled', 'refused', 'return_rejected']
+                  && onlyChanged(['hiddenByMember']) && request.resource.data.hiddenByMember == true)
                 || (resource.data.status == 'awaiting_payment' && request.resource.data.status == 'payment_sent'
                   && onlyChanged(['status', 'payRef', 'updatedAt'])
                   && request.resource.data.payRef is string
