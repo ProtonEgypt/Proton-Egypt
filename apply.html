@@ -4497,15 +4497,24 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
     var o = '<option value="">—</option>'; for (var y = x[2]; y >= x[1]; y--) o += '<option>' + y + '</option>'; s.innerHTML = o;
   };
   function readF(f){ return new Promise(function(res, rej){ var r = new FileReader(); r.onload = function(){ res(r.result); }; r.onerror = rej; r.readAsDataURL(f); }); }
-  async function fit(b64, widths, max){ var out = ''; for (var i = 0; i < widths.length; i++) { out = await compressImage(b64, widths[i]); if (out.length < max) return out; } return out.length < max ? out : ''; }
+  // r21.1: ضغط الصور داخل هذا الملف (دالة compressImage موجودة داخل وحدة module ولا يمكن الوصول إليها من هنا)
+  function loadImg(src){ return new Promise(function(res, rej){ var i = new Image(); i.onload = function(){ res(i); }; i.onerror = function(){ rej(new Error('img')); }; i.src = src; }); }
+  function shrink(img, w, q){ var s = Math.min(1, w / (img.naturalWidth || img.width)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round((img.naturalWidth || img.width) * s)); c.height = Math.max(1, Math.round((img.naturalHeight || img.height) * s)); var x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', q); }
+  async function fit(src, widths, max){
+    var img = await loadImg(src), out = '';
+    for (var i = 0; i < widths.length; i++) { for (var q = 0.72; q >= 0.5; q -= 0.11) { out = shrink(img, widths[i], q); if (out.length < max) return out; } }
+    return '';
+  }
   window._mktPick = async function(inp){
     var fs = Array.prototype.slice.call(inp.files || []).slice(0, 5 - P.photos.length);
-    for (var i = 0; i < fs.length; i++) { try { var p = await fit(await readF(fs[i]), [1000, 850, 700, 560], 170000); if (p) P.photos.push(p); } catch(e) {} }
+    var bad = 0;
+    for (var i = 0; i < fs.length; i++) { try { var p = await fit(await readF(fs[i]), [1000, 850, 700, 560], 170000); if (p) P.photos.push(p); else bad++; } catch(e) { bad++; } }
     inp.value = ''; drawPh();
+    if (bad) toast('⚠️ تعذّرت قراءة ' + bad + ' صورة — جرّب صورة أخرى (JPG أو PNG)', 'error');
   };
   window._mktDelPh = function(i){ P.photos.splice(i, 1); drawPh(); };
   function drawPh(){ var b = $('mkp-ph'); if (b) b.innerHTML = P.photos.map(function(p, i){ return '<div><img src="' + p + '" alt="">' + (i === 0 ? '<i>الرئيسية</i>' : '') + '<button onclick="window._mktDelPh(' + i + ')">✕</button></div>'; }).join(''); }
-  window._mktPickLic = async function(inp){ var f = inp.files && inp.files[0]; if (!f) return; try { P.lic = await fit(await readF(f), [1100, 900, 700], 300000); } catch(e) {} inp.value = ''; var b = $('mkp-licprev'); if (b) b.innerHTML = P.lic ? '<div><img src="' + P.lic + '" alt=""></div>' : ''; };
+  window._mktPickLic = async function(inp){ var f = inp.files && inp.files[0]; if (!f) return; try { P.lic = await fit(await readF(f), [1100, 900, 700], 300000); } catch(e) { P.lic = ''; } if (!P.lic) toast('⚠️ تعذّرت قراءة صورة الرخصة — جرّب صورة أخرى', 'error'); inp.value = ''; var b = $('mkp-licprev'); if (b) b.innerHTML = P.lic ? '<div><img src="' + P.lic + '" alt=""></div>' : ''; };
   window._mktPostSend = async function(){
     var e = $('mkp-err'), say = function(m){ e.textContent = m; e.style.display = m ? 'block' : 'none'; };
     var g = function(id){ return String(($(id) || {}).value || '').trim(); };
