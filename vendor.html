@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
+<meta charset="UTF-8">
 <script>
 // ══ r20.2: بقاء الجلسة بعد الانتقال لتطبيق آخر ══
 // أندرويد قد يُغلق التطبيق في الخلفية ويعيد تحميله عند الرجوع، فتضيع الجلسة المحفوظة في الذاكرة/sessionStorage.
@@ -27,7 +28,6 @@
 })();
 </script>
 <script>window._VPS = window._PS('pe_vendor', 15 * 60 * 1000);</script>
-<meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Proton Egypt — بوابة التجار</title>
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;600;700;900&family=Rajdhani:wght@500;700&display=swap" rel="stylesheet">
@@ -2504,9 +2504,11 @@ window.addEventListener('load', async () => {
       await loadVendorOffers();
       startVendorNotificationListener(_vendor.id);
     } else {
+      // r20.3: تشخيص سبب فشل الاستعادة
+      showToast('⚠️ تعذّرت استعادة جلسة التاجر تلقائياً (رمز ' + (!found ? 'DOC' : (found.status !== 'active' ? 'ST' : 'SES')) + ') — سجّل الدخول مرة أخرى', 'error');
       window._VPS.clear();
     }
-  } catch(e) { window._VPS.clear(); }
+  } catch(e) { try { showToast('⚠️ تعذّرت استعادة جلسة التاجر (رمز NET)', 'error'); } catch(_t) {} window._VPS.clear(); }
 });
 
 // ── Area options by governorate ──────────────────────────

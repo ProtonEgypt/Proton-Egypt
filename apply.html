@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
+<meta charset="UTF-8">
 <script>
 // ══ r20.2: بقاء الجلسة بعد الانتقال لتطبيق آخر ══
 // أندرويد قد يُغلق التطبيق في الخلفية ويعيد تحميله عند الرجوع، فتضيع الجلسة المحفوظة في الذاكرة/sessionStorage.
@@ -27,7 +28,6 @@
 })();
 </script>
 <script>window._MPS = window._PS('pe_member', 15 * 60 * 1000);</script>
-<meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Proton Egypt — بوابة الأعضاء</title>
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;600;700;900&family=Rajdhani:wght@500;700&display=swap" rel="stylesheet">
@@ -731,7 +731,7 @@ window.openMemberDashboard = async function(fromLogin) {
   if (!m) return;
   // r14: موافقة القواعد والتعليمات (تشمل الخصوصية) — تُطلب أول مرة وعند كل نسخة جديدة
   if (fromLogin && await window._memberTermsGate()) return;
-  try { window._MPS.set('pid', String(m.id || '')); } catch(_ps) {} // r20.2: بقاء الجلسة بعد إعادة التحميل
+  try { window._MPS.set('pid', String(m.id || '')); window._MPS.set('uid', (window._fbUid && window._fbUid()) || ''); } catch(_ps) {} // r20.2: بقاء الجلسة بعد إعادة التحميل
   startMemberInactivityWatcher();
   document.getElementById('member-auth-wrap').style.display  = 'none';
   document.getElementById('member-dashboard').style.display  = 'block';
@@ -1359,10 +1359,17 @@ _authReady.then(async function(){
   try {
     const pid = window._MPS && window._MPS.get('pid');
     if (!pid || window._memberSession) return;
+    const u0 = window._MPS.get('uid') || '', u1 = (_auth.currentUser && _auth.currentUser.uid) || '';
     const r = await window._bioApplyCompleteLogin(pid);
-    if (r && r.ok === false && r.reason === 'not_found') window._MPS.clear();
+    if (r && r.ok === false) {
+      // r20.3: تشخيص سبب فشل الاستعادة يظهر للعضو (يساعدنا في المعالجة)
+      const code = (u0 && u1 && u0 !== u1) ? 'UID' : (r.reason === 'not_found' ? 'SES' : 'NET');
+      if (code !== 'NET') window._MPS.clear();
+      showToast('⚠️ تعذّرت استعادة جلستك تلقائياً (رمز ' + code + ') — سجّل الدخول مرة أخرى', 'error');
+    }
   } catch(_r) {}
 });
+window._fbUid = function(){ try { return (_auth.currentUser && _auth.currentUser.uid) || ''; } catch(e){ return ''; } };
 </script>
 <style>
 :root{--gold:#C9A84C;--gold-dark:#9A7A32;--darker:#0A0A0A;--border:rgba(201,168,76,0.2);--text:#E8E0D0;--text-muted:#A09070;}
