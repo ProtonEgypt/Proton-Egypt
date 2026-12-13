@@ -3129,8 +3129,19 @@ const _ST_ST = {
   'confirmed':        ['✅ مؤكد — للتجهيز', '#2ecc71'],
   'shipped':          ['🚚 تم الشحن', '#64B4FF'],
   'delivered':        ['📦 تم التسليم', '#2ecc71'],
-  'cancelled':        ['❌ ملغي', '#e57373']
+  'cancelled':        ['❌ ملغي', '#e57373'],
+  'refused':          ['↩️ رُفض عند الاستلام', '#e5a54b'],
+  'return_requested': ['↩️ طلب إرجاع — راجِع', '#64B4FF'],
+  'return_approved':  ['↩️ إرجاع مقبول — بانتظار المنتج', '#F5A623'],
+  'returned':         ['✅ تم الإرجاع', '#2ecc71'],
+  'return_rejected':  ['⛔ إرجاع مرفوض', '#e57373']
 };
+// r17.1: سياسة الشحن والإرجاع — الإلغاء قبل الشحن، رفض مجاني عند الاستلام، إرجاع خلال 14 يوماً من التسليم بحالته الأصلية،
+// رسوم الشحن لا تُسترد إلا إذا كان المنتج معيباً أو غير مطابق
+const _ST_RET_DAYS = 14;
+const _ST_RET_REASONS = { defect:'المنتج به عيب', wrong_item:'غير مطابق للطلب', not_needed:'لم يعد يحتاجه (بدون عيب)' };
+const _stPaid = function(o){ return o.payMethod !== 'cod' && !!o.payRef; };
+const _stNeedsRefund = function(o){ return !o.refunded && ((o.status === 'cancelled' || o.status === 'refused') && _stPaid(o)); };
 window._stItems = []; window._stOrders = []; window._stTab = window._stTab || 'orders'; window._stFilter = window._stFilter || 'active';
 const _stMoney = function(n){ return (Number(n) || 0).toLocaleString('ar-EG') + ' ج.م'; };
 const _stMs = function(v){ const d = window._tsDate ? window._tsDate(v) : null; return d ? d.getTime() : 0; };
@@ -3173,15 +3184,21 @@ window._stLoadOrders = async function(){
   const L = document.getElementById('st-orders-list'); if (L) L.innerHTML = '<div class="loading-spinner">⏳ جارٍ التحميل…</div>';
   try { window._stOrders = await _fsGetCollection('store_orders', true); }
   catch(e) { window._stOrders = []; if (L) L.innerHTML = '<div class="st-empty">تعذّر تحميل الطلبات — تأكد من نشر آخر قواعد Firestore (r17)</div>'; window._stBadge(); return; }
+  // طلب ألغاه العضو بعد التأكيد: نعيد الكمية للمخزون مرة واحدة
+  for (const o of window._stOrders) {
+    if (o.status === 'cancelled' && o.cancelBy === 'member' && o.stockTaken) {
+      try { await _stStock(o, +1); await _fsPatch('store_orders', o.docId, { stockTaken: false }); o.stockTaken = false; } catch(_r) {}
+    }
+  }
   window._stBadge(); window._stRenderOrders();
 };
 window._stBadge = function(){
-  const n = (window._stOrders || []).filter(function(o){ return o.status === 'new' || o.status === 'payment_sent'; }).length;
+  const n = (window._stOrders || []).filter(function(o){ return o.status === 'new' || o.status === 'payment_sent' || o.status === 'return_requested' || _stNeedsRefund(o); }).length;
   try { window._setNavBadge('store-badge', n); } catch(e) { const b = document.getElementById('store-badge'); if (b) { b.textContent = n; b.style.display = n ? 'inline-flex' : 'none'; } }
   const k = document.getElementById('st-kpis'); if (!k) return;
   const os = window._stOrders || [], c = function(s){ return os.filter(function(o){ return s.indexOf(o.status) >= 0; }).length; };
   const sales = os.filter(function(o){ return o.status === 'delivered'; }).reduce(function(a, o){ return a + (Number(o.finalTotal) || Number(o.total) || 0); }, 0);
-  k.innerHTML = '<div class="sx-kpi k-warn" onclick="window._stSetFilter(\'todo\')"><b>' + c(['new','payment_sent']) + '</b><span>تحتاج إجراء</span></div>'
+  k.innerHTML = '<div class="sx-kpi k-warn" onclick="window._stSetFilter(\'todo\')"><b>' + (c(['new','payment_sent','return_requested']) + os.filter(_stNeedsRefund).length) + '</b><span>تحتاج إجراء</span></div>'
     + '<div class="sx-kpi k-gold" onclick="window._stSetFilter(\'active\')"><b>' + c(['awaiting_payment','confirmed','shipped']) + '</b><span>قيد التنفيذ</span></div>'
     + '<div class="sx-kpi k-ok" onclick="window._stSetFilter(\'done\')"><b>' + _stMoney(sales) + '</b><span>مبيعات مُسلّمة</span></div>';
 };
@@ -3190,8 +3207,8 @@ window._stRenderOrders = function(){
   const L = document.getElementById('st-orders-list'); if (!L) return;
   const flt = window._stFilter;
   document.querySelectorAll('#st-ord-flt button').forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-f') === flt); });
-  const sets = { todo:['new','payment_sent'], active:['new','payment_sent','awaiting_payment','confirmed','shipped'], done:['delivered'], cancelled:['cancelled'] };
-  const list = (window._stOrders || []).filter(function(o){ return (sets[flt] || sets.active).indexOf(o.status) >= 0; })
+  const sets = { todo:['new','payment_sent','return_requested'], active:['new','payment_sent','awaiting_payment','confirmed','shipped'], returns:['return_requested','return_approved','returned','return_rejected','refused'], done:['delivered','returned','return_rejected'], cancelled:['cancelled','refused'] };
+  const list = (window._stOrders || []).filter(function(o){ return (sets[flt] || sets.active).indexOf(o.status) >= 0 || (flt === 'todo' && _stNeedsRefund(o)); })
     .sort(function(a, b){ return _stMs(b.createdAt) - _stMs(a.createdAt); });
   if (!list.length) { L.innerHTML = '<div class="st-empty">لا توجد طلبات هنا</div>'; return; }
   const priceNow = {}; (window._stItems || []).forEach(function(i){ priceNow[i.id] = Number(i.price) || 0; });
@@ -3208,7 +3225,10 @@ window._stRenderOrders = function(){
     else if (o.status === 'awaiting_payment') acts = '<button class="btn btn-approve" onclick="window._stSetStatus(\'' + jsq(o.docId) + '\',\'confirmed\')">✅ تم استلام الدفع</button><button class="btn btn-reject" onclick="window._stCancel(\'' + jsq(o.docId) + '\')">❌ إلغاء</button>';
     else if (o.status === 'payment_sent') acts = '<button class="btn btn-approve" onclick="window._stSetStatus(\'' + jsq(o.docId) + '\',\'confirmed\')">✅ الدفع وصل</button><button class="btn btn-view" onclick="window._stPayMissing(\'' + jsq(o.docId) + '\')">↩️ لم يصل</button><button class="btn btn-reject" onclick="window._stCancel(\'' + jsq(o.docId) + '\')">❌ إلغاء</button>';
     else if (o.status === 'confirmed') acts = '<button class="btn btn-approve" onclick="window._stSetStatus(\'' + jsq(o.docId) + '\',\'shipped\')">🚚 تم الشحن</button><button class="btn btn-reject" onclick="window._stCancel(\'' + jsq(o.docId) + '\')">❌ إلغاء</button>';
-    else if (o.status === 'shipped') acts = '<button class="btn btn-approve" onclick="window._stSetStatus(\'' + jsq(o.docId) + '\',\'delivered\')">📦 تم التسليم</button>';
+    else if (o.status === 'shipped') acts = '<button class="btn btn-approve" onclick="window._stSetStatus(\'' + jsq(o.docId) + '\',\'delivered\')">📦 تم التسليم</button><button class="btn btn-view" onclick="window._stRefused(\'' + jsq(o.docId) + '\')">↩️ رُفض عند الاستلام</button>';
+    else if (o.status === 'return_requested') acts = '<button class="btn btn-approve" onclick="window._stReturnDecide(\'' + jsq(o.docId) + '\',true)">✅ قبول الإرجاع</button><button class="btn btn-reject" onclick="window._stReturnDecide(\'' + jsq(o.docId) + '\',false)">⛔ رفض</button>';
+    else if (o.status === 'return_approved') acts = '<button class="btn btn-approve" onclick="window._stReturnDone(\'' + jsq(o.docId) + '\')">📦 استلمت المرتجع ورددت المبلغ</button>';
+    if (_stNeedsRefund(o)) acts += '<button class="btn btn-approve" onclick="window._stMarkRefunded(\'' + jsq(o.docId) + '\')">💸 تم رد ' + _stMoney(Number(o.finalTotal) || Number(o.total) || 0) + '</button>';
     if (wa) acts += '<button class="btn btn-view" onclick="window.open(\'https://wa.me/2' + jsq(wa.replace(/^2/, '')) + '\',\'_blank\')">💬 واتساب</button>';
     return '<div class="st-ord"><div class="st-ord-top"><b dir="ltr">#' + esc(_stShort(o.docId)) + '</b><span style="color:' + st[1] + '">' + st[0] + '</span></div>'
       + '<div class="st-line">👤 ' + esc(o.name || '') + ' <b class="st-pid">' + esc(o.pid || '') + '</b> · 📞 <span dir="ltr">' + esc(o.phone || '') + '</span></div>'
@@ -3216,6 +3236,10 @@ window._stRenderOrders = function(){
       + '<div class="st-items">' + items + '</div>'
       + '<div class="st-line">الإجمالي: <b>' + _stMoney(o.total) + '</b>' + (fin ? ' · النهائي مع الشحن: <b>' + _stMoney(fin) + '</b>' : '') + ' · ' + esc(_ST_PAY[o.payMethod] || '') + (o.payRef ? ' · مرجع الدفع: <b dir="ltr">' + esc(o.payRef) + '</b>' : '') + '</div>'
       + (o.notes ? '<div class="st-line st-mute">📝 ' + esc(o.notes) + '</div>' : '')
+      + (o.returnReason ? '<div class="st-line">↩️ سبب الإرجاع: <b>' + esc(_ST_RET_REASONS[o.returnReason] || o.returnReason) + '</b>' + (o.returnNote ? ' — ' + esc(o.returnNote) : '') + (o.refundAmount != null ? ' · المبلغ المسترد: <b>' + _stMoney(o.refundAmount) + '</b>' : '') + '</div>' : '')
+      + (o.returnDecisionNote ? '<div class="st-line st-mute">قرار الإرجاع: ' + esc(o.returnDecisionNote) + '</div>' : '')
+      + (o.deliveredAt ? '<div class="st-line st-mute">📦 سُلّم ' + esc(new Date(_stMs(o.deliveredAt)).toLocaleDateString('ar-EG')) + ' — الإرجاع متاح حتى ' + esc(new Date(_stMs(o.deliveredAt) + _ST_RET_DAYS * 86400000).toLocaleDateString('ar-EG')) + '</div>' : '')
+      + (_stNeedsRefund(o) ? '<div class="st-line" style="color:#F5C26B">💸 مطلوب رد المبلغ المحوَّل للعضو</div>' : (o.refunded ? '<div class="st-line st-mute">💸 تم رد المبلغ</div>' : ''))
       + (o.cancelReason ? '<div class="st-line st-mute">سبب الإلغاء: ' + esc(o.cancelReason) + (o.cancelBy === 'member' ? ' (من العضو)' : '') + '</div>' : (o.status === 'cancelled' && o.cancelBy === 'member' ? '<div class="st-line st-mute">ألغاه العضو</div>' : ''))
       + '<div class="st-line st-mute">🕒 ' + esc(_stMs(o.createdAt) ? new Date(_stMs(o.createdAt)).toLocaleString('ar-EG') : '') + '</div>'
       + (acts ? '<div class="st-acts">' + acts + '</div>' : '')
@@ -3263,12 +3287,80 @@ window._stSetStatus = async function(id, st){
   if (!confirm(lbl + ' للطلب #' + _stShort(id) + '؟')) return;
   showLoading(true);
   try {
-    await _fsPatch('store_orders', id, { status: st, updatedAt: new Date() });
-    o.status = st;
-    const msg = { confirmed:['✅ تم استلام الدفع', 'طلبك #' + _stShort(id) + ' مؤكد وجارٍ تجهيزه'], shipped:['🚚 تم شحن طلبك', 'طلبك #' + _stShort(id) + ' في الطريق إليك'], delivered:['📦 تم تسليم طلبك', 'شكراً لتسوقك من متجر Proton Egypt'] }[st];
+    const _upd = { status: st, updatedAt: new Date() };
+    if (st === 'delivered') _upd.deliveredAt = new Date();
+    await _fsPatch('store_orders', id, _upd);
+    Object.assign(o, _upd);
+    const msg = { confirmed:['✅ تم استلام الدفع', 'طلبك #' + _stShort(id) + ' مؤكد وجارٍ تجهيزه'], shipped:['🚚 تم شحن طلبك', 'طلبك #' + _stShort(id) + ' في الطريق إليك'], delivered:['📦 تم تسليم طلبك', 'شكراً لتسوقك من متجر Proton Egypt — يمكنك طلب الإرجاع خلال ' + _ST_RET_DAYS + ' يوماً بحالته الأصلية'] }[st];
     if (msg) await _stNotify(o, msg[0], msg[1]);
     try { await logActivity('تحديث طلب متجر', _stShort(id), st); } catch(_l) {}
     showToast('✅ تم التحديث', 'success');
+  } catch(e) { showToast('خطأ: ' + e.message, 'error'); }
+  showLoading(false); window._stBadge(); window._stRenderOrders();
+};
+// r17.1: رفض الاستلام أمام المندوب = إرجاع مجاني (يعود المخزون، ويُرد المحوَّل كاملاً)
+window._stRefused = async function(id){
+  const o = (window._stOrders || []).find(function(x){ return x.docId === id; }); if (!o) return;
+  const r = prompt('تسجيل رفض العضو للطلب #' + _stShort(id) + ' عند الاستلام (إرجاع مجاني).\nاكتب ملاحظة (اختياري):', '');
+  if (r === null) return;
+  showLoading(true);
+  try {
+    await _fsPatch('store_orders', id, { status: 'refused', returnDecisionNote: String(r).slice(0, 200), stockTaken: false, updatedAt: new Date() });
+    if (o.stockTaken) await _stStock(o, +1);
+    Object.assign(o, { status: 'refused', returnDecisionNote: r, stockTaken: false });
+    await _stNotify(o, '↩️ تم تسجيل رفض الاستلام', 'أُرجع طلبك #' + _stShort(id) + ' بدون أي رسوم' + (_stPaid(o) ? ' — وسيُرد المبلغ المحوَّل كاملاً' : ''));
+    try { await logActivity('رفض استلام طلب متجر', _stShort(id), r); } catch(_l) {}
+    showToast('تم التسجيل', 'success');
+  } catch(e) { showToast('خطأ: ' + e.message, 'error'); }
+  showLoading(false); window._stBadge(); window._stRenderOrders();
+};
+window._stReturnDecide = async function(id, ok){
+  const o = (window._stOrders || []).find(function(x){ return x.docId === id; }); if (!o) return;
+  const fin = Number(o.finalTotal) || Number(o.total) || 0, ship = Number(o.shipFee) || 0;
+  let upd;
+  if (ok) {
+    const sug = o.returnReason === 'not_needed' ? Math.max(0, fin - ship) : fin;
+    const a = prompt('قبول إرجاع الطلب #' + _stShort(id) + '\nالسبب: ' + (_ST_RET_REASONS[o.returnReason] || '') + '\n' + (o.returnReason === 'not_needed' ? 'بدون عيب → رسوم الشحن (' + ship + ') غير مستردة.' : 'عيب/عدم مطابقة → يُرد المبلغ كاملاً بما فيه الشحن.') + '\n\nالمبلغ الذي سيُرد (ج.م):', String(sug));
+    if (a === null) return;
+    const note = prompt('تعليمات للعضو لتسليم المنتج (اختياري):', 'سيتواصل معك المندوب لاستلام المنتج بحالته الأصلية') || '';
+    upd = { status: 'return_approved', refundAmount: Math.max(0, parseInt(String(a).replace(/\D/g, '')) || 0), returnDecisionNote: String(note).slice(0, 200), updatedAt: new Date() };
+  } else {
+    const r = prompt('رفض طلب الإرجاع — اكتب السبب (يظهر للعضو):', 'المنتج ليس بحالته الأصلية');
+    if (r === null) return;
+    upd = { status: 'return_rejected', returnDecisionNote: String(r).slice(0, 200), updatedAt: new Date() };
+  }
+  showLoading(true);
+  try {
+    await _fsPatch('store_orders', id, upd); Object.assign(o, upd);
+    await _stNotify(o, ok ? '✅ تمت الموافقة على الإرجاع' : '⛔ تم رفض طلب الإرجاع', ok ? ('المبلغ الذي سيُرد ' + _stMoney(upd.refundAmount) + ' — ' + upd.returnDecisionNote) : upd.returnDecisionNote);
+    try { await logActivity(ok ? 'قبول إرجاع متجر' : 'رفض إرجاع متجر', _stShort(id), upd.returnDecisionNote); } catch(_l) {}
+    showToast('✅ تم الحفظ', 'success');
+  } catch(e) { showToast('خطأ: ' + e.message, 'error'); }
+  showLoading(false); window._stBadge(); window._stRenderOrders();
+};
+window._stReturnDone = async function(id){
+  const o = (window._stOrders || []).find(function(x){ return x.docId === id; }); if (!o) return;
+  if (!confirm('تأكيد: استلمت المنتج المرتجع للطلب #' + _stShort(id) + ' ورددت ' + _stMoney(o.refundAmount || 0) + ' للعضو؟')) return;
+  const back = confirm('هل المنتج سليم؟ اضغط «موافق» لإعادة الكمية للمخزون، أو «إلغاء» لعدم إعادتها.');
+  showLoading(true);
+  try {
+    await _fsPatch('store_orders', id, { status: 'returned', refunded: true, updatedAt: new Date() });
+    if (back) await _stStock(o, +1);
+    Object.assign(o, { status: 'returned', refunded: true });
+    await _stNotify(o, '✅ تم الإرجاع ورد المبلغ', 'تم استلام المرتجع ورد ' + _stMoney(o.refundAmount || 0));
+    try { await logActivity('إتمام إرجاع متجر', _stShort(id), String(o.refundAmount || 0)); } catch(_l) {}
+    showToast('✅ تم', 'success');
+  } catch(e) { showToast('خطأ: ' + e.message, 'error'); }
+  showLoading(false); window._stBadge(); window._stRenderOrders();
+};
+window._stMarkRefunded = async function(id){
+  const o = (window._stOrders || []).find(function(x){ return x.docId === id; }); if (!o) return;
+  if (!confirm('تأكيد أنك رددت المبلغ المحوَّل للعضو ' + (o.pid || '') + '؟')) return;
+  showLoading(true);
+  try {
+    await _fsPatch('store_orders', id, { refunded: true, updatedAt: new Date() }); o.refunded = true;
+    await _stNotify(o, '💸 تم رد المبلغ', 'تم رد مبلغ طلبك #' + _stShort(id));
+    showToast('✅ تم', 'success');
   } catch(e) { showToast('خطأ: ' + e.message, 'error'); }
   showLoading(false); window._stBadge(); window._stRenderOrders();
 };
@@ -4501,7 +4593,7 @@ nav{position:sticky;top:0;z-index:100;background:rgba(10,10,10,0.92);backdrop-fi
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r17 · 2026-12-13</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r17.1 · 2026-12-13</div>
         </div>
 
         <div class="dv-sec">
@@ -5091,6 +5183,7 @@ select.dv-input{background:#17121f;}
         <div class="st-flt" id="st-ord-flt">
           <button data-f="todo" onclick="window._stSetFilter('todo')">تحتاج إجراء</button>
           <button data-f="active" onclick="window._stSetFilter('active')">الجارية</button>
+          <button data-f="returns" onclick="window._stSetFilter('returns')">الإرجاع</button>
           <button data-f="done" onclick="window._stSetFilter('done')">المُسلّمة</button>
           <button data-f="cancelled" onclick="window._stSetFilter('cancelled')">الملغاة</button>
         </div>
@@ -5109,6 +5202,10 @@ select.dv-input{background:#17121f;}
         <div class="plc">
           <div class="plc-head"><div class="plc-ic">💳</div><div><div class="plc-t">بيانات الدفع</div><div class="plc-s">تُستخدم نفس «بيانات الدفع» المحفوظة في الاشتراكات ← الإعدادات</div></div></div>
           <div class="st-mute" style="line-height:1.9">مسار الطلب: العضو يطلب ← تؤكد أنت التوفر وتضيف الشحن (يُخصم المخزون) ← إنستاباي/فودافون: العضو يدفع ويرسل رقم العملية فتؤكد الاستلام · عند الاستلام: يُجهّز مباشرة ← تم الشحن ← تم التسليم. إلغاء طلب مؤكد يعيد الكمية للمخزون.</div>
+        </div>
+        <div class="plc">
+          <div class="plc-head"><div class="plc-ic">↩️</div><div><div class="plc-t">سياسة الشحن والإرجاع (تظهر للأعضاء)</div><div class="plc-s">يوافق عليها العضو إلزامياً قبل كل طلب</div></div></div>
+          <div class="st-mute" style="line-height:1.95">• <b>الإلغاء:</b> متاح للعضو في أي وقت قبل الشحن (مراجعة / انتظار الدفع / التجهيز) — المحوَّل يُرد كاملاً، والمخزون يعود تلقائياً.<br>• <b>المعاينة عند الاستلام:</b> الرفض أمام المندوب مجاني ← زر «↩️ رُفض عند الاستلام».<br>• <b>الإرجاع:</b> خلال 14 يوماً من التسليم بحالته الأصلية فقط (القواعد ترفض بعدها).<br>• <b>الشحن:</b> لا يُسترد عند الإرجاع بدون عيب، ويُسترد إذا كان المنتج معيباً أو غير مطابق.</div>
         </div>
       </div>
     </div>
@@ -5907,7 +6004,7 @@ window.loadStatistics = async function() {
 const FIRESTORE_RULES_TEMPLATE = `rules_version = '2';
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r17, 2026-12-13)
+// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r17.1, 2026-12-13)
 // مجانية بالكامل (خطة Spark): لا Cloud Functions ولا أي خدمة مدفوعة.
 //
 // الفكرة:
@@ -6318,8 +6415,16 @@ service cloud.firestore {
         && request.resource.data.name is string && request.resource.data.name.size() <= 80;
       allow update: if isAdmin() || isStaff()
         || (isMember() && resource.data.mdoc == mSess().docId
-            && ((resource.data.status == 'new' && request.resource.data.status == 'cancelled'
+            && ((resource.data.status in ['new', 'awaiting_payment', 'payment_sent', 'confirmed']
+                  && request.resource.data.status == 'cancelled'
                   && onlyChanged(['status', 'cancelBy', 'updatedAt']) && request.resource.data.cancelBy == 'member')
+                // r17.1: إرجاع خلال 14 يوماً من التسليم
+                || (resource.data.status == 'delivered' && request.resource.data.status == 'return_requested'
+                  && request.time < resource.data.get('deliveredAt', resource.data.updatedAt) + duration.value(14, 'd')
+                  && onlyChanged(['status', 'returnReason', 'returnNote', 'returnAt', 'updatedAt'])
+                  && request.resource.data.returnReason in ['defect', 'wrong_item', 'not_needed']
+                  && request.resource.data.returnNote is string && request.resource.data.returnNote.size() <= 300
+                  && request.resource.data.returnAt == request.time)
                 || (resource.data.status == 'awaiting_payment' && request.resource.data.status == 'payment_sent'
                   && onlyChanged(['status', 'payRef', 'updatedAt'])
                   && request.resource.data.payRef is string

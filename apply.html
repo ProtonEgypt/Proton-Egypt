@@ -649,6 +649,12 @@ window._storeApi = {
     const m = window._memberSession || {};
     try { sendNotification('admin','🛒 إلغاء طلب من العضو', (m.id || '') + ' ألغى طلب المتجر ' + id.slice(-6).toUpperCase(), { type:'store_order', orderId: id }); } catch(_n) {}
   },
+  // r17.1: طلب إرجاع خلال 14 يوماً من التسليم (القواعد تتحقق من المدة)
+  requestReturn: async function(id, reason, note) {
+    await updateDoc(doc(db,'store_orders',id), { status:'return_requested', returnReason: reason, returnNote: String(note || '').slice(0,300), returnAt: serverTimestamp(), updatedAt: serverTimestamp() });
+    const m = window._memberSession || {};
+    try { sendNotification('admin','↩️ طلب إرجاع من المتجر', (m.id || '') + ' طلب إرجاع الطلب ' + id.slice(-6).toUpperCase(), { type:'store_order', orderId: id }); } catch(_n) {}
+  },
   sendPay: async function(id, ref) {
     await updateDoc(doc(db,'store_orders',id), { status:'payment_sent', payRef: String(ref).slice(0,60), updatedAt: serverTimestamp() });
     const m = window._memberSession || {};
@@ -3272,8 +3278,26 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
     'confirmed':        { t:'✅ مؤكد — جارٍ التجهيز', c:'#2ecc71' },
     'shipped':          { t:'🚚 تم الشحن — في الطريق إليك', c:'#64B4FF' },
     'delivered':        { t:'📦 تم التسليم', c:'#2ecc71' },
-    'cancelled':        { t:'❌ ملغي', c:'#e57373' }
+    'cancelled':        { t:'❌ ملغي', c:'#e57373' },
+    'refused':          { t:'↩️ رُفض عند الاستلام — أُرجع مجاناً', c:'#e5a54b' },
+    'return_requested': { t:'↩️ طلب إرجاع — قيد المراجعة', c:'#64B4FF' },
+    'return_approved':  { t:'↩️ تمت الموافقة على الإرجاع', c:'#F5A623' },
+    'returned':         { t:'✅ تم الإرجاع ورد المبلغ', c:'#2ecc71' },
+    'return_rejected':  { t:'⛔ رُفض طلب الإرجاع', c:'#e57373' }
   };
+  var RET_DAYS = 14;
+  var RET_REASONS = { defect:'المنتج به عيب', wrong_item:'المنتج غير مطابق للطلب', not_needed:'لم أعد أحتاجه / تغيير رأي' };
+  var CANCELABLE = ['new','awaiting_payment','payment_sent','confirmed'];
+  // r17.1: سياسة الشحن والإرجاع — نفس النص في القواعد والتعليمات (القسم 5)
+  var POLICY = [
+    ['🚫','إلغاء الطلب','يمكنك إلغاء طلبك في أي وقت قبل شحنه (أثناء المراجعة أو انتظار الدفع أو التجهيز). إذا كنت دفعت بالتحويل يُرد لك المبلغ كاملاً. بعد الشحن لا يمكن الإلغاء.'],
+    ['🔍','المعاينة عند الاستلام','افحص المنتج أمام المندوب قبل الاستلام. يمكنك رفضه وإرجاعه مجاناً في نفس اللحظة دون أي رسوم.'],
+    ['↩️','الإرجاع بعد الاستلام','خلال ' + RET_DAYS + ' يوماً من تاريخ التسليم فقط، بشرط أن يكون المنتج بحالته الأصلية: غير مُركّب وغير مستخدم وبعبوته ومرفقاته. بعد هذه المدة لا يُقبل الإرجاع.'],
+    ['🚚','رسوم الشحن','لا تُسترد رسوم الشحن عند الإرجاع إذا لم يكن بالمنتج أي عيب. إذا كان المنتج معيباً أو غير مطابق للطلب يُسترد المبلغ كاملاً بما فيه الشحن.'],
+    ['💸','رد المبلغ','تراجع الإدارة طلب الإرجاع وتحدد طريقة تسليم المنتج، ويُرد المبلغ بعد استلامه وفحصه.']
+  ];
+  function policyHtml(){ return '<div class="mst-pol">' + POLICY.map(function(p){ return '<div class="mst-pol-i"><span>' + p[0] + '</span><div><b>' + p[1] + '</b><p>' + p[2] + '</p></div></div>'; }).join('') + '</div>'; }
+  function msOf(v){ return !v ? 0 : (v.toMillis ? v.toMillis() : new Date(v).getTime() || 0); }
   var GOVS = ['القاهرة','الجيزة','الإسكندرية','القليوبية','الشرقية','الدقهلية','الغربية','المنوفية','البحيرة','كفر الشيخ','دمياط','بورسعيد','الإسماعيلية','السويس','الفيوم','بني سويف','المنيا','أسيوط','سوهاج','قنا','الأقصر','أسوان','البحر الأحمر','مطروح','الوادي الجديد','شمال سيناء','جنوب سيناء'];
   var S = { items: [], cat: 'الكل', q: '', cart: {}, view: 'shop', orders: null, plans: null, loaded: false };
   var CART_KEY = 'pe_store_cart_v1';
@@ -3314,6 +3338,7 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
     r.innerHTML =
       '<div class="mst-top">'
       + '<div class="mst-seg"><button id="mst-tab-shop" class="on" onclick="window._mstView(\'shop\')">🛒 المنتجات</button><button id="mst-tab-orders" onclick="window._mstView(\'orders\')">📦 طلباتي من المتجر</button></div>'
+      + '<button class="mst-polbtn" onclick="window._mstPolicy()">📋 سياسة الشحن والإرجاع</button>'
       + '</div>'
       + '<div id="mst-shop">'
       + '<input id="mst-q" class="mst-search" placeholder="🔍 ابحث باسم القطعة أو رقمها…" oninput="window._mstSearch(this.value)">'
@@ -3395,6 +3420,7 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
     o.style.display = 'flex';
   }
   window._mstClose = function(){ var o = $('mst-sheet'); if (o) o.style.display = 'none'; };
+  window._mstPolicy = function(){ sheet('<div class="mst-dname">📋 سياسة الشحن والإرجاع</div>' + policyHtml() + '<button class="submit-btn" onclick="window._mstClose()">فهمت</button>'); };
 
   // ── تفاصيل المنتج ──
   window._mstOpenItem = async function(id){
@@ -3437,12 +3463,15 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
       + Object.keys(PAY).map(function(k, i){ return '<label><input type="radio" name="mst-pay" value="' + k + '"' + (i === 0 ? ' checked' : '') + '> ' + PAY[k] + '</label>'; }).join('')
       + '</div>'
       + '<label>ملاحظات (اختياري)</label><textarea id="mst-notes" rows="2" maxlength="300" placeholder="مثال: موديل السيارة وسنة الصنع للتأكد من المطابقة"></textarea>'
-      + '<div class="mst-note">ستراجع الإدارة الطلب وتؤكد توفر القطع وتكلفة الشحن قبل الدفع. بإرسال الطلب أنت توافق على قسم «متجر قطع الغيار» في القواعد والتعليمات.</div>'
+      + '<div class="mst-note">ستراجع الإدارة الطلب وتؤكد توفر القطع وتكلفة الشحن قبل الدفع.</div>'
+      + '<div class="mst-polmini"><b>ملخص سياسة الشحن والإرجاع</b>• الإلغاء متاح حتى قبل الشحن.<br>• افحص المنتج عند الاستلام — الرفض في نفس اللحظة مجاني.<br>• الإرجاع خلال ' + RET_DAYS + ' يوماً من التسليم بحالته الأصلية فقط.<br>• رسوم الشحن لا تُسترد إلا إذا كان المنتج معيباً أو غير مطابق.<br><a onclick="window._mstPolicyInline()">عرض السياسة كاملة</a><div id="mst-pol-inline" style="display:none"></div></div>'
+      + '<label class="mst-agree"><input type="checkbox" id="mst-agree"> قرأت وأوافق على سياسة الشحن والإرجاع والقواعد والتعليمات</label>'
       + '<div id="mst-err" class="mst-err"></div>'
       + '<button class="submit-btn" id="mst-send" onclick="window._mstSubmit()">📨 إرسال الطلب</button>'
       + '<button class="mst-clear" onclick="window._mstClearCart()">🗑️ إفراغ السلة</button>'
       + '</div>');
   };
+  window._mstPolicyInline = function(){ var b = $('mst-pol-inline'); if (!b) return; b.innerHTML = policyHtml(); b.style.display = b.style.display === 'none' ? 'block' : 'none'; };
   window._mstCq = function(id, d){
     var it = S.items.find(function(x){ return x.id === id; }); if (!it) return;
     var v = (parseInt(S.cart[id]) || 0) + d;
@@ -3462,6 +3491,7 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
     if (!/^01[0-9]{9}$/.test(phone)) { err('⚠️ رقم الموبايل يجب أن يكون 11 رقماً ويبدأ بـ 01'); return; }
     if (!gov) { err('⚠️ اختر المحافظة'); return; }
     if (addr.length < 5) { err('⚠️ اكتب العنوان بالتفصيل'); return; }
+    if (!($('mst-agree') || {}).checked) { err('⚠️ يجب الموافقة على سياسة الشحن والإرجاع'); return; }
     var items = lines.map(function(l){ return { id: l.it.id, name: String(l.it.name).slice(0,100), price: Number(l.it.price) || 0, qty: l.qty }; });
     var total = items.reduce(function(a, x){ return a + x.price * x.qty; }, 0);
     var b = $('mst-send'); b.disabled = true; b.textContent = '⏳ جارٍ الإرسال…'; err('');
@@ -3497,24 +3527,78 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
           + '<div class="mst-ord-items">' + (o.items || []).map(function(x){ return _e(x.name) + ' × ' + (parseInt(x.qty) || 1); }).join('<br>') + '</div>'
           + '<div class="mst-ord-sum">' + (fin ? 'الإجمالي النهائي: <b>' + money(fin) + '</b>' + (Number(o.shipFee) ? ' <small>(شامل شحن ' + money(o.shipFee) + ')</small>' : '') : 'الإجمالي: <b>' + money(o.total) + '</b> <small>+ الشحن بعد التأكيد</small>') + ' · ' + _e(PAY[o.payMethod] || '') + '</div>'
           + (o.adminNote ? '<div class="mst-ord-note">📝 ' + _e(o.adminNote) + '</div>' : '')
-          + (o.status === 'cancelled' && o.cancelReason ? '<div class="mst-ord-note">سبب الإلغاء: ' + _e(o.cancelReason) + '</div>' : '');
+          + (o.status === 'cancelled' && o.cancelReason ? '<div class="mst-ord-note">سبب الإلغاء: ' + _e(o.cancelReason) + '</div>' : '')
+          + hint(o);
         if (o.status === 'awaiting_payment') {
           h += '<div class="mst-paybox"><div>حوّل <b>' + money(fin || o.total) + '</b> عبر ' + _e(PAY[o.payMethod] || '') + ' إلى:</div>'
             + '<pre>' + _e((S.plans && S.plans.payInfo) || 'تواصل مع الإدارة لبيانات الدفع') + '</pre>'
             + '<input id="mst-ref-' + _e(o.id) + '" maxlength="60" placeholder="رقم العملية / رقم المحوِّل منه">'
             + '<button class="submit-btn" onclick="window._mstPay(\'' + _e(o.id) + '\')">✅ تم الدفع</button></div>';
         }
-        if (o.status === 'new') h += '<button class="mst-cancel" onclick="window._mstCancel(\'' + _e(o.id) + '\')">إلغاء الطلب</button>';
+        if (CANCELABLE.indexOf(o.status) >= 0) h += '<button class="mst-cancel" onclick="window._mstCancel(\'' + _e(o.id) + '\')">إلغاء الطلب</button>';
+        if (o.status === 'delivered' && retLeft(o) > 0) h += '<button class="mst-ret" onclick="window._mstReturn(\'' + _e(o.id) + '\')">↩️ طلب إرجاع</button>';
         return h + '</div>';
       }).join('');
     } catch(e) {
       box.innerHTML = '<div class="mst-empty">تعذّر تحميل الطلبات — أعد المحاولة</div>';
     }
   };
+  function delivMs(o){ return msOf(o.deliveredAt) || (o.status === 'delivered' ? msOf(o.updatedAt) : 0); }
+  function retLeft(o){ var d = delivMs(o); return d ? (d + RET_DAYS * 86400000 - Date.now()) : 0; }
+  function paidByTransfer(o){ return o.payMethod !== 'cod' && (o.status === 'payment_sent' || o.status === 'confirmed' || !!o.payRef); }
+  function hint(o){
+    var t = '';
+    var fin = Number(o.finalTotal) || Number(o.total) || 0, ship = Number(o.shipFee) || 0;
+    if (CANCELABLE.indexOf(o.status) >= 0) t = 'يمكنك إلغاء الطلب في أي وقت قبل شحنه' + (paidByTransfer(o) ? ' — ويُرد لك المبلغ كاملاً.' : '.');
+    else if (o.status === 'shipped') t = '🔍 عند الاستلام افحص المنتج أمام المندوب — يمكنك رفضه وإرجاعه مجاناً في نفس اللحظة. بعد الشحن لا يمكن الإلغاء.';
+    else if (o.status === 'delivered') {
+      var left = retLeft(o), d = delivMs(o);
+      t = left > 0 ? ('↩️ يمكنك طلب الإرجاع حتى ' + new Date(d + RET_DAYS * 86400000).toLocaleDateString('ar-EG') + ' (متبقي ' + Math.ceil(left / 86400000) + ' يوم) بشرط أن يكون المنتج بحالته الأصلية. رسوم الشحن لا تُسترد إلا إذا كان المنتج معيباً أو غير مطابق.')
+                   : 'انتهت مدة الإرجاع (' + RET_DAYS + ' يوماً من التسليم).';
+    }
+    else if (o.status === 'return_requested') t = 'سبب الإرجاع: ' + _e(RET_REASONS[o.returnReason] || '') + ' — ستراجع الإدارة الطلب وتتواصل معك.';
+    else if (o.status === 'return_approved') t = 'سلّم المنتج بحالته الأصلية بعبوته ومرفقاته حسب تعليمات الإدارة. المبلغ المتوقع رده: <b>' + money(o.refundAmount != null ? o.refundAmount : (o.returnReason === 'not_needed' ? fin - ship : fin)) + '</b>' + (o.returnReason === 'not_needed' && ship ? ' (بدون رسوم الشحن ' + money(ship) + ')' : '');
+    else if (o.status === 'returned') t = 'تم استلام المرتجع — المبلغ المسترد: <b>' + money(o.refundAmount || 0) + '</b>';
+    else if (o.status === 'return_rejected') t = 'سبب الرفض: ' + _e(o.returnDecisionNote || '—');
+    else if (o.status === 'refused') t = 'تم رفض الطلب عند الاستلام وإرجاعه بدون أي رسوم.';
+    else if (o.status === 'cancelled' && o.cancelBy === 'member' && o.payRef) t = 'سيتم رد المبلغ المحوَّل كاملاً — تابع مع الإدارة.';
+    if (o.refunded && o.status !== 'returned') t += (t ? '<br>' : '') + '💸 تم رد المبلغ';
+    return t ? '<div class="mst-hint">' + t + '</div>' : '';
+  }
+  window._mstReturn = function(id){
+    var o = (S.orders || []).find(function(x){ return x.id === id; }); if (!o) return;
+    sheet('<div class="mst-dname">↩️ طلب إرجاع #' + _e(id.slice(-6).toUpperCase()) + '</div>'
+      + '<div class="mst-hint" style="margin-bottom:10px">الإرجاع خلال ' + RET_DAYS + ' يوماً من التسليم بشرط أن يكون المنتج بحالته الأصلية: غير مُركّب وغير مستخدم وبعبوته ومرفقاته.</div>'
+      + '<div class="mst-form"><label>سبب الإرجاع</label><div class="mst-pay">'
+      + Object.keys(RET_REASONS).map(function(k, i){ return '<label><input type="radio" name="mst-rr" value="' + k + '"' + (i === 0 ? ' checked' : '') + ' onchange="window._mstRetCalc()"> ' + RET_REASONS[k] + '</label>'; }).join('')
+      + '</div><div id="mst-rcalc" class="mst-hint" style="margin-top:10px"></div>'
+      + '<label>التفاصيل</label><textarea id="mst-rnote" rows="3" maxlength="300" placeholder="صف المشكلة أو سبب الإرجاع"></textarea>'
+      + '<label class="mst-agree"><input type="checkbox" id="mst-ragree"> أتعهد بأن المنتج بحالته الأصلية ولم يُركّب أو يُستخدم</label>'
+      + '<div id="mst-rerr" class="mst-err"></div>'
+      + '<button class="submit-btn" id="mst-rsend" onclick="window._mstReturnSend(\'' + _e(id) + '\')">📨 إرسال طلب الإرجاع</button></div>');
+    window._mstRetCalc = function(){
+      var r = (document.querySelector('input[name="mst-rr"]:checked') || {}).value;
+      var fin = Number(o.finalTotal) || Number(o.total) || 0, ship = Number(o.shipFee) || 0;
+      $('mst-rcalc').innerHTML = r === 'not_needed'
+        ? 'المبلغ المتوقع رده: <b>' + money(fin - ship) + '</b> — رسوم الشحن ' + money(ship) + ' غير مستردة لأن المنتج بدون عيب.'
+        : 'المبلغ المتوقع رده: <b>' + money(fin) + '</b> كاملاً بما فيه الشحن، بعد تأكد الإدارة من العيب أو عدم المطابقة.';
+    };
+    window._mstRetCalc();
+  };
+  window._mstReturnSend = async function(id){
+    var e = $('mst-rerr'), say = function(m){ e.textContent = m; e.style.display = m ? 'block' : 'none'; };
+    var r = (document.querySelector('input[name="mst-rr"]:checked') || {}).value, note = String($('mst-rnote').value || '').trim();
+    if (!$('mst-ragree').checked) { say('⚠️ يجب التعهد بأن المنتج بحالته الأصلية'); return; }
+    if (r !== 'not_needed' && note.length < 5) { say('⚠️ صف العيب أو عدم المطابقة'); return; }
+    var b = $('mst-rsend'); b.disabled = true; b.textContent = '⏳ جارٍ الإرسال…'; say('');
+    try { await window._storeApi.requestReturn(id, r, note); window._mstClose(); toast('✅ تم إرسال طلب الإرجاع'); window._mstLoadOrders(); }
+    catch(err) { say(/permission/i.test(String(err && (err.code || err.message))) ? '⛔ لا يمكن الإرجاع — انتهت مدة الـ ' + RET_DAYS + ' يوماً أو تغيّرت حالة الطلب' : '⚠️ تعذّر الإرسال — أعد المحاولة'); b.disabled = false; b.textContent = '📨 إرسال طلب الإرجاع'; }
+  };
   window._mstCancel = async function(id){
-    if (!confirm('إلغاء هذا الطلب؟')) return;
+    var _o = (S.orders || []).find(function(x){ return x.id === id; });
+    if (!confirm('إلغاء هذا الطلب؟' + (_o && paidByTransfer(_o) ? '\nسيتم رد المبلغ المحوَّل كاملاً بعد مراجعة الإدارة.' : ''))) return;
     try { await window._storeApi.cancel(id); toast('تم إلغاء الطلب'); window._mstLoadOrders(); }
-    catch(e) { toast('⚠️ تعذّر الإلغاء — ربما أكدته الإدارة بالفعل', 'error'); window._mstLoadOrders(); }
+    catch(e) { toast('⚠️ تعذّر الإلغاء — ربما تم شحن الطلب بالفعل', 'error'); window._mstLoadOrders(); }
   };
   window._mstPay = async function(id){
     var ref = String(($('mst-ref-' + id) || {}).value || '').trim();
@@ -3594,6 +3678,17 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
 .mst-paybox{margin-top:10px;padding:12px;border-radius:14px;background:rgba(245,166,35,.06);border:1px solid rgba(245,166,35,.3);font-size:12.5px;color:#eee}
 .mst-paybox pre{white-space:pre-wrap;font-family:'Cairo',sans-serif;background:#0b0b0b;border-radius:10px;padding:10px;margin:8px 0;color:#E2C472;font-size:13px}
 .mst-paybox .submit-btn{margin-top:8px;padding:12px}
+.mst-polbtn{width:100%;margin:-4px 0 12px;padding:9px;border-radius:12px;border:1px dashed rgba(201,168,76,.35);background:transparent;color:#C9A84C;font-family:'Cairo',sans-serif;font-size:12.5px;font-weight:800;cursor:pointer}
+.mst-pol{display:grid;gap:8px;margin:8px 0 14px}
+.mst-pol-i{display:flex;gap:10px;align-items:flex-start;padding:11px 12px;border-radius:14px;background:rgba(255,255,255,.03);border:1px solid rgba(201,168,76,.14)}
+.mst-pol-i>span{font-size:20px;line-height:1.4}.mst-pol-i b{display:block;font-size:13.5px;color:#EDE0C4;margin-bottom:3px}.mst-pol-i p{margin:0;font-size:12.5px;color:rgba(237,224,196,.75);line-height:1.85}
+.mst-polmini{font-size:12px;color:rgba(237,224,196,.75);line-height:1.9;background:rgba(201,168,76,.05);border:1px solid rgba(201,168,76,.18);border-radius:12px;padding:10px 12px;margin-bottom:10px}
+.mst-polmini b{display:block;color:#E2C472;margin-bottom:2px}.mst-polmini a{color:#E2C472;text-decoration:underline;cursor:pointer;font-weight:800}
+.mst-agree{display:flex !important;gap:8px;align-items:flex-start;font-size:12.5px !important;color:#ddd !important;font-weight:700 !important;line-height:1.7;margin:4px 0 12px !important;cursor:pointer}
+.mst-agree input{width:auto !important;margin-top:4px;accent-color:#C9A84C}
+.mst-hint{font-size:12px;color:rgba(237,224,196,.8);line-height:1.85;margin-top:8px;padding:8px 10px;border-radius:10px;background:rgba(100,180,255,.06);border:1px solid rgba(100,180,255,.18)}
+.mst-hint b{color:#E2C472}
+.mst-ret{width:100%;margin-top:8px;padding:11px;border-radius:13px;border:1px solid rgba(201,168,76,.4);background:rgba(201,168,76,.08);color:#E2C472;font-family:'Cairo',sans-serif;font-size:13px;font-weight:800;cursor:pointer}
 </style>
 </body>
 </html>
