@@ -4541,7 +4541,9 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
       window._mktClose(); toast('✅ تم إرسال إعلانك للمراجعة — سيُنشر بعد موافقة الإدارة'); M.view = 'mine'; window._mktLoad(false);
     } catch(err) {
       b.disabled = false; b.textContent = '📨 إرسال الإعلان للمراجعة';
-      say(/permission/i.test(String(err && (err.code || err.message))) ? '⛔ لا يمكن النشر — تأكد أن اشتراكك ساري وأن السوق مفعّل، أو أنك لم تتجاوز عدد الإعلانات' : '⚠️ تعذّر رفع الإعلان — قد تكون الصور كبيرة، جرّب صوراً أقل');
+      var _ec = String(err && (err.code || err.message) || '');
+      say(/permission/i.test(_ec) ? '⛔ لا يمكن النشر — تأكد أن اشتراكك ساري وأن السوق مفعّل، أو أنك لم تتجاوز عدد الإعلانات (رمز PERM-' + String(id).slice(-1) + ')'
+        : (/exceed|size|too large|invalid-argument/i.test(_ec) ? '⚠️ حجم الصور كبير — احذف صورة أو اثنتين وأعد المحاولة (رمز SIZE)' : '⚠️ تعذّر رفع الإعلان (' + _ec.slice(0, 60) + ')'));
     }
   };
 

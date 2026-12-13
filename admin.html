@@ -4208,7 +4208,10 @@ window.loadMarketPage = async function(){
   if (ss) ss.innerHTML = f.market ? '<span style="color:#2ecc71">● السوق ظاهر للأعضاء والزوار</span>' : '<span style="color:#e5a54b">● السوق مخفي — يمكنك التجربة ثم تفعيله من «⚙️ الإعدادات» هنا</span>';
   const tg = document.getElementById('mk-toggle'); if (tg) tg.checked = !!f.market;
   document.querySelectorAll('#page-market .admin-only').forEach(function(el){ el.classList.toggle('role-hidden', window._currentRole !== 'admin'); });
-  try { window._mkCfg = (await _fsGetDocRaw('app_config','market')) || {}; } catch(e) { window._mkCfg = {}; }
+  let _cfg = null; try { _cfg = await _fsGetDocRaw('app_config','market'); } catch(e) {}
+  // r21.2: إنشاء الإعدادات الافتراضية تلقائياً إن لم تُحفظ بعد (عدد الإعلانات 2 · المدة 30 يوماً)
+  if (!_cfg && window._currentRole === 'admin') { _cfg = { adSlots: 2, adDays: 30, updatedAt: new Date() }; try { await _fsSet('app_config','market', _cfg); } catch(_s) {} }
+  window._mkCfg = _cfg || {};
   const c = window._mkCfg; const s1 = document.getElementById('mk-slots'), s2 = document.getElementById('mk-days');
   if (s1) s1.value = c.adSlots != null ? c.adSlots : 2; if (s2) s2.value = c.adDays || 30;
   await window._mkLoad();
@@ -5486,7 +5489,7 @@ nav{position:sticky;top:0;z-index:100;background:rgba(10,10,10,0.92);backdrop-fi
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r21 · 2026-12-13</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r21.2 · 2026-12-14</div>
         </div>
 
         <div class="dv-sec">
@@ -7062,7 +7065,7 @@ window.loadStatistics = async function() {
 const FIRESTORE_RULES_TEMPLATE = `rules_version = '2';
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r21, 2026-12-13)
+// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r21.2, 2026-12-14)
 // مجانية بالكامل (خطة Spark): لا Cloud Functions ولا أي خدمة مدفوعة.
 //
 // الفكرة:
@@ -7162,10 +7165,21 @@ service cloud.firestore {
     function adPriceOk(p) {
       return p is int && p >= 10000 && p <= 20000000;
     }
+    function mktCfg() {
+      return exists(/databases/$(database)/documents/app_config/market)
+        ? get(/databases/$(database)/documents/app_config/market).data : {};
+    }
+    function adSlotNo(id) {
+      return id.split('_')[id.split('_').size() - 1];
+    }
+    function adOwnId(id) {
+      return id.split('_').size() >= 2
+        && adSlotNo(id).matches('^[1-9]$')
+        && id == mSess().docId + '_' + adSlotNo(id);
+    }
     function adSlotOk(id) {
-      return id.matches('^[A-Za-z0-9]+_[1-9]$')
-        && id.split('_')[0] == mSess().docId
-        && int(id.split('_')[1]) <= get(/databases/$(database)/documents/app_config/market).data.get('adSlots', 2)
+      return adOwnId(id)
+        && int(adSlotNo(id)) <= mktCfg().get('adSlots', 2)
              + get(/databases/$(database)/documents/members/$(mSess().docId)).data.get('adExtra', 0);
     }
 
@@ -7437,7 +7451,7 @@ service cloud.firestore {
         && request.resource.data.targetKind in ['member', 'vendor', 'ad']
         && request.resource.data.targetId is string
         && ((request.resource.data.targetKind != 'ad' && request.resource.data.targetId.matches('^(PEG|SRV)-[0-9]{5,6}$'))
-            || (request.resource.data.targetKind == 'ad' && request.resource.data.targetId.matches('^[A-Za-z0-9]{6,40}_[1-9]$')))
+            || (request.resource.data.targetKind == 'ad' && request.resource.data.targetId.matches('^[A-Za-z0-9_-]{6,60}_[1-9]$')))
         && request.resource.data.reason is string && request.resource.data.reason.size() <= 60
         && request.resource.data.details is string && request.resource.data.details.size() <= 600
         && request.resource.data.byName is string && request.resource.data.byName.size() <= 80
@@ -7560,9 +7574,9 @@ service cloud.firestore {
     }
     match /market_details/{id} {
       allow read: if isAdmin() || isStaff()
-        || (isMember() && (id.split('_')[0] == mSess().docId
+        || (isMember() && (adOwnId(id)
             || (marketOn() && get(/databases/$(database)/documents/market_ads/$(id)).data.status == 'active')));
-      allow create: if isMember() && id.split('_')[0] == mSess().docId
+      allow create: if isMember() && adOwnId(id)
         && request.resource.data.keys().hasOnly(['mdoc', 'km', 'trans', 'color', 'cond', 'licence', 'desc', 'termsV', 'agreeAt'])
         && request.resource.data.mdoc == mSess().docId
         && request.resource.data.agreeAt == request.time
@@ -7573,29 +7587,29 @@ service cloud.firestore {
         && request.resource.data.color is string && request.resource.data.color.size() <= 30
         && request.resource.data.desc is string && request.resource.data.desc.size() <= 1500;
       allow update: if isAdmin();
-      allow delete: if isAdmin() || (isMember() && id.split('_')[0] == mSess().docId);
+      allow delete: if isAdmin() || (isMember() && adOwnId(id));
     }
     match /market_photos/{id} {
       allow read: if isAdmin() || isStaff()
-        || (isMember() && (id.split('_')[0] == mSess().docId
+        || (isMember() && (adOwnId(id)
             || (marketOn() && get(/databases/$(database)/documents/market_ads/$(id)).data.status == 'active')));
-      allow create: if isMember() && id.split('_')[0] == mSess().docId
+      allow create: if isMember() && adOwnId(id)
         && request.resource.data.keys().hasOnly(['mdoc', 'photos'])
         && request.resource.data.mdoc == mSess().docId
         && request.resource.data.photos is list
         && request.resource.data.photos.size() >= 1 && request.resource.data.photos.size() <= 5;
       allow update: if isAdmin();
-      allow delete: if isAdmin() || (isMember() && id.split('_')[0] == mSess().docId);
+      allow delete: if isAdmin() || (isMember() && adOwnId(id));
     }
     match /market_private/{id} {
       allow read: if isAdmin() || isStaff();
-      allow create: if isMember() && id.split('_')[0] == mSess().docId
+      allow create: if isMember() && adOwnId(id)
         && request.resource.data.keys().hasOnly(['mdoc', 'licence', 'chassis'])
         && request.resource.data.mdoc == mSess().docId
         && request.resource.data.licence is string && request.resource.data.licence.size() < 400000
         && request.resource.data.chassis is string && request.resource.data.chassis.matches('^[A-Z0-9]{4,6}$');
       allow update: if isAdmin();
-      allow delete: if isAdmin() || (isMember() && id.split('_')[0] == mSess().docId);
+      allow delete: if isAdmin() || (isMember() && adOwnId(id));
     }
 
     match /ban_appeals/{pid} {

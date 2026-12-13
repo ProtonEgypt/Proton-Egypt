@@ -524,3 +524,8 @@ Constraint unchanged: Firebase Spark only, no paid services, no Cloud Functions.
 ### r21.1 (2026-12-14) — owner: selected photos do not appear in the car-ad form
 - Cause: m_ui.js (classic script) called `compressImage`, which in apply.html is defined INSIDE the `<script type="module">` → not global → ReferenceError swallowed by try/catch → no photo added. Fix: local `loadImg/shrink/fit` in m_ui.js (canvas, white background, JPEG quality 0.72→0.50, widths 1000→560 for photos ≤170 KB, 1100→700 for the licence ≤300 KB, thumb 360→240 ≤60 KB) + a toast when a picture can't be read. Lesson: anything in apply's module is not reachable from classic scripts unless exported on `window`.
 - Browser test with real 3000×2000 JPG/PNG files: 2 photos shown, licence shown, ad posted (thumb ~1.7 KB for a flat test image). Home version r21.1.
+
+### r21.2 (2026-12-14) — owner: photos OK now, but posting fails «⛔ لا يمكن النشر…» (permission denied) on the test member
+- Most likely cause: `adSlotOk` did `get(app_config/market).data` — that doc does not exist until the admin presses «حفظ إعدادات السوق» (the owner enabled the market elsewhere) → rule error → deny. Secondary risk: member doc IDs with '_' or '-' broke `id.split('_')[0]` / the `^[A-Za-z0-9]+_` regex.
+- Rules r21.2: `mktCfg()` (exists ? data : {}), `adSlotNo(id)` (last '_' part), `adOwnId(id)` (id == docId + '_' + slot, slot 1–9) used for market_ads create and details/photos/private read/create/delete; ad report targetId `^[A-Za-z0-9_-]{6,60}_[1-9]$`. 596 lines.
+- Admin market page auto-creates `app_config/market {adSlots:2, adDays:30}` when missing (admin). Member form error now shows a code: «PERM-n» (n = slot), «SIZE», or the raw error text.
