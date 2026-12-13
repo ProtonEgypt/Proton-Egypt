@@ -11,7 +11,7 @@ firebase.initializeApp({
 });
 
 const messaging = firebase.messaging();
-const CACHE_NAME = 'proton-egypt-shell-v1';
+const CACHE_NAME = 'proton-egypt-shell-v2';
 
 messaging.onBackgroundMessage(function(payload){
   const title = (payload.notification && payload.notification.title) || 'Proton Egypt';
@@ -54,8 +54,10 @@ self.addEventListener('activate', function(event) {
 
 self.addEventListener('fetch', function(event) {
   if (event.request.method !== 'GET') return;
+  // r20.4: الصفحة الرئيسية تُطلب دائماً بالتحقق من الخادم (no-cache) حتى يصل كل تحديث فوراً بدل انتظار ذاكرة المتصفح ~10 دقائق
+  const nav = event.request.mode === 'navigate';
   event.respondWith(
-    fetch(event.request).then(function(response) {
+    (nav ? fetch(event.request.url, { cache: 'no-cache', credentials: 'same-origin' }) : fetch(event.request)).then(function(response) {
       if (response && response.ok && new URL(event.request.url).origin === self.location.origin) {
         const copy = response.clone();
         caches.open(CACHE_NAME).then(function(cache) {

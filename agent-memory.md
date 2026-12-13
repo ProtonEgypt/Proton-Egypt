@@ -498,3 +498,9 @@ Constraint unchanged: Firebase Spark only, no paid services, no Cloud Functions.
 - The `_PS` shim was inserted right after `<head>`, before `<meta charset>` (pushed the charset past the 1024-byte prescan) → moved after `<meta charset="UTF-8">` in admin/apply/vendor.
 - Restore diagnostics (toast) so the owner can report the cause: member «رمز UID» (anonymous Firebase uid changed after reload → session doc for the new uid doesn't exist), «SES» (session doc missing/mismatch), «NET» (network, session kept); member login now also stores `pe_member:uid`; vendor «DOC/ST/SES/NET»; admin «SEC».
 - If the code is UID: the anonymous auth identity is not persisting inside the blob iframes on that phone → next step would be re-binding the session for the new uid (needs a design that does not store the password hash long-term).
+
+### r20.4 (2026-12-13) — owner: «لم يظهر أي رموز» — he lands on the HOME screen (portal not reopened), no code shown
+- Suspected: stale index.html (GitHub Pages sends max-age=600 and the SW's network-first fetch used the HTTP cache) and/or the restore condition not met. Changes:
+  - firebase-messaging-sw.js: navigation requests fetched with `{cache:'no-cache'}` (revalidate → every deploy reaches the phone immediately); CACHE_NAME → proton-egypt-shell-v2. (Note: `new Request(navigateReq, init)` throws — use `fetch(url, init)`.)
+  - Home footer shows the build `<span id="app-ver">r20.4</span>` (bump it every release) so the owner can confirm the live version without admin.
+  - Home diagnostic `#sess-diag` (20 s): when the last open portal was not restored → «مرّت X دقيقة بلا نشاط» or «رمز NOSAVE» (portal never saved its timestamp → storage in the blob iframe not shared/persisted), «رمز LS» (localStorage error).
