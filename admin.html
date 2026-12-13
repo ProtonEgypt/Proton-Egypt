@@ -454,6 +454,10 @@ window.notifNavigate = async function(notifId, data) {
         renderMemberDataChanges && renderMemberDataChanges();
       }
     }, 200);
+  } else if (type === "store_order") {
+    // r17: طلبات المتجر
+    window._stFilter = 'todo'; window._stTab = 'orders';
+    showPage("store");
   } else if (type === "report" || type === "ban_appeal") {
     // r16.1: البلاغات والاعتراضات تفتح نافذة «البلاغات والحظر» على التبويب المناسب
     if (window._currentRole !== 'admin') { showToast('⛔ البلاغات للأدمن فقط', 'error'); return; }
@@ -1432,6 +1436,7 @@ function updateStats() {
   try { window._refreshSubsBadge(); } catch(_s) {}
   try { setTimeout(function(){ window._sendExpiryReminders && window._sendExpiryReminders(); }, 4000); } catch(_r) {}
   try { setTimeout(function(){ window._loadReportsMeta && window._loadReportsMeta(); }, 5000); } catch(_rp) {}
+  try { setTimeout(function(){ window._stRefreshBadge && window._stRefreshBadge(); }, 6000); } catch(_sb) {}
 }
 
 // ── OFFERS ADMIN ─────────────────────────────────────────────
@@ -3109,6 +3114,305 @@ window._sendExpiryReminders = async function() {
   if (sent) { try { await logActivity('تذكير انتهاء الاشتراك', sent + ' حساب', 'تم إرسال ' + sent + ' تذكير'); } catch(_l) {} }
 };
 
+// ══ r17: متجر قطع الغيار — لوحة الأدمن (المرحلة 2) ══
+// store_items/{id}: {name, partNo, cat, models[], price, oldPrice, stock, desc, active, thumb, hasImg, updatedAt}
+// store_item_images/{id}: {image}  (الصورة الكاملة منفصلة لتقليل حجم القراءة)
+// store_orders/{id}: {mdoc, pid, name, items[{id,name,price,qty}], total, payMethod, phone, gov, address, notes, status, ...}
+// الكتالوج للأدمن فقط · الطلبات للأدمن والمساعد · مفتاح التشغيل app_config/features.store
+const _ST_CATS = ['محرك','فرامل','عفشة وتعليق','كهرباء','تكييف وتبريد','فلاتر وزيوت','كاوتش وجنوط','هيكل وإكسسوارات','أخرى'];
+const _ST_MODELS = ['Proton Wira','Proton Waja','Proton Gen-2','Proton Persona','Proton SAGA','Proton Exora','Proton Preve'];
+const _ST_PAY = { instapay:'إنستاباي', vodafone:'فودافون كاش', cod:'الدفع عند الاستلام' };
+const _ST_ST = {
+  'new':              ['🆕 جديد', '#E2C472'],
+  'awaiting_payment': ['💳 بانتظار الدفع', '#F5A623'],
+  'payment_sent':     ['🧾 أرسل الدفع — راجِع', '#64B4FF'],
+  'confirmed':        ['✅ مؤكد — للتجهيز', '#2ecc71'],
+  'shipped':          ['🚚 تم الشحن', '#64B4FF'],
+  'delivered':        ['📦 تم التسليم', '#2ecc71'],
+  'cancelled':        ['❌ ملغي', '#e57373']
+};
+window._stItems = []; window._stOrders = []; window._stTab = window._stTab || 'orders'; window._stFilter = window._stFilter || 'active';
+const _stMoney = function(n){ return (Number(n) || 0).toLocaleString('ar-EG') + ' ج.م'; };
+const _stMs = function(v){ const d = window._tsDate ? window._tsDate(v) : null; return d ? d.getTime() : 0; };
+const _stShort = function(id){ return String(id || '').slice(-6).toUpperCase(); };
+
+window.loadStorePage = async function(){
+  const f = await window._getFeatures();
+  const ss = document.getElementById('st-sys-state');
+  if (ss) ss.innerHTML = f.store ? '<span style="color:#2ecc71">● المتجر ظاهر للأعضاء</span>' : '<span style="color:#e5a54b">● المتجر مخفي عن الأعضاء' + (window._currentRole === 'admin' ? ' — يمكنك تجهيز المنتجات الآن ثم تفعيله من «⚙️ الإعدادات» هنا' : '') + '</span>';
+  const tg = document.getElementById('st-toggle'); if (tg) tg.checked = !!f.store;
+  document.querySelectorAll('#page-store .admin-only').forEach(function(el){ el.classList.toggle('role-hidden', window._currentRole !== 'admin'); });
+  await Promise.all([window._stLoadOrders(), window._currentRole === 'admin' ? window._stLoadItems() : Promise.resolve()]);
+  window._stShowTab(window._stTab);
+};
+window._stShowTab = function(tab){
+  if (tab !== 'orders' && window._currentRole !== 'admin') tab = 'orders';
+  window._stTab = tab;
+  ['orders','items','settings'].forEach(function(t){
+    const p = document.getElementById('st-pane-' + t), b = document.getElementById('st-tab-' + t);
+    if (p) p.style.display = t === tab ? 'block' : 'none';
+    if (b) b.classList.toggle('active', t === tab);
+  });
+};
+window._stSaveToggle = async function(){
+  if (window._currentRole !== 'admin') { showToast('⛔ للأدمن فقط','error'); return; }
+  const on = document.getElementById('st-toggle').checked;
+  if (on && !(window._stItems || []).some(function(x){ return x.active; }) && !confirm('لا توجد منتجات مفعّلة بعد — تفعيل المتجر للأعضاء على أي حال؟')) { document.getElementById('st-toggle').checked = false; return; }
+  try {
+    const f = await window._getFeatures();
+    await _fsSet('app_config','features', { subscriptions: !!f.subscriptions, store: on, market: !!f.market, updatedAt: new Date() });
+    const ft = document.getElementById('ft-store'); if (ft) ft.checked = on;
+    await logActivity(on ? 'تفعيل المتجر' : 'إخفاء المتجر', 'features', '');
+    showToast(on ? '✅ المتجر ظاهر الآن للأعضاء' : '🙈 تم إخفاء المتجر', 'success');
+    window.loadStorePage();
+  } catch(e) { showToast('خطأ: ' + e.message, 'error'); }
+};
+
+// ── الطلبات ──
+window._stLoadOrders = async function(){
+  const L = document.getElementById('st-orders-list'); if (L) L.innerHTML = '<div class="loading-spinner">⏳ جارٍ التحميل…</div>';
+  try { window._stOrders = await _fsGetCollection('store_orders', true); }
+  catch(e) { window._stOrders = []; if (L) L.innerHTML = '<div class="st-empty">تعذّر تحميل الطلبات — تأكد من نشر آخر قواعد Firestore (r17)</div>'; window._stBadge(); return; }
+  window._stBadge(); window._stRenderOrders();
+};
+window._stBadge = function(){
+  const n = (window._stOrders || []).filter(function(o){ return o.status === 'new' || o.status === 'payment_sent'; }).length;
+  try { window._setNavBadge('store-badge', n); } catch(e) { const b = document.getElementById('store-badge'); if (b) { b.textContent = n; b.style.display = n ? 'inline-flex' : 'none'; } }
+  const k = document.getElementById('st-kpis'); if (!k) return;
+  const os = window._stOrders || [], c = function(s){ return os.filter(function(o){ return s.indexOf(o.status) >= 0; }).length; };
+  const sales = os.filter(function(o){ return o.status === 'delivered'; }).reduce(function(a, o){ return a + (Number(o.finalTotal) || Number(o.total) || 0); }, 0);
+  k.innerHTML = '<div class="sx-kpi k-warn" onclick="window._stSetFilter(\'todo\')"><b>' + c(['new','payment_sent']) + '</b><span>تحتاج إجراء</span></div>'
+    + '<div class="sx-kpi k-gold" onclick="window._stSetFilter(\'active\')"><b>' + c(['awaiting_payment','confirmed','shipped']) + '</b><span>قيد التنفيذ</span></div>'
+    + '<div class="sx-kpi k-ok" onclick="window._stSetFilter(\'done\')"><b>' + _stMoney(sales) + '</b><span>مبيعات مُسلّمة</span></div>';
+};
+window._stSetFilter = function(f){ window._stFilter = f; window._stShowTab('orders'); window._stRenderOrders(); };
+window._stRenderOrders = function(){
+  const L = document.getElementById('st-orders-list'); if (!L) return;
+  const flt = window._stFilter;
+  document.querySelectorAll('#st-ord-flt button').forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-f') === flt); });
+  const sets = { todo:['new','payment_sent'], active:['new','payment_sent','awaiting_payment','confirmed','shipped'], done:['delivered'], cancelled:['cancelled'] };
+  const list = (window._stOrders || []).filter(function(o){ return (sets[flt] || sets.active).indexOf(o.status) >= 0; })
+    .sort(function(a, b){ return _stMs(b.createdAt) - _stMs(a.createdAt); });
+  if (!list.length) { L.innerHTML = '<div class="st-empty">لا توجد طلبات هنا</div>'; return; }
+  const priceNow = {}; (window._stItems || []).forEach(function(i){ priceNow[i.id] = Number(i.price) || 0; });
+  L.innerHTML = list.map(function(o){
+    const st = _ST_ST[o.status] || [o.status, '#ccc'];
+    const items = (o.items || []).map(function(x){
+      const diff = (priceNow[x.id] != null && priceNow[x.id] !== Number(x.price)) ? ' <span class="st-warn">السعر الحالي ' + _stMoney(priceNow[x.id]) + '</span>' : '';
+      return esc(x.name) + ' × ' + (parseInt(x.qty) || 1) + ' — ' + _stMoney((Number(x.price) || 0) * (parseInt(x.qty) || 1)) + diff;
+    }).join('<br>');
+    const fin = Number(o.finalTotal) || 0;
+    const wa = String(o.phone || '').replace(/\D/g, '');
+    let acts = '';
+    if (o.status === 'new') acts = '<button class="btn btn-approve" onclick="window._stConfirm(\'' + jsq(o.docId) + '\')">✅ تأكيد الطلب</button><button class="btn btn-reject" onclick="window._stCancel(\'' + jsq(o.docId) + '\')">❌ إلغاء</button>';
+    else if (o.status === 'awaiting_payment') acts = '<button class="btn btn-approve" onclick="window._stSetStatus(\'' + jsq(o.docId) + '\',\'confirmed\')">✅ تم استلام الدفع</button><button class="btn btn-reject" onclick="window._stCancel(\'' + jsq(o.docId) + '\')">❌ إلغاء</button>';
+    else if (o.status === 'payment_sent') acts = '<button class="btn btn-approve" onclick="window._stSetStatus(\'' + jsq(o.docId) + '\',\'confirmed\')">✅ الدفع وصل</button><button class="btn btn-view" onclick="window._stPayMissing(\'' + jsq(o.docId) + '\')">↩️ لم يصل</button><button class="btn btn-reject" onclick="window._stCancel(\'' + jsq(o.docId) + '\')">❌ إلغاء</button>';
+    else if (o.status === 'confirmed') acts = '<button class="btn btn-approve" onclick="window._stSetStatus(\'' + jsq(o.docId) + '\',\'shipped\')">🚚 تم الشحن</button><button class="btn btn-reject" onclick="window._stCancel(\'' + jsq(o.docId) + '\')">❌ إلغاء</button>';
+    else if (o.status === 'shipped') acts = '<button class="btn btn-approve" onclick="window._stSetStatus(\'' + jsq(o.docId) + '\',\'delivered\')">📦 تم التسليم</button>';
+    if (wa) acts += '<button class="btn btn-view" onclick="window.open(\'https://wa.me/2' + jsq(wa.replace(/^2/, '')) + '\',\'_blank\')">💬 واتساب</button>';
+    return '<div class="st-ord"><div class="st-ord-top"><b dir="ltr">#' + esc(_stShort(o.docId)) + '</b><span style="color:' + st[1] + '">' + st[0] + '</span></div>'
+      + '<div class="st-line">👤 ' + esc(o.name || '') + ' <b class="st-pid">' + esc(o.pid || '') + '</b> · 📞 <span dir="ltr">' + esc(o.phone || '') + '</span></div>'
+      + '<div class="st-line">📍 ' + esc(o.gov || '') + ' — ' + esc(o.address || '') + '</div>'
+      + '<div class="st-items">' + items + '</div>'
+      + '<div class="st-line">الإجمالي: <b>' + _stMoney(o.total) + '</b>' + (fin ? ' · النهائي مع الشحن: <b>' + _stMoney(fin) + '</b>' : '') + ' · ' + esc(_ST_PAY[o.payMethod] || '') + (o.payRef ? ' · مرجع الدفع: <b dir="ltr">' + esc(o.payRef) + '</b>' : '') + '</div>'
+      + (o.notes ? '<div class="st-line st-mute">📝 ' + esc(o.notes) + '</div>' : '')
+      + (o.cancelReason ? '<div class="st-line st-mute">سبب الإلغاء: ' + esc(o.cancelReason) + (o.cancelBy === 'member' ? ' (من العضو)' : '') + '</div>' : (o.status === 'cancelled' && o.cancelBy === 'member' ? '<div class="st-line st-mute">ألغاه العضو</div>' : ''))
+      + '<div class="st-line st-mute">🕒 ' + esc(_stMs(o.createdAt) ? new Date(_stMs(o.createdAt)).toLocaleString('ar-EG') : '') + '</div>'
+      + (acts ? '<div class="st-acts">' + acts + '</div>' : '')
+      + '</div>';
+  }).join('');
+};
+async function _stNotify(o, title, body){
+  try { await _fsCreate('notifications', { target: o.pid, title: title, body: body, type: 'store_order', read: false, createdAt: new Date().toISOString() }); } catch(_n) {}
+}
+// المخزون: يُخصم عند تأكيد الطلب ويُعاد عند إلغاء طلب مؤكد
+async function _stStock(o, sign){
+  for (const x of (o.items || [])) {
+    try {
+      const cur = await _fsGetDocRaw('store_items', x.id); if (!cur) continue;
+      const s = Math.max(0, (parseInt(cur.stock) || 0) + sign * (parseInt(x.qty) || 0));
+      await _fsPatch('store_items', x.id, { stock: s, updatedAt: new Date() });
+      const li = (window._stItems || []).find(function(i){ return i.id === x.id; }); if (li) li.stock = s;
+    } catch(e) {}
+  }
+}
+window._stConfirm = async function(id){
+  const o = (window._stOrders || []).find(function(x){ return x.docId === id; }); if (!o) return;
+  const shipS = prompt('تأكيد الطلب #' + _stShort(id) + '\nالإجمالي ' + _stMoney(o.total) + '\n\nاكتب مصاريف الشحن بالجنيه (0 إن لم توجد):', '0');
+  if (shipS === null) return;
+  const ship = Math.max(0, parseInt(String(shipS).replace(/\D/g, '')) || 0);
+  const note = prompt('ملاحظة للعضو (اختياري) — مثل موعد التوصيل المتوقع:', '') || '';
+  const fin = (Number(o.total) || 0) + ship;
+  const next = o.payMethod === 'cod' ? 'confirmed' : 'awaiting_payment';
+  showLoading(true);
+  try {
+    await _fsPatch('store_orders', id, { status: next, shipFee: ship, finalTotal: fin, adminNote: String(note).slice(0, 200), stockTaken: true, updatedAt: new Date() });
+    await _stStock(o, -1);
+    Object.assign(o, { status: next, shipFee: ship, finalTotal: fin, adminNote: note, stockTaken: true });
+    await _stNotify(o, '✅ تم تأكيد طلبك من المتجر', next === 'awaiting_payment'
+      ? ('الإجمالي مع الشحن ' + _stMoney(fin) + ' — ادفع من «المتجر ← طلباتي» ثم اضغط «تم الدفع»')
+      : ('الإجمالي مع الشحن ' + _stMoney(fin) + ' يُدفع عند الاستلام — جارٍ التجهيز'));
+    try { await logActivity('تأكيد طلب متجر', _stShort(id), o.pid + ' ' + fin); } catch(_l) {}
+    showToast('✅ تم تأكيد الطلب', 'success');
+  } catch(e) { showToast('خطأ: ' + e.message, 'error'); }
+  showLoading(false); window._stBadge(); window._stRenderOrders();
+};
+window._stSetStatus = async function(id, st){
+  const o = (window._stOrders || []).find(function(x){ return x.docId === id; }); if (!o) return;
+  const lbl = { confirmed:'تأكيد استلام الدفع', shipped:'تسجيل الشحن', delivered:'تسجيل التسليم' }[st] || st;
+  if (!confirm(lbl + ' للطلب #' + _stShort(id) + '؟')) return;
+  showLoading(true);
+  try {
+    await _fsPatch('store_orders', id, { status: st, updatedAt: new Date() });
+    o.status = st;
+    const msg = { confirmed:['✅ تم استلام الدفع', 'طلبك #' + _stShort(id) + ' مؤكد وجارٍ تجهيزه'], shipped:['🚚 تم شحن طلبك', 'طلبك #' + _stShort(id) + ' في الطريق إليك'], delivered:['📦 تم تسليم طلبك', 'شكراً لتسوقك من متجر Proton Egypt'] }[st];
+    if (msg) await _stNotify(o, msg[0], msg[1]);
+    try { await logActivity('تحديث طلب متجر', _stShort(id), st); } catch(_l) {}
+    showToast('✅ تم التحديث', 'success');
+  } catch(e) { showToast('خطأ: ' + e.message, 'error'); }
+  showLoading(false); window._stBadge(); window._stRenderOrders();
+};
+window._stPayMissing = async function(id){
+  const o = (window._stOrders || []).find(function(x){ return x.docId === id; }); if (!o) return;
+  const r = prompt('سيعود الطلب إلى «بانتظار الدفع». اكتب رسالة للعضو:', 'لم يصل التحويل — راجع بيانات الدفع وأعد الإرسال');
+  if (r === null) return;
+  showLoading(true);
+  try {
+    await _fsPatch('store_orders', id, { status: 'awaiting_payment', adminNote: String(r).slice(0, 200), updatedAt: new Date() });
+    o.status = 'awaiting_payment'; o.adminNote = r;
+    await _stNotify(o, '⚠️ لم يصل دفع طلبك', String(r).slice(0, 150));
+    showToast('تم الإرجاع إلى بانتظار الدفع', 'success');
+  } catch(e) { showToast('خطأ: ' + e.message, 'error'); }
+  showLoading(false); window._stBadge(); window._stRenderOrders();
+};
+window._stCancel = async function(id){
+  const o = (window._stOrders || []).find(function(x){ return x.docId === id; }); if (!o) return;
+  const r = prompt('إلغاء الطلب #' + _stShort(id) + ' — اكتب سبب الإلغاء (يظهر للعضو):', 'القطعة غير متوفرة حالياً');
+  if (r === null) return;
+  showLoading(true);
+  try {
+    await _fsPatch('store_orders', id, { status: 'cancelled', cancelReason: String(r).slice(0, 200), cancelBy: 'admin', stockTaken: false, updatedAt: new Date() });
+    if (o.stockTaken) await _stStock(o, +1);
+    Object.assign(o, { status: 'cancelled', cancelReason: r, cancelBy: 'admin', stockTaken: false });
+    await _stNotify(o, '❌ تم إلغاء طلبك من المتجر', String(r).slice(0, 150));
+    try { await logActivity('إلغاء طلب متجر', _stShort(id), r); } catch(_l) {}
+    showToast('تم إلغاء الطلب', 'success');
+  } catch(e) { showToast('خطأ: ' + e.message, 'error'); }
+  showLoading(false); window._stBadge(); window._stRenderOrders();
+};
+
+// ── المنتجات ──
+window._stLoadItems = async function(){
+  const L = document.getElementById('st-items-list'); if (L) L.innerHTML = '<div class="loading-spinner">⏳ جارٍ التحميل…</div>';
+  try { window._stItems = (await _fsGetCollection('store_items', true)).map(function(x){ x.id = x.docId; return x; }); }
+  catch(e) { window._stItems = []; if (L) L.innerHTML = '<div class="st-empty">تعذّر تحميل المنتجات — تأكد من نشر آخر قواعد Firestore (r17)</div>'; return; }
+  window._stRenderItems();
+};
+window._stRenderItems = function(){
+  const L = document.getElementById('st-items-list'); if (!L) return;
+  const q = String((document.getElementById('st-items-q') || {}).value || '').trim().toLowerCase();
+  const list = (window._stItems || []).filter(function(i){ return !q || (String(i.name) + ' ' + String(i.partNo || '')).toLowerCase().indexOf(q) >= 0; })
+    .sort(function(a, b){ return String(a.name).localeCompare(String(b.name), 'ar'); });
+  const cnt = document.getElementById('st-items-count');
+  if (cnt) cnt.textContent = (window._stItems || []).length + ' منتج · ' + (window._stItems || []).filter(function(i){ return i.active; }).length + ' ظاهر';
+  if (!list.length) { L.innerHTML = '<div class="st-empty">' + ((window._stItems || []).length ? 'لا توجد نتائج' : 'لا توجد منتجات — اضغط «➕ منتج جديد»') + '</div>'; return; }
+  L.innerHTML = list.map(function(i){
+    const s = parseInt(i.stock) || 0;
+    return '<div class="st-item' + (i.active ? '' : ' off') + '" onclick="window._stEdit(\'' + jsq(i.id) + '\')">'
+      + (i.thumb ? '<img src="' + esc(i.thumb) + '" alt="">' : '<div class="st-noimg">🔧</div>')
+      + '<div class="st-item-b"><b>' + esc(i.name) + '</b><span>' + esc(i.cat || '') + (i.partNo ? ' · ' + esc(i.partNo) : '') + '</span>'
+      + '<span><b style="color:#E2C472">' + _stMoney(i.price) + '</b> · ' + (s > 0 ? 'المخزون ' + s : '<span style="color:#e57373">نفد المخزون</span>') + (i.active ? '' : ' · <span style="color:#e5a54b">مخفي</span>') + '</span></div><span class="st-chev">‹</span></div>';
+  }).join('');
+};
+let _stEditImg = null; // {thumb, full} عند اختيار صورة جديدة
+window._stEdit = function(id){
+  if (window._currentRole !== 'admin') { showToast('⛔ للأدمن فقط','error'); return; }
+  const it = id ? (window._stItems || []).find(function(x){ return x.id === id; }) : null;
+  _stEditImg = null;
+  const v = function(k, d){ return it && it[k] != null ? it[k] : d; };
+  document.getElementById('st-ed-title').textContent = it ? '✏️ تعديل منتج' : '➕ منتج جديد';
+  document.getElementById('st-ed-id').value = it ? it.id : '';
+  document.getElementById('st-ed-name').value = v('name', '');
+  document.getElementById('st-ed-part').value = v('partNo', '');
+  document.getElementById('st-ed-cat').innerHTML = _ST_CATS.map(function(c){ return '<option' + (c === v('cat', '') ? ' selected' : '') + '>' + c + '</option>'; }).join('');
+  const ms = Array.isArray(v('models', [])) ? v('models', []) : [];
+  document.getElementById('st-ed-models').innerHTML = _ST_MODELS.map(function(m){ return '<label><input type="checkbox" value="' + m + '"' + (ms.indexOf(m) >= 0 ? ' checked' : '') + '> ' + m.replace('Proton ', '') + '</label>'; }).join('');
+  document.getElementById('st-ed-price').value = v('price', '');
+  document.getElementById('st-ed-old').value = v('oldPrice', '') || '';
+  document.getElementById('st-ed-stock').value = v('stock', 1);
+  document.getElementById('st-ed-desc').value = v('desc', '');
+  document.getElementById('st-ed-active').checked = it ? !!it.active : true;
+  document.getElementById('st-ed-prev').innerHTML = it && it.thumb ? '<img src="' + esc(it.thumb) + '" alt="">' : '<span>لا توجد صورة</span>';
+  document.getElementById('st-ed-file').value = '';
+  document.getElementById('st-ed-del').style.display = it ? '' : 'none';
+  document.getElementById('st-edit-modal').classList.add('active');
+};
+function _stReadFile(f){ return new Promise(function(res, rej){ const r = new FileReader(); r.onload = function(){ res(r.result); }; r.onerror = rej; r.readAsDataURL(f); }); }
+window._stPickImg = async function(inp){
+  const f = inp.files && inp.files[0]; if (!f) return;
+  if (!/^image\//.test(f.type)) { showToast('اختر صورة','error'); return; }
+  try {
+    const b = await _stReadFile(f);
+    const thumb = await compressImage(b, 360);
+    let full = '';
+    for (const w of [1000, 800, 650, 500]) { full = await compressImage(b, w); if (full.length < 450000) break; }
+    if (full.length >= 450000) { showToast('الصورة كبيرة جداً — اختر صورة أصغر','error'); return; }
+    _stEditImg = { thumb: thumb, full: full };
+    document.getElementById('st-ed-prev').innerHTML = '<img src="' + thumb + '" alt="">';
+  } catch(e) { showToast('تعذّر قراءة الصورة','error'); }
+};
+window._stSaveItem = async function(){
+  if (window._currentRole !== 'admin' || !window._adminSecure) { showToast('⛔ للأدمن فقط (دخول آمن)','error'); return; }
+  const id0 = document.getElementById('st-ed-id').value;
+  const name = String(document.getElementById('st-ed-name').value || '').trim();
+  const price = Number(document.getElementById('st-ed-price').value);
+  const oldP = Number(document.getElementById('st-ed-old').value) || 0;
+  const stock = parseInt(document.getElementById('st-ed-stock').value);
+  if (name.length < 2) { showToast('اكتب اسم المنتج','error'); return; }
+  if (!(price > 0)) { showToast('اكتب سعراً صحيحاً','error'); return; }
+  if (!(stock >= 0)) { showToast('اكتب الكمية المتاحة (0 أو أكثر)','error'); return; }
+  const models = Array.from(document.querySelectorAll('#st-ed-models input:checked')).map(function(x){ return x.value; });
+  const old = id0 ? (window._stItems || []).find(function(x){ return x.id === id0; }) : null;
+  const data = {
+    name: name.slice(0, 100), partNo: String(document.getElementById('st-ed-part').value || '').trim().slice(0, 40),
+    cat: document.getElementById('st-ed-cat').value, models: models, price: price, oldPrice: oldP > price ? oldP : 0,
+    stock: stock, desc: String(document.getElementById('st-ed-desc').value || '').trim().slice(0, 1000),
+    active: document.getElementById('st-ed-active').checked,
+    thumb: _stEditImg ? _stEditImg.thumb : (old ? (old.thumb || '') : ''),
+    hasImg: _stEditImg ? true : !!(old && old.hasImg), updatedAt: new Date()
+  };
+  const id = id0 || ('it' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
+  showLoading(true);
+  try {
+    if (_stEditImg) await _fsSet('store_item_images', id, { image: _stEditImg.full });
+    await _fsSet('store_items', id, data);
+    try { await logActivity(id0 ? 'تعديل منتج متجر' : 'إضافة منتج متجر', id, name); } catch(_l) {}
+    showToast('✅ تم الحفظ', 'success');
+    closeModal('st-edit-modal');
+    await window._stLoadItems();
+  } catch(e) { showToast('خطأ: ' + e.message, 'error'); }
+  showLoading(false);
+};
+window._stDeleteItem = async function(){
+  const id = document.getElementById('st-ed-id').value; if (!id) return;
+  if (!confirm('حذف المنتج نهائياً؟ (الطلبات السابقة لن تتأثر)\nلإخفائه مؤقتاً فقط ألغِ «ظاهر للأعضاء» بدلاً من الحذف.')) return;
+  showLoading(true);
+  try {
+    await _fsDelete('store_items', id);
+    try { await _fsDelete('store_item_images', id); } catch(_d) {}
+    try { await logActivity('حذف منتج متجر', id, ''); } catch(_l) {}
+    showToast('🗑️ تم الحذف', 'success');
+    closeModal('st-edit-modal');
+    await window._stLoadItems();
+  } catch(e) { showToast('خطأ: ' + e.message, 'error'); }
+  showLoading(false);
+};
+// عدّاد الطلبات الجديدة بعد تحميل لوحة التحكم (قراءة صامتة)
+window._stRefreshBadge = async function(){
+  if (!window._adminSecure && window._currentRole !== 'assistant') return;
+  try { window._stOrders = await _fsGetCollection('store_orders', true); window._stBadge(); } catch(e) {}
+};
+
 // ══ r15: البلاغات + الحظر النهائي (قرار الأدمن فقط) ══
 // reports/{auto}: بلاغ من عضو/تاجر بجلسته. banned_phones/<أرقام>: يمنع إعادة التسجيل بنفس الهاتف.
 // الحظر = status:'banned' على الحساب (القواعد ترفض أي جلسة لحساب غير active) + أرقام الهاتف في banned_phones.
@@ -4197,7 +4501,7 @@ nav{position:sticky;top:0;z-index:100;background:rgba(10,10,10,0.92);backdrop-fi
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r16.1 · 2026-12-12</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r17 · 2026-12-13</div>
         </div>
 
         <div class="dv-sec">
@@ -4475,6 +4779,55 @@ select.dv-input{background:#17121f;}
     </div>
   </div>
 
+  <!-- r17: محرر منتج المتجر -->
+  <div class="modal-overlay" id="st-edit-modal">
+    <div class="modal" style="max-width:520px">
+      <button class="modal-close" onclick="closeModal('st-edit-modal')">✕</button>
+      <div id="st-ed-title" style="font-size:16px;font-weight:900;color:var(--gold);margin-bottom:12px">➕ منتج جديد</div>
+      <input type="hidden" id="st-ed-id">
+      <div class="st-ed">
+        <div class="st-ed-img"><div id="st-ed-prev"><span>لا توجد صورة</span></div><label class="btn btn-view" style="cursor:pointer">📷 اختيار صورة<input id="st-ed-file" type="file" accept="image/*" style="display:none" onchange="window._stPickImg(this)"></label></div>
+        <label>اسم القطعة *</label><input id="st-ed-name" class="pl-pay" maxlength="100" placeholder="مثال: طقم تيل فرامل أمامي">
+        <div class="plc-row"><div><label>رقم القطعة</label><input id="st-ed-part" class="pl-pay" maxlength="40" dir="ltr"></div><div><label>القسم</label><select id="st-ed-cat" class="pl-pay"></select></div></div>
+        <label>الموديلات المتوافقة (اتركها فارغة = كل الموديلات)</label><div id="st-ed-models" class="st-models"></div>
+        <div class="plc-row"><div><label>السعر (ج.م) *</label><input id="st-ed-price" class="pl-pay" type="number" min="1" inputmode="numeric"></div><div><label>السعر قبل الخصم</label><input id="st-ed-old" class="pl-pay" type="number" min="0" inputmode="numeric" placeholder="اختياري"></div></div>
+        <label>الكمية المتاحة *</label><input id="st-ed-stock" class="pl-pay" type="number" min="0" inputmode="numeric">
+        <label>الوصف</label><textarea id="st-ed-desc" class="pl-pay" rows="3" maxlength="1000" placeholder="المواصفات، بلد المنشأ، أصلي/بديل، الضمان…"></textarea>
+        <label class="ft-row" style="margin-top:10px"><input type="checkbox" id="st-ed-active"><span><b>ظاهر للأعضاء</b><small>ألغِه لإخفاء المنتج مؤقتاً بدون حذفه</small></span></label>
+        <div class="st-acts" style="grid-template-columns:2fr 1fr"><button class="btn btn-approve" onclick="window._stSaveItem()">💾 حفظ</button><button class="btn btn-reject" id="st-ed-del" onclick="window._stDeleteItem()">🗑️ حذف</button></div>
+      </div>
+    </div>
+  </div>
+  <style>
+  .st-flt{display:flex;gap:6px;overflow-x:auto;margin-bottom:12px}
+  .st-flt button{flex-shrink:0;padding:8px 14px;border-radius:20px;border:1px solid rgba(201,168,76,.2);background:transparent;color:var(--text-muted);font-family:'Cairo',sans-serif;font-size:12px;font-weight:800;cursor:pointer}
+  .st-flt button.on{background:rgba(201,168,76,.16);color:#E2C472;border-color:rgba(201,168,76,.5)}
+  .st-ord{border:1px solid rgba(201,168,76,.18);background:linear-gradient(160deg,#151515,#0d0d0d);border-radius:16px;padding:14px;margin-bottom:10px}
+  .st-ord-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-size:13px;font-weight:900}
+  .st-ord-top b{font-family:'Rajdhani',sans-serif;letter-spacing:1px;color:#E2C472;font-size:15px}
+  .st-line{font-size:12.5px;color:#ddd;margin-bottom:5px;line-height:1.7}.st-line b{color:#E2C472}
+  .st-pid{font-family:'Rajdhani',sans-serif;letter-spacing:1px}
+  .st-items{font-size:12.5px;color:#eee;line-height:1.9;background:#0b0b10;border:1px solid rgba(255,255,255,.06);border-radius:10px;padding:8px 10px;margin:6px 0}
+  .st-warn{font-size:10.5px;padding:1px 6px;border-radius:7px;background:rgba(245,166,35,.18);color:#F5C26B}
+  .st-mute{color:var(--text-muted);font-size:12px}
+  .st-empty{text-align:center;color:var(--text-muted);padding:24px 8px;font-size:13px}
+  .st-acts{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:6px;margin-top:10px}.st-acts .btn{padding:9px 4px;font-size:12px}
+  .st-tools{display:grid;grid-template-columns:1fr auto;gap:8px;margin-bottom:8px}.st-tools .btn{white-space:nowrap}
+  .st-item{display:flex;align-items:center;gap:10px;padding:10px;border:1px solid rgba(201,168,76,.15);border-radius:14px;margin-bottom:8px;cursor:pointer;background:#111}
+  .st-item.off{opacity:.6}
+  .st-item img,.st-noimg{width:58px;height:58px;border-radius:10px;object-fit:cover;flex-shrink:0;background:#0b0b0b;display:flex;align-items:center;justify-content:center;font-size:24px}
+  .st-item-b{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}.st-item-b b{font-size:13.5px;color:#fff}.st-item-b span{font-size:11.5px;color:var(--text-muted)}
+  .st-chev{color:#C9A84C;font-size:18px}
+  .st-ed label{display:block;font-size:12px;color:#C9A84C;font-weight:800;margin:10px 0 5px}
+  .st-ed select.pl-pay{min-height:0}
+  .st-ed-img{display:flex;align-items:center;gap:12px}
+  #st-ed-prev{width:96px;height:96px;border-radius:14px;border:1px dashed rgba(201,168,76,.35);display:flex;align-items:center;justify-content:center;overflow:hidden;font-size:11px;color:var(--text-muted);text-align:center}
+  #st-ed-prev img{width:100%;height:100%;object-fit:cover}
+  .st-models{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+  .st-models label{margin:0;padding:8px;border:1px solid rgba(255,255,255,.1);border-radius:10px;color:#ddd;font-size:12px;font-weight:700;cursor:pointer}
+  .st-models input{accent-color:#C9A84C;margin-left:4px}
+  </style>
+
   <!-- MODAL: تغيير باسورد الأدمن -->
   <div class="modal-overlay" id="change-admin-pass-modal" style="display:none;z-index:10000;align-items:center;justify-content:center;padding:20px">
     <div style="background:linear-gradient(160deg,#141428,#0d0d1a);border:1px solid rgba(100,180,255,0.25);border-radius:24px;padding:0;width:100%;max-width:440px;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,0.7)">
@@ -4608,6 +4961,7 @@ select.dv-input{background:#17121f;}
       <button class="nav-tab" onclick="showPage('offers-admin',this)">🎁 العروض <span class="notif-badge" id="offers-badge">0</span></button>
       <button class="nav-tab admin-only" onclick="showPage('ratings-admin',this)">⭐ التقييمات</button>
       <button class="nav-tab" onclick="showPage('subscriptions',this)">💳 الاشتراكات <span class="notif-badge" id="subs-badge" style="display:none">0</span></button>
+      <button class="nav-tab" onclick="showPage('store',this)">🛒 المتجر <span class="notif-badge" id="store-badge" style="display:none">0</span></button>
       <button class="nav-tab" onclick="showPage('activity-log',this)">📋 السجل</button>
       <button class="nav-tab admin-only" onclick="showPage('statistics',this)">📈 الإحصائيات</button>
       <button class="nav-tab" onclick="showPage('card-preview',this)" data-t="card">🪪 البطاقة</button>
@@ -4724,6 +5078,41 @@ select.dv-input{background:#17121f;}
       </div>
     </div>
 
+    <!-- r17: متجر قطع الغيار -->
+    <div class="page" id="page-store">
+      <div class="page-header"><div class="badge">STORE</div><h1>🛒 متجر قطع الغيار</h1><p id="st-sys-state" class="sx-sys"></p></div>
+      <div class="sx-kpis" id="st-kpis"></div>
+      <div class="sx-tabs" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+        <button class="sx-tab active" id="st-tab-orders" onclick="window._stShowTab('orders')">📦 الطلبات</button>
+        <button class="sx-tab admin-only" id="st-tab-items" onclick="window._stShowTab('items')">🧩 المنتجات</button>
+        <button class="sx-tab admin-only" id="st-tab-settings" onclick="window._stShowTab('settings')">⚙️ الإعدادات</button>
+      </div>
+      <div class="sx-pane" id="st-pane-orders">
+        <div class="st-flt" id="st-ord-flt">
+          <button data-f="todo" onclick="window._stSetFilter('todo')">تحتاج إجراء</button>
+          <button data-f="active" onclick="window._stSetFilter('active')">الجارية</button>
+          <button data-f="done" onclick="window._stSetFilter('done')">المُسلّمة</button>
+          <button data-f="cancelled" onclick="window._stSetFilter('cancelled')">الملغاة</button>
+        </div>
+        <div id="st-orders-list"><div class="loading-spinner">⏳ جارٍ التحميل…</div></div>
+      </div>
+      <div class="sx-pane admin-only" id="st-pane-items" style="display:none">
+        <div class="st-tools"><input id="st-items-q" class="pl-pay" placeholder="🔍 بحث بالاسم أو رقم القطعة" oninput="window._stRenderItems()"><button class="btn btn-approve" onclick="window._stEdit('')">➕ منتج جديد</button></div>
+        <div id="st-items-count" class="st-mute" style="margin:0 2px 8px"></div>
+        <div id="st-items-list"><div class="loading-spinner">⏳ جارٍ التحميل…</div></div>
+      </div>
+      <div class="sx-pane admin-only" id="st-pane-settings" style="display:none">
+        <div class="plc">
+          <div class="plc-head"><div class="plc-ic">🛒</div><div><div class="plc-t">إظهار المتجر للأعضاء</div><div class="plc-s">عند الإخفاء لا يستطيع أحد غير الإدارة قراءة المنتجات (محمي بالقواعد)</div></div></div>
+          <label class="ft-row"><input type="checkbox" id="st-toggle" onchange="window._stSaveToggle()"><span><b>المتجر ظاهر للأعضاء</b><small>يظهر تبويب «🛒 المتجر» في بوابة الأعضاء — الطلب للأعضاء ذوي الاشتراك الساري فقط</small></span></label>
+        </div>
+        <div class="plc">
+          <div class="plc-head"><div class="plc-ic">💳</div><div><div class="plc-t">بيانات الدفع</div><div class="plc-s">تُستخدم نفس «بيانات الدفع» المحفوظة في الاشتراكات ← الإعدادات</div></div></div>
+          <div class="st-mute" style="line-height:1.9">مسار الطلب: العضو يطلب ← تؤكد أنت التوفر وتضيف الشحن (يُخصم المخزون) ← إنستاباي/فودافون: العضو يدفع ويرسل رقم العملية فتؤكد الاستلام · عند الاستلام: يُجهّز مباشرة ← تم الشحن ← تم التسليم. إلغاء طلب مؤكد يعيد الكمية للمخزون.</div>
+        </div>
+      </div>
+    </div>
+
     <!-- SUBSCRIPTIONS (r13) -->
     <div class="page" id="page-subscriptions">
       <div class="page-header"><div class="badge">SUBSCRIPTIONS</div><h1>💳 الاشتراكات</h1><p id="subs-sys-state" class="sx-sys"></p></div>
@@ -4761,7 +5150,7 @@ select.dv-input{background:#17121f;}
         <div class="section">
           <div class="section-title">🔌 مفاتيح التشغيل (منفصلة)</div>
           <label class="ft-row"><input type="checkbox" id="ft-subscriptions"><span><b>نظام الاشتراكات</b><small>الأعضاء والتجار الجدد يحصلون على تاريخ انتهاء، وتظهر لهم صفحة الاشتراك ورفع مستند الدفع. الحسابات التجريبية لا تتأثر.</small></span></label>
-          <label class="ft-row"><input type="checkbox" id="ft-store"><span><b>متجر قطع الغيار</b><small>المرحلة 2 — لم يُبنَ بعد</small></span></label>
+          <label class="ft-row"><input type="checkbox" id="ft-store"><span><b>متجر قطع الغيار</b><small>المرحلة 2 — يظهر للأعضاء عند التفعيل (يُدار من صفحة 🛒 المتجر)</small></span></label>
           <label class="ft-row"><input type="checkbox" id="ft-market"><span><b>سوق السيارات</b><small>المرحلة 3 — لم يُبنَ بعد</small></span></label>
           <button class="btn btn-approve sx-save" onclick="window.saveFeatures()">💾 حفظ مفاتيح التشغيل</button>
         </div>
@@ -5347,6 +5736,7 @@ function showPage(name,btn){
   if(name==='dashboard') syncVendorsDash();
   if(name==='activity-log') loadActivityLog();
   if(name==='subscriptions') window.loadSubscriptionsPage();
+  if(name==='store') window.loadStorePage && window.loadStorePage();
   if(name==='offers-admin') renderPendingOffers();
   if(name==='ratings-admin'){ loadRatingsSettings(); window.loadRatingsReport(); }
 }
@@ -5517,7 +5907,7 @@ window.loadStatistics = async function() {
 const FIRESTORE_RULES_TEMPLATE = `rules_version = '2';
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r16, 2026-12-12)
+// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r17, 2026-12-13)
 // مجانية بالكامل (خطة Spark): لا Cloud Functions ولا أي خدمة مدفوعة.
 //
 // الفكرة:
@@ -5604,6 +5994,11 @@ service cloud.firestore {
     function subFieldsOk(prefix) {
       return request.resource.data.id is string
         && request.resource.data.id.matches('^' + prefix + '-[0-9]{5,6}$');
+    }
+
+    // r17: مفتاح تشغيل المتجر (app_config/features.store)
+    function storeOn() {
+      return get(/databases/$(database)/documents/app_config/features).data.get('store', false) == true;
     }
 
     function sessionShapeOk() {
@@ -5887,6 +6282,49 @@ service cloud.firestore {
     match /banned_phones/{phone} {
       allow get: if signedIn();
       allow list, write: if isAdmin();
+    }
+
+    // r17: متجر قطع الغيار — الكتالوج للأدمن، والأعضاء يرون المنتجات الظاهرة فقط وقت تشغيل المتجر
+    match /store_items/{id} {
+      allow read: if isAdmin() || isStaff()
+        || (signedIn() && storeOn() && resource.data.active == true);
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin()
+        || (isStaff() && onlyChanged(['stock', 'updatedAt'])
+            && request.resource.data.stock is int && request.resource.data.stock >= 0);
+    }
+    match /store_item_images/{id} {
+      allow get: if isAdmin() || isStaff() || (signedIn() && storeOn());
+      allow list, write: if isAdmin();
+    }
+    // الطلب: عضو بجلسة واشتراك ساري والمتجر مفعّل — يقرأ طلباته فقط، ويلغي الجديد أو يرسل بيانات الدفع
+    match /store_orders/{id} {
+      allow read: if isAdmin() || isStaff()
+        || (isMember() && resource.data.mdoc == mSess().docId);
+      allow create: if isMember() && mSubOk() && storeOn()
+        && request.resource.data.keys().hasOnly(['mdoc', 'pid', 'name', 'items', 'total', 'payMethod', 'phone', 'gov', 'address', 'notes', 'status', 'createdAt', 'updatedAt'])
+        && request.resource.data.mdoc == mSess().docId
+        && request.resource.data.pid == mSess().pid
+        && request.resource.data.status == 'new'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.items is list
+        && request.resource.data.items.size() >= 1 && request.resource.data.items.size() <= 10
+        && request.resource.data.total is number && request.resource.data.total > 0
+        && request.resource.data.payMethod in ['instapay', 'vodafone', 'cod']
+        && request.resource.data.phone is string && request.resource.data.phone.matches('^01[0-9]{9}$')
+        && request.resource.data.gov is string && request.resource.data.gov.size() <= 40
+        && request.resource.data.address is string && request.resource.data.address.size() >= 5 && request.resource.data.address.size() <= 300
+        && request.resource.data.notes is string && request.resource.data.notes.size() <= 300
+        && request.resource.data.name is string && request.resource.data.name.size() <= 80;
+      allow update: if isAdmin() || isStaff()
+        || (isMember() && resource.data.mdoc == mSess().docId
+            && ((resource.data.status == 'new' && request.resource.data.status == 'cancelled'
+                  && onlyChanged(['status', 'cancelBy', 'updatedAt']) && request.resource.data.cancelBy == 'member')
+                || (resource.data.status == 'awaiting_payment' && request.resource.data.status == 'payment_sent'
+                  && onlyChanged(['status', 'payRef', 'updatedAt'])
+                  && request.resource.data.payRef is string
+                  && request.resource.data.payRef.size() >= 3 && request.resource.data.payRef.size() <= 60)));
+      allow delete: if isAdmin();
     }
 
     // r16: اعتراض الحساب المحظور — بدون جلسة: القاعدة تتحقق أن الحساب محظور فعلاً وأن كلمة المرور صحيحة.
