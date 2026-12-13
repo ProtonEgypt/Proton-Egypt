@@ -504,3 +504,9 @@ Constraint unchanged: Firebase Spark only, no paid services, no Cloud Functions.
   - firebase-messaging-sw.js: navigation requests fetched with `{cache:'no-cache'}` (revalidate → every deploy reaches the phone immediately); CACHE_NAME → proton-egypt-shell-v2. (Note: `new Request(navigateReq, init)` throws — use `fetch(url, init)`.)
   - Home footer shows the build `<span id="app-ver">r20.4</span>` (bump it every release) so the owner can confirm the live version without admin.
   - Home diagnostic `#sess-diag` (20 s): when the last open portal was not restored → «مرّت X دقيقة بلا نشاط» or «رمز NOSAVE» (portal never saved its timestamp → storage in the blob iframe not shared/persisted), «رمز LS» (localStorage error).
+
+### r20.5 (2026-12-13) — owner test of r20.4: member & vendor sessions now survive (login screen shows briefly, then auto-login after a few seconds); admin does NOT keep its session
+- Cause (admin, most likely): after Android reloads the shell, `window._adminSessionActive` (memory) is false, so tapping the logo asks for the 5-tap + password flow even though the admin session is still saved. Fix: `onLogoTap` treats a saved admin session (`pe_admin:admin_logged_in` + `pe_admin_last` < 15 min) as active → one tap reopens admin, and the admin page restores itself.
+- Admin restore rewritten: `_adminRestoreSecure()` and `_loadAdminAccounts()` run in parallel (max 8 s) instead of sequentially (up to 14 s); explicit failure codes DATA / 8H / ROLE / SEC / ERR shown on screen.
+- `window._PSOverlay.show(text)/done(errText)` (in the `_PS` head shim): full-screen «⏳ جارٍ استعادة جلستك…» shown immediately when a live saved session exists (member/vendor/admin) so the login form no longer flashes; on failure it shows the code for 3.5 s; safety auto-hide 25 s.
+- Home footer version r20.5.

@@ -9,6 +9,26 @@
 // (نفس مهلة الخروج التلقائي) أو عند تسجيل الخروج. لا تُحفظ كلمات مرور، وصلاحيات القراءة تبقى محمية بقواعد Firestore.
 (function(){
   if (window._PS) return;
+  // r20.5: شاشة «جارٍ استعادة جلستك…» بدل ظهور صفحة الدخول أثناء الاستعادة
+  window._PSOverlay = {
+    show: function(t){
+      function mk(){
+        if (document.getElementById('ps-restore')) return;
+        var d = document.createElement('div'); d.id = 'ps-restore';
+        d.style.cssText = 'position:fixed;inset:0;z-index:2147483000;background:#0A0A0A;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;font-family:Cairo,sans-serif;color:#E2C472;direction:rtl;text-align:center;padding:24px';
+        d.innerHTML = '<div style="width:46px;height:46px;border-radius:50%;border:3px solid rgba(201,168,76,.25);border-top-color:#C9A84C;animation:psspin 0.9s linear infinite"></div><div id="ps-restore-t" style="font-size:15px;font-weight:800">' + (t || '⏳ جارٍ استعادة جلستك…') + '</div><style>@keyframes psspin{to{transform:rotate(360deg)}}</style>';
+        document.body.appendChild(d);
+        window._psOvT = setTimeout(function(){ window._PSOverlay.done(); }, 25000);
+      }
+      if (document.body) mk(); else document.addEventListener('DOMContentLoaded', mk);
+    },
+    done: function(err){
+      var d = document.getElementById('ps-restore'); clearTimeout(window._psOvT);
+      if (!d) return;
+      if (err) { var t = document.getElementById('ps-restore-t'); if (t) { t.style.color = '#F5C26B'; t.textContent = err; } d.firstChild.style.display = 'none'; setTimeout(function(){ d.remove(); }, 3500); }
+      else d.remove();
+    }
+  };
   window._PS = function(prefix, idleMs){
     var LAST = prefix + '_last', P = prefix + ':', lastW = 0;
     function alive(){ try { var t = +localStorage.getItem(LAST) || 0; return !!t && Date.now() - t < idleMs; } catch(e){ return false; } }
@@ -27,7 +47,7 @@
   };
 })();
 </script>
-<script>window._APS = window._PS('pe_admin', 15 * 60 * 1000);</script>
+<script>window._APS = window._PS('pe_admin', 15 * 60 * 1000); if (window._APS.get('admin_logged_in')) window._PSOverlay.show('⏳ جارٍ استعادة جلسة الإدارة…');</script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Proton Egypt — لوحة التحكم</title>
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;600;700;900&family=Rajdhani:wght@500;700&display=swap" rel="stylesheet">
@@ -4593,33 +4613,34 @@ window.addEventListener('load', async ()=>{
   window._fsGetCollection=_fsGetCollection;
   // استعادة الجلسة إذا عاد المستخدم من الرئيسية
   const saved = window._APS.get('admin_logged_in');
-  if (saved) {
+  const _fail = function(code){ window._APS.remove('admin_logged_in'); window._PSOverlay.done('⚠️ تعذّرت استعادة جلسة الإدارة (رمز ' + code + ') — سجّل الدخول مرة أخرى'); };
+  if (!saved) { window._PSOverlay.done(); return; }
+  try {
+    const { token, role, label, ts } = JSON.parse(saved);
+    if (!(token && role && label)) return _fail('DATA');
+    if (ts && Date.now() - ts > 8*60*60*1000) return _fail('8H');
+    // r20.5: الاستعادة الآمنة وتحميل الحسابات بالتوازي (أسرع) — بحد أقصى 8 ثوانٍ
+    const _to = function(ms){ return new Promise(function(r){ setTimeout(r, ms); }); };
+    let _accLoaded = false;
+    await Promise.all([
+      Promise.race([window._adminRestoreSecure().catch(function(){}), _to(8000)]),
+      Promise.race([window._loadAdminAccounts().catch(function(){}), _to(8000)])
+    ]);
     try {
-      const { token, role, label, ts } = JSON.parse(saved);
-      if (token && role && label && !(ts && Date.now() - ts > 8*60*60*1000)) {
-        // إعادة التحقق من أن الدور/الاسم ما زالا موجودين في حسابات الإدارة (بحد أقصى 8 ثوانٍ)
-        try { await Promise.race([window._adminRestoreSecure(), new Promise(function(r){ setTimeout(r, 6000); })]); } catch(_rs) {}
-        let _accLoaded = false;
-        try {
-          await Promise.race([window._loadAdminAccounts(), new Promise(function(r){ setTimeout(r, 8000); })]);
-          const _accs = Object.keys(PASSWORDS).map(function(k){ return PASSWORDS[k]; });
-          _accLoaded = _accs.length > 0;
-          if (_accLoaded && !_accs.some(function(u){ return u && u.role === role && (u.label === label || role === 'admin'); })) {
-            window._APS.remove('admin_logged_in'); return;
-          }
-        } catch(_rv) {}
-        // لا جلسة آمنة ولا حسابات مقروءة (القواعد الجديدة) → اطلب الدخول من جديد
-        if (!window._adminSecure && !_accLoaded) { window._APS.remove('admin_logged_in'); try { showToast('⚠️ تعذّرت استعادة جلسة الإدارة (رمز SEC) — سجّل الدخول مرة أخرى','error'); } catch(_t) {} return; }
-        _adminSessionToken = token;
-        window._currentRole  = role;
-        window._currentLabel = label;
-        showApp();
-        loadAll();
-        window.loadRatingsSettings();
-        return;
-      } else { window._APS.remove('admin_logged_in'); }
-    } catch(e) { window._APS.remove('admin_logged_in'); }
-  }
+      const _accs = Object.keys(PASSWORDS).map(function(k){ return PASSWORDS[k]; });
+      _accLoaded = _accs.length > 0;
+      if (_accLoaded && !_accs.some(function(u){ return u && u.role === role && (u.label === label || role === 'admin'); })) return _fail('ROLE');
+    } catch(_rv) {}
+    // لا جلسة آمنة ولا حسابات مقروءة (القواعد الجديدة) → اطلب الدخول من جديد
+    if (!window._adminSecure && !_accLoaded) return _fail('SEC');
+    _adminSessionToken = token;
+    window._currentRole  = role;
+    window._currentLabel = label;
+    showApp();
+    window._PSOverlay.done();
+    loadAll();
+    window.loadRatingsSettings();
+  } catch(e) { _fail('ERR'); }
 });
 
 // ── استقبال AUTO_LOGIN من outer HTML (خطة B — دخول مباشر بكلمة واحدة) ──
@@ -5258,7 +5279,7 @@ nav{position:sticky;top:0;z-index:100;background:rgba(10,10,10,0.92);backdrop-fi
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r20.4 · 2026-12-13</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r20.5 · 2026-12-13</div>
         </div>
 
         <div class="dv-sec">

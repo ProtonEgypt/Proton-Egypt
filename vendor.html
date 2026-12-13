@@ -9,6 +9,26 @@
 // (نفس مهلة الخروج التلقائي) أو عند تسجيل الخروج. لا تُحفظ كلمات مرور، وصلاحيات القراءة تبقى محمية بقواعد Firestore.
 (function(){
   if (window._PS) return;
+  // r20.5: شاشة «جارٍ استعادة جلستك…» بدل ظهور صفحة الدخول أثناء الاستعادة
+  window._PSOverlay = {
+    show: function(t){
+      function mk(){
+        if (document.getElementById('ps-restore')) return;
+        var d = document.createElement('div'); d.id = 'ps-restore';
+        d.style.cssText = 'position:fixed;inset:0;z-index:2147483000;background:#0A0A0A;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;font-family:Cairo,sans-serif;color:#E2C472;direction:rtl;text-align:center;padding:24px';
+        d.innerHTML = '<div style="width:46px;height:46px;border-radius:50%;border:3px solid rgba(201,168,76,.25);border-top-color:#C9A84C;animation:psspin 0.9s linear infinite"></div><div id="ps-restore-t" style="font-size:15px;font-weight:800">' + (t || '⏳ جارٍ استعادة جلستك…') + '</div><style>@keyframes psspin{to{transform:rotate(360deg)}}</style>';
+        document.body.appendChild(d);
+        window._psOvT = setTimeout(function(){ window._PSOverlay.done(); }, 25000);
+      }
+      if (document.body) mk(); else document.addEventListener('DOMContentLoaded', mk);
+    },
+    done: function(err){
+      var d = document.getElementById('ps-restore'); clearTimeout(window._psOvT);
+      if (!d) return;
+      if (err) { var t = document.getElementById('ps-restore-t'); if (t) { t.style.color = '#F5C26B'; t.textContent = err; } d.firstChild.style.display = 'none'; setTimeout(function(){ d.remove(); }, 3500); }
+      else d.remove();
+    }
+  };
   window._PS = function(prefix, idleMs){
     var LAST = prefix + '_last', P = prefix + ':', lastW = 0;
     function alive(){ try { var t = +localStorage.getItem(LAST) || 0; return !!t && Date.now() - t < idleMs; } catch(e){ return false; } }
@@ -27,7 +47,7 @@
   };
 })();
 </script>
-<script>window._VPS = window._PS('pe_vendor', 15 * 60 * 1000);</script>
+<script>window._VPS = window._PS('pe_vendor', 15 * 60 * 1000); if (window._VPS.get('vendor_logged_in')) window._PSOverlay.show('⏳ جارٍ استعادة جلسة التاجر…');</script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Proton Egypt — بوابة التجار</title>
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;600;700;900&family=Rajdhani:wght@500;700&display=swap" rel="stylesheet">
@@ -2484,7 +2504,7 @@ window.addEventListener('message', function(e) {
 
 window.addEventListener('load', async () => {
   const saved = window._VPS.get('vendor_logged_in');
-  if (!saved) return;
+  if (!saved) { window._PSOverlay.done(); return; }
   try {
     const { token, docId, ts } = JSON.parse(saved);
     if (!token || !docId || (ts && Date.now() - ts > 8*60*60*1000)) { window._VPS.clear(); return; }
@@ -2501,14 +2521,15 @@ window.addEventListener('load', async () => {
         window.addEventListener(ev, resetVendorInactivityTimer, { passive: true })
       );
       openDashboard();
+      window._PSOverlay.done();
       await loadVendorOffers();
       startVendorNotificationListener(_vendor.id);
     } else {
       // r20.3: تشخيص سبب فشل الاستعادة
-      showToast('⚠️ تعذّرت استعادة جلسة التاجر تلقائياً (رمز ' + (!found ? 'DOC' : (found.status !== 'active' ? 'ST' : 'SES')) + ') — سجّل الدخول مرة أخرى', 'error');
+      window._PSOverlay.done('⚠️ تعذّرت استعادة جلسة التاجر (رمز ' + (!found ? 'DOC' : (found.status !== 'active' ? 'ST' : 'SES')) + ') — سجّل الدخول مرة أخرى');
       window._VPS.clear();
     }
-  } catch(e) { try { showToast('⚠️ تعذّرت استعادة جلسة التاجر (رمز NET)', 'error'); } catch(_t) {} window._VPS.clear(); }
+  } catch(e) { window._PSOverlay.done('⚠️ تعذّرت استعادة جلسة التاجر (رمز NET) — سجّل الدخول مرة أخرى'); window._VPS.clear(); }
 });
 
 // ── Area options by governorate ──────────────────────────
