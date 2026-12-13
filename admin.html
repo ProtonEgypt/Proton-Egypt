@@ -471,6 +471,11 @@ window.notifNavigate = async function(notifId, data) {
     // r17: طلبات المتجر
     window._stFilter = 'todo'; window._stTab = 'orders';
     showPage("store");
+  } else if (type === "store_stock") {
+    // r20: تنبيه انخفاض المخزون → المنتجات المنخفضة
+    if (window._currentRole !== 'admin') { showToast('⛔ المنتجات للأدمن فقط', 'error'); return; }
+    window._stItemFlt = 'low'; window._stTab = 'items';
+    showPage("store");
   } else if (type === "report" || type === "ban_appeal") {
     // r16.1: البلاغات والاعتراضات تفتح نافذة «البلاغات والحظر» على التبويب المناسب
     if (window._currentRole !== 'admin') { showToast('⛔ البلاغات للأدمن فقط', 'error'); return; }
@@ -1017,7 +1022,7 @@ async function executeFactoryReset() {
   const keepStore = !!(document.getElementById('fr-keep-store') || {}).checked;
   const collections = ['notifications','sessions','offer_requests','offers','ratings','payment_proof_images','payment_proofs',
     'store_orders','reports','ban_appeals','banned_phones','card_tokens','public_cards','request_status','phone_index',
-    'member_private','member_secrets','vendor_secrets','members','vendors','counters','fcm_tokens','activity_log']
+    'member_private','member_secrets','vendor_secrets','members','vendors','counters','fcm_tokens','activity_log','store_stock_moves']
     .concat(keepStore ? [] : ['store_item_images','store_items']);
   const log = []; let total = 0, failed = 0;
   for(const col of collections) {
@@ -1052,7 +1057,7 @@ window.doBackup = async function() {
   try {
     showToast('جارٍ تحضير النسخة الاحتياطية...', 'info');
     const cols = ['members','vendors','offers','offer_requests','activity_log','ratings','settings','notifications','member_secrets','vendor_secrets','member_private','public_cards','request_status','phone_index',
-      'payment_proofs','counters','card_tokens','reports','banned_phones','ban_appeals','store_items','store_orders','app_config'];
+      'payment_proofs','counters','card_tokens','reports','banned_phones','ban_appeals','store_items','store_orders','store_stock_moves','app_config'];
     const backup = { version: 1, date: new Date().toISOString(), data: {} };
     for (const col of cols) {
       backup.data[col] = [];
@@ -3184,6 +3189,136 @@ const _stMoney = function(n){ return (Number(n) || 0).toLocaleString('ar-EG') + 
 const _stMs = function(v){ const d = window._tsDate ? window._tsDate(v) : null; return d ? d.getTime() : 0; };
 const _stShort = function(id){ return String(id || '').slice(-6).toUpperCase(); };
 
+// ══ r20: المرحلة 4 — سجل حركة المخزون · تنبيه انخفاض المخزون · أمر التجهيز · تقارير المبيعات ══
+// store_stock_moves/{auto}: {item, name, delta, after, kind, ref, by, at} — يُكتب مع كل تغيير في المخزون (إضافة فقط، لا تعديل)
+const _ST_MOVE = { opening:['📥 رصيد افتتاحي','#64B4FF'], adjust:['✏️ تعديل يدوي / جرد','#E2C472'], sale:['🛒 خصم لطلب مؤكد','#e57373'], cancel:['↩️ إلغاء طلب','#2ecc71'], refused:['↩️ رفض عند الاستلام','#2ecc71'], 'return':['📦 مرتجع مقبول','#2ecc71'] };
+async function _stMove(item, name, delta, after, kind, ref){
+  delta = parseInt(delta) || 0; if (!delta && kind !== 'opening') return;
+  try { await _fsCreate('store_stock_moves', { item: String(item), name: String(name || '').slice(0, 100), delta: delta, after: parseInt(after) || 0, kind: kind, ref: String(ref || '').slice(0, 40), by: window._currentRole === 'admin' ? 'admin' : 'staff', at: new Date() }); } catch(_m) {}
+}
+// حد التنبيه: من المنتج (minStock) أو الافتراضي من إعدادات المتجر (lowStock) أو 2
+function _stMin(it){
+  const ok = function(v){ return v !== undefined && v !== null && v !== '' && !isNaN(parseInt(v)) && parseInt(v) >= 0; };
+  if (it && ok(it.minStock)) return parseInt(it.minStock);
+  const d = (window._stStoreInfo || {}).lowStock;
+  return ok(d) ? parseInt(d) : 2;
+}
+window._stMin = _stMin;
+function _stStockState(it){ const s = parseInt(it.stock) || 0; return s <= 0 ? 'out' : (s <= _stMin(it) ? 'low' : 'ok'); }
+async function _stLowAlert(it, before, after){
+  const m = _stMin(it);
+  if (!(before > m && after <= m)) return;
+  try { await _fsCreate('notifications', { target: 'admin', title: after <= 0 ? '⛔ نفد مخزون منتج' : '⚠️ مخزون منخفض', body: (it.name || '') + (it.partNo ? ' (' + it.partNo + ')' : '') + ' — المتبقي ' + after + ' · حد التنبيه ' + m, type: 'store_stock', read: false, createdAt: new Date().toISOString() }); } catch(_n) {}
+}
+// سجل حركة منتج — استعلام بالمنتج فقط (بدون فهرس مركّب) والترتيب في المتصفح
+window._stLedger = async function(id){
+  const it = (window._stItems || []).find(function(x){ return x.id === id; }) || { name: '' };
+  const B = document.getElementById('st-lg-body');
+  document.getElementById('st-lg-title').textContent = '📜 حركة المخزون — ' + (it.name || '');
+  B.innerHTML = '<div class="loading-spinner">⏳ جارٍ التحميل…</div>';
+  document.getElementById('st-ledger-modal').classList.add('active');
+  let rows = [];
+  try { rows = await window._fsQuery('store_stock_moves', [['item', String(id)]], 200); }
+  catch(e) { B.innerHTML = '<div class="st-empty">تعذّر التحميل — تأكد من نشر قواعد r20</div>'; return; }
+  rows.sort(function(a, b){ return _stMs(b.at) - _stMs(a.at); });
+  if (!rows.length) { B.innerHTML = '<div class="st-empty">لا توجد حركات مسجّلة بعد — تبدأ الحركات من إصدار r20</div>'; return; }
+  B.innerHTML = '<div class="st-mute" style="margin-bottom:8px">الرصيد الحالي: <b style="color:#E2C472">' + (parseInt(it.stock) || 0) + '</b> · آخر ' + rows.length + ' حركة</div>'
+    + '<table class="st-rep-tbl"><thead><tr><th>التاريخ</th><th>الحركة</th><th>الكمية</th><th>الرصيد</th><th>المرجع</th></tr></thead><tbody>'
+    + rows.map(function(r){
+        const k = _ST_MOVE[r.kind] || [r.kind, '#ccc'], d = parseInt(r.delta) || 0;
+        return '<tr><td>' + esc(_stMs(r.at) ? new Date(_stMs(r.at)).toLocaleString('ar-EG', { day:'numeric', month:'numeric', year:'2-digit', hour:'numeric', minute:'2-digit' }) : '') + '</td>'
+          + '<td style="color:' + k[1] + '">' + k[0] + '</td><td dir="ltr"><b style="color:' + (d < 0 ? '#e57373' : '#2ecc71') + '">' + (d > 0 ? '+' : '') + d + '</b></td><td><b>' + (parseInt(r.after) || 0) + '</b></td><td dir="ltr" style="font-size:11px">' + esc(r.ref || '') + (r.by === 'staff' ? ' · مساعد' : '') + '</td></tr>';
+      }).join('') + '</tbody></table>';
+};
+// ── أمر التجهيز: لطلب واحد أو مجمّع لكل الطلبات المؤكدة (قبل التسليم للمندوب) ──
+window._stPick = async function(id){
+  await window._stLoadStoreInfo();
+  if (!(window._stItems || []).length && window._currentRole === 'admin') { try { await window._stLoadItems(); } catch(_i) {} }
+  const os = id ? (window._stOrders || []).filter(function(x){ return x.docId === id; }) : (window._stOrders || []).filter(function(x){ return x.status === 'confirmed'; });
+  if (!os.length) { showToast('لا توجد طلبات مؤكدة للتجهيز','error'); return; }
+  os.sort(function(a, b){ return _stMs(a.createdAt) - _stMs(b.createdAt); });
+  const loc = {}, stock = {}; (window._stItems || []).forEach(function(i){ loc[i.id] = i.loc || ''; stock[i.id] = parseInt(i.stock) || 0; });
+  const d = new Date(), no = id ? ('PICK-' + (os[0].ordNo || _stShort(id))) : ('PICK-' + d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0') + '-' + os.length);
+  window._invOpen && window._invOpen({ orders: os.map(function(o){ return Object.assign({ id: o.docId }, o); }), loc: loc, no: no, at: d }, window._stStoreInfo, 'pick');
+};
+// ── تقارير المبيعات (من الطلبات المحمّلة — بدون قراءات إضافية من Firestore) ──
+window._stRepRange = function(){
+  const p = (document.getElementById('st-rep-p') || {}).value || 'this_month', n = new Date();
+  const day = function(y, m, d){ return new Date(y, m, d).getTime(); };
+  document.getElementById('st-rep-custom').style.display = p === 'custom' ? 'grid' : 'none';
+  if (p === 'last_month') return [day(n.getFullYear(), n.getMonth() - 1, 1), day(n.getFullYear(), n.getMonth(), 1), 'الشهر الماضي'];
+  if (p === 'last30') return [Date.now() - 30 * 86400000, Date.now() + 1, 'آخر 30 يوماً'];
+  if (p === 'this_year') return [day(n.getFullYear(), 0, 1), day(n.getFullYear() + 1, 0, 1), 'سنة ' + n.getFullYear()];
+  if (p === 'all') return [0, Date.now() + 86400000, 'كل الفترات'];
+  if (p === 'custom') {
+    const f = document.getElementById('st-rep-from').value, t = document.getElementById('st-rep-to').value;
+    const a = f ? new Date(f + 'T00:00:00').getTime() : 0, b = t ? new Date(t + 'T00:00:00').getTime() + 86400000 : Date.now() + 86400000;
+    return [a, b, 'من ' + (f || 'البداية') + ' إلى ' + (t || 'اليوم')];
+  }
+  return [day(n.getFullYear(), n.getMonth(), 1), day(n.getFullYear(), n.getMonth() + 1, 1), 'هذا الشهر'];
+};
+window._stRepCompute = function(from, to, label){
+  const os = window._stOrders || [], inP = function(v){ const t = _stMs(v); return !!t && t >= from && t < to; };
+  const delivAt = function(o){ return o.deliveredAt || (o.status === 'delivered' ? o.updatedAt : null); };
+  const sales = os.filter(function(o){ const d = delivAt(o); return d && inP(d); });
+  const refunds = os.filter(function(o){ return o.cn && o.cn.at && inP(o.cn.at); });
+  const k = { count: sales.length, items: 0, disc: 0, ship: 0, gross: 0, refunds: 0, refundCount: refunds.length, created: 0, cancelled: 0, refused: 0 };
+  const prod = {}, pay = {}, gov = {}, rows = [];
+  const P = function(id, x){ return prod[id] || (prod[id] = { name: x.name, partNo: x.partNo || '', qty: 0, rev: 0, ret: 0 }); };
+  sales.forEach(function(o){
+    let sub = 0, sub0 = 0;
+    (o.items || []).forEach(function(x){ const q = parseInt(x.qty) || 1, p = Number(x.price) || 0, op = Number(x.oldPrice) > p ? Number(x.oldPrice) : p; sub += p * q; sub0 += op * q; const r = P(x.id, x); r.qty += q; r.rev += p * q; });
+    const ship = Number(o.shipFee) || 0, tot = Number(o.finalTotal) || (sub + ship);
+    k.items += sub; k.disc += sub0 - sub; k.ship += ship; k.gross += tot;
+    const pm = _ST_PAY[o.payMethod] || o.payMethod || '—'; pay[pm] = pay[pm] || { n: 0, a: 0 }; pay[pm].n++; pay[pm].a += tot;
+    const g = o.gov || '—'; gov[g] = gov[g] || { n: 0, a: 0 }; gov[g].n++; gov[g].a += tot;
+    rows.push(['بيع', o.ordNo || _stShort(o.docId), (o.inv && o.inv.no) || '', new Date(_stMs(delivAt(o))).toLocaleDateString('en-CA'), o.name || '', o.pid || '', o.gov || '', pm, sub, sub0 - sub, ship, tot]);
+  });
+  refunds.forEach(function(o){
+    const amt = Number(o.cn.amount) || 0; k.refunds += amt;
+    window._retCalc(o).lines.forEach(function(l){ if (l.acc) { const r = P(l.id, l); r.ret += l.acc; r.rev -= l.acc * l.price; } });
+    rows.push(['مرتجع', o.cn.no, (o.rma && o.rma.no) || '', new Date(_stMs(o.cn.at)).toLocaleDateString('en-CA'), o.name || '', o.pid || '', o.gov || '', window._RET_METHOD[o.cn.method] || o.cn.method || '', -(Number(o.cn.items) || 0), 0, -(Number(o.cn.ship) || 0), -amt]);
+  });
+  os.forEach(function(o){ if (inP(o.createdAt)) { k.created++; if (o.status === 'cancelled') k.cancelled++; if (o.status === 'refused') k.refused++; } });
+  k.net = k.gross - k.refunds; k.avg = k.count ? Math.round(k.gross / k.count) : 0; k.retRate = k.count ? Math.round(k.refundCount / k.count * 100) : 0;
+  const top = Object.keys(prod).map(function(id){ return prod[id]; }).filter(function(p){ return p.qty || p.ret; }).sort(function(a, b){ return b.rev - a.rev; });
+  const its = window._stItems || [];
+  const stock = { value: its.reduce(function(a, i){ return a + (Number(i.price) || 0) * Math.max(0, parseInt(i.stock) || 0); }, 0), units: its.reduce(function(a, i){ return a + Math.max(0, parseInt(i.stock) || 0); }, 0),
+    low: its.filter(function(i){ return _stStockState(i) !== 'ok'; }).map(function(i){ return { name: i.name, partNo: i.partNo || '', stock: parseInt(i.stock) || 0, min: _stMin(i) }; }).sort(function(a, b){ return a.stock - b.stock; }) };
+  const obj = function(m){ return Object.keys(m).map(function(x){ return { k: x, n: m[x].n, a: m[x].a }; }).sort(function(a, b){ return b.a - a.a; }); };
+  return { label: label, from: from, to: to, k: k, top: top, pay: obj(pay), gov: obj(gov), stock: stock, rows: rows.sort(function(a, b){ return a[3] < b[3] ? -1 : 1; }), at: new Date() };
+};
+window._stRepRender = function(){
+  const R = document.getElementById('st-rep-out'); if (!R) return;
+  const g = window._stRepRange(), r = window._stRepCompute(g[0], g[1], g[2]); window._stRep = r;
+  const k = r.k, M = _stMoney;
+  const kpi = function(v, l, c){ return '<div class="sx-kpi ' + (c || '') + '"><b>' + v + '</b><span>' + l + '</span></div>'; };
+  const tbl = function(h, rows){ return '<table class="st-rep-tbl"><thead><tr>' + h.map(function(x){ return '<th>' + x + '</th>'; }).join('') + '</tr></thead><tbody>' + (rows.length ? rows.join('') : '<tr><td colspan="' + h.length + '" class="st-mute">لا توجد بيانات</td></tr>') + '</tbody></table>'; };
+  R.innerHTML = '<div class="st-mute" style="margin:4px 2px 8px">📅 ' + esc(r.label) + ' — المبيعات تُحسب بتاريخ التسليم، والمرتجعات بتاريخ إشعار الدائن</div>'
+    + '<div class="sx-kpis st-rep-kpis">' + kpi(M(k.net), 'صافي المبيعات', 'k-ok') + kpi(k.count, 'طلب مُسلّم', 'k-gold') + kpi(M(k.avg), 'متوسط الطلب') + kpi(M(k.gross), 'إجمالي المبيعات') + kpi(M(k.disc), 'خصومات ممنوحة') + kpi(M(k.ship), 'شحن محصّل') + kpi(M(k.refunds), 'مرتجعات مردودة (' + k.refundCount + ')', 'k-warn') + kpi(k.retRate + '%', 'نسبة الإرجاع') + kpi(k.cancelled + k.refused, 'ملغي / مرفوض (' + k.created + ' طلب جديد)') + '</div>'
+    + '<div class="st-rep-h">🏆 المنتجات</div>' + tbl(['الصنف', 'مباع', 'مرتجع', 'صافي الإيراد'], r.top.slice(0, 15).map(function(p){ return '<tr><td>' + esc(p.name) + (p.partNo ? '<br><small dir="ltr">' + esc(p.partNo) + '</small>' : '') + '</td><td>' + p.qty + '</td><td>' + (p.ret || 0) + '</td><td><b>' + M(p.rev) + '</b></td></tr>'; }))
+    + '<div class="st-rep-h">💳 طرق الدفع</div>' + tbl(['الطريقة', 'طلبات', 'القيمة'], r.pay.map(function(x){ return '<tr><td>' + esc(x.k) + '</td><td>' + x.n + '</td><td>' + M(x.a) + '</td></tr>'; }))
+    + '<div class="st-rep-h">📍 المحافظات</div>' + tbl(['المحافظة', 'طلبات', 'القيمة'], r.gov.map(function(x){ return '<tr><td>' + esc(x.k) + '</td><td>' + x.n + '</td><td>' + M(x.a) + '</td></tr>'; }))
+    + '<div class="st-rep-h">📦 المخزون الآن</div><div class="st-mute" style="margin:0 2px 6px">قيمة المخزون بسعر البيع: <b style="color:#E2C472">' + M(r.stock.value) + '</b> · ' + r.stock.units + ' قطعة</div>'
+    + tbl(['منخفض / نافد', 'المتاح', 'حد التنبيه'], r.stock.low.map(function(x){ return '<tr><td>' + esc(x.name) + '</td><td><b style="color:' + (x.stock <= 0 ? '#e57373' : '#F5C26B') + '">' + x.stock + '</b></td><td>' + x.min + '</td></tr>'; }));
+};
+window._stRepDoc = async function(){
+  if (!window._stRep) window._stRepRender();
+  await window._stLoadStoreInfo();
+  window._invOpen && window._invOpen(window._stRep, window._stStoreInfo, 'report');
+};
+window._stRepCsv = function(){
+  if (!window._stRep) window._stRepRender();
+  const r = window._stRep, q = function(v){ v = String(v == null ? '' : v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  const head = ['النوع','الرقم','المرجع','التاريخ','العضو','رقم العضوية','المحافظة','طريقة الدفع/الرد','قيمة الأصناف','الخصم','الشحن','الإجمالي'];
+  const csv = '﻿' + [head].concat(r.rows).map(function(row){ return row.map(q).join(','); }).join('\r\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  const d = new Date(r.from || Date.now()); a.download = 'store-report-' + (r.from ? d.toLocaleDateString('en-CA') : 'all') + '.csv';
+  document.body.appendChild(a); a.click(); setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+};
+window._stItemFlt = window._stItemFlt || 'all';
+window._stSetItemFlt = function(f){ window._stItemFlt = f; window._stShowTab('items'); window._stRenderItems(); };
+
 window.loadStorePage = async function(){
   const f = await window._getFeatures();
   const ss = document.getElementById('st-sys-state');
@@ -3197,7 +3332,8 @@ window.loadStorePage = async function(){
 window._stShowTab = function(tab){
   if (tab !== 'orders' && window._currentRole !== 'admin') tab = 'orders';
   window._stTab = tab;
-  ['orders','items','settings'].forEach(function(t){
+  if (tab === 'reports') setTimeout(function(){ try { window._stRepRender(); } catch(_r) {} }, 0);
+  ['orders','items','reports','settings'].forEach(function(t){
     const p = document.getElementById('st-pane-' + t), b = document.getElementById('st-tab-' + t);
     if (p) p.style.display = t === tab ? 'block' : 'none';
     if (b) b.classList.toggle('active', t === tab);
@@ -3225,7 +3361,7 @@ window._stLoadOrders = async function(){
   // طلب ألغاه العضو بعد التأكيد: نعيد الكمية للمخزون مرة واحدة
   for (const o of window._stOrders) {
     if (o.status === 'cancelled' && o.cancelBy === 'member' && o.stockTaken) {
-      try { await _stStock(o, +1); await _fsPatch('store_orders', o.docId, { stockTaken: false }); o.stockTaken = false; } catch(_r) {}
+      try { await _stStock(o, +1, 'cancel'); await _fsPatch('store_orders', o.docId, { stockTaken: false }); o.stockTaken = false; } catch(_r) {}
     }
   }
   window._stBadge(); window._stRenderOrders();
@@ -3236,9 +3372,11 @@ window._stBadge = function(){
   const k = document.getElementById('st-kpis'); if (!k) return;
   const os = window._stOrders || [], c = function(s){ return os.filter(function(o){ return s.indexOf(o.status) >= 0; }).length; };
   const sales = os.filter(function(o){ return o.status === 'delivered'; }).reduce(function(a, o){ return a + (Number(o.finalTotal) || Number(o.total) || 0); }, 0);
+  k.classList.toggle('st-k4', window._currentRole === 'admin');
   k.innerHTML = '<div class="sx-kpi k-warn" onclick="window._stSetFilter(\'todo\')"><b>' + (c(['new','payment_sent','return_requested','return_received']) + os.filter(_stNeedsRefund).length) + '</b><span>تحتاج إجراء</span></div>'
     + '<div class="sx-kpi k-gold" onclick="window._stSetFilter(\'active\')"><b>' + c(['awaiting_payment','confirmed','shipped']) + '</b><span>قيد التنفيذ</span></div>'
-    + '<div class="sx-kpi k-ok" onclick="window._stSetFilter(\'done\')"><b>' + _stMoney(sales) + '</b><span>مبيعات مُسلّمة</span></div>';
+    + '<div class="sx-kpi k-ok" onclick="window._stSetFilter(\'done\')"><b>' + _stMoney(sales) + '</b><span>مبيعات مُسلّمة</span></div>'
+    + (window._currentRole === 'admin' ? (function(){ const lw = (window._stItems || []).filter(function(i){ return _stStockState(i) !== 'ok'; }).length; return '<div class="sx-kpi ' + (lw ? 'k-warn' : '') + '" onclick="window._stSetItemFlt(\'low\')"><b>' + lw + '</b><span>مخزون منخفض / نافد</span></div>'; })() : '');
 };
 window._stSetFilter = function(f){ window._stFilter = f; window._stShowTab('orders'); window._stRenderOrders(); };
 window._stRenderOrders = function(){
@@ -3271,6 +3409,8 @@ window._stRenderOrders = function(){
         + '<div class="st-mute" style="margin:6px 2px 10px;line-height:1.7">يمكن حذف الطلبات المنتهية فقط (المُسلّمة، المُرجعة، الملغاة، المرفوضة) — وليس طلباً عليه مبلغ لم يُرد بعد. الحذف نهائي من قاعدة البيانات.</div>';
     }
   }
+  const pb = document.getElementById('st-pickbar');
+  if (pb) { const nc = (window._stOrders || []).filter(function(o){ return o.status === 'confirmed'; }).length; pb.innerHTML = nc && !selMode && !_q ? '<button class="btn btn-view st-pickall" onclick="window._stPick(\'\')">📋 أمر تجهيز مجمّع — ' + nc + ' طلب مؤكد بانتظار التجهيز</button>' : ''; }
   if (!list.length) { L.innerHTML = '<div class="st-empty">لا توجد طلبات هنا</div>'; return; }
   const priceNow = {}; (window._stItems || []).forEach(function(i){ priceNow[i.id] = Number(i.price) || 0; });
   L.innerHTML = list.map(function(o){
@@ -3285,7 +3425,7 @@ window._stRenderOrders = function(){
     if (o.status === 'new') acts = '<button class="btn btn-approve" onclick="window._stConfirm(\'' + jsq(o.docId) + '\')">✅ تأكيد الطلب</button><button class="btn btn-reject" onclick="window._stCancel(\'' + jsq(o.docId) + '\')">❌ إلغاء</button>';
     else if (o.status === 'awaiting_payment') acts = '<button class="btn btn-approve" onclick="window._stSetStatus(\'' + jsq(o.docId) + '\',\'confirmed\')">✅ تم استلام الدفع</button><button class="btn btn-reject" onclick="window._stCancel(\'' + jsq(o.docId) + '\')">❌ إلغاء</button>';
     else if (o.status === 'payment_sent') acts = '<button class="btn btn-approve" onclick="window._stSetStatus(\'' + jsq(o.docId) + '\',\'confirmed\')">✅ الدفع وصل</button><button class="btn btn-view" onclick="window._stPayMissing(\'' + jsq(o.docId) + '\')">↩️ لم يصل</button><button class="btn btn-reject" onclick="window._stCancel(\'' + jsq(o.docId) + '\')">❌ إلغاء</button>';
-    else if (o.status === 'confirmed') acts = '<button class="btn btn-approve" onclick="window._stShipOpen(\'' + jsq(o.docId) + '\')">🚚 تسليم للمندوب + بيان السعر</button><button class="btn btn-reject" onclick="window._stCancel(\'' + jsq(o.docId) + '\')">❌ إلغاء</button>';
+    else if (o.status === 'confirmed') acts = '<button class="btn btn-view" onclick="window._stPick(\'' + jsq(o.docId) + '\')">📋 أمر تجهيز</button><button class="btn btn-approve" onclick="window._stShipOpen(\'' + jsq(o.docId) + '\')">🚚 تسليم للمندوب + بيان السعر</button><button class="btn btn-reject" onclick="window._stCancel(\'' + jsq(o.docId) + '\')">❌ إلغاء</button>';
     else if (o.status === 'shipped') acts = '<button class="btn btn-approve" onclick="window._stSetStatus(\'' + jsq(o.docId) + '\',\'delivered\')">📦 تم التسليم</button><button class="btn btn-view" onclick="window._stRefused(\'' + jsq(o.docId) + '\')">↩️ رُفض عند الاستلام</button>';
     else if (o.status === 'return_requested') acts = '<button class="btn btn-approve" onclick="window._stReturnDecide(\'' + jsq(o.docId) + '\',true)">✅ قبول الإرجاع</button><button class="btn btn-reject" onclick="window._stReturnDecide(\'' + jsq(o.docId) + '\',false)">⛔ رفض</button>';
     else if (o.status === 'return_approved') acts = '<button class="btn btn-approve" onclick="window._stReturnReceived(\'' + jsq(o.docId) + '\')">📦 استلمت المنتج — بدء الفحص</button>';
@@ -3360,13 +3500,18 @@ async function _stNotify(o, title, body){
   try { await _fsCreate('notifications', { target: o.pid, title: title, body: body, type: 'store_order', read: false, createdAt: new Date().toISOString() }); } catch(_n) {}
 }
 // المخزون: يُخصم عند تأكيد الطلب ويُعاد عند إلغاء طلب مؤكد
-async function _stStock(o, sign){
+async function _stStock(o, sign, kind){
+  kind = kind || (sign < 0 ? 'sale' : 'cancel');
   for (const x of (o.items || [])) {
     try {
       const cur = await _fsGetDocRaw('store_items', x.id); if (!cur) continue;
-      const s = Math.max(0, (parseInt(cur.stock) || 0) + sign * (parseInt(x.qty) || 0));
+      const before = parseInt(cur.stock) || 0;
+      const s = Math.max(0, before + sign * (parseInt(x.qty) || 0));
       await _fsPatch('store_items', x.id, { stock: s, updatedAt: new Date() });
       const li = (window._stItems || []).find(function(i){ return i.id === x.id; }); if (li) li.stock = s;
+      // r20: سجل الحركة + تنبيه عند الوصول لحد المخزون
+      await _stMove(x.id, x.name || cur.name, s - before, s, kind, o.ordNo || _stShort(o.docId || o.id));
+      if (sign < 0) await _stLowAlert(Object.assign({}, cur, { name: cur.name || x.name }), before, s);
     } catch(e) {}
   }
 }
@@ -3468,13 +3613,14 @@ window._stInv = async function(id){
 window._stSaveStoreInfo = async function(){
   if (window._currentRole !== 'admin') { showToast('⛔ للأدمن فقط','error'); return; }
   const g = function(i){ return String(document.getElementById(i).value || '').trim(); };
-  const d = { name: g('st-si-name').slice(0, 80), phone: g('st-si-phone').slice(0, 40), address: g('st-si-addr').slice(0, 200), cr: g('st-si-cr').slice(0, 40), tax: g('st-si-tax').slice(0, 40), note: g('st-si-note').slice(0, 300), couriers: g('st-si-couriers').slice(0, 600), updatedAt: new Date() };
+  const d = { name: g('st-si-name').slice(0, 80), phone: g('st-si-phone').slice(0, 40), address: g('st-si-addr').slice(0, 200), cr: g('st-si-cr').slice(0, 40), tax: g('st-si-tax').slice(0, 40), note: g('st-si-note').slice(0, 300), couriers: g('st-si-couriers').slice(0, 600), lowStock: Math.max(0, parseInt(g('st-si-low')) || 0) || (g('st-si-low') === '0' ? 0 : 2), updatedAt: new Date() };
   try { await _fsSet('app_config','store', d); window._stStoreInfo = d; await logActivity('تعديل بيانات المتجر', 'store', d.name); showToast('✅ تم حفظ بيانات المتجر','success'); }
   catch(e) { showToast('خطأ: ' + e.message,'error'); }
 };
 window._stFillStoreInfo = function(){
   const s = window._stStoreInfo || {};
   [['st-si-name','name'],['st-si-phone','phone'],['st-si-addr','address'],['st-si-cr','cr'],['st-si-tax','tax'],['st-si-note','note'],['st-si-couriers','couriers']].forEach(function(p){ const el = document.getElementById(p[0]); if (el) el.value = s[p[1]] || ''; });
+  const lw = document.getElementById('st-si-low'); if (lw) lw.value = s.lowStock != null ? s.lowStock : 2;
 };
 window._stSetStatus = async function(id, st){
   const o = (window._stOrders || []).find(function(x){ return x.docId === id; }); if (!o) return;
@@ -3501,7 +3647,7 @@ window._stRefused = async function(id){
   showLoading(true);
   try {
     await _fsPatch('store_orders', id, { status: 'refused', returnDecisionNote: String(r).slice(0, 200), stockTaken: false, updatedAt: new Date() });
-    if (o.stockTaken) await _stStock(o, +1);
+    if (o.stockTaken) await _stStock(o, +1, 'refused');
     Object.assign(o, { status: 'refused', returnDecisionNote: r, stockTaken: false });
     await _stNotify(o, '↩️ تم تسجيل رفض الاستلام', 'أُرجع طلبك #' + _stShort(id) + ' بدون أي رسوم' + (_stPaid(o) ? ' — وسيُرد المبلغ المحوَّل كاملاً' : ''));
     try { await logActivity('رفض استلام طلب متجر', _stShort(id), r); } catch(_l) {}
@@ -3698,6 +3844,7 @@ window._stCnSave = async function(){
           const s = Math.max(0, (parseInt(cur.stock) || 0) + l.restock);
           await _fsPatch('store_items', l.id, { stock: s, updatedAt: new Date() });
           const li = (window._stItems || []).find(function(i){ return i.id === l.id; }); if (li) li.stock = s;
+          await _stMove(l.id, l.name, l.restock, s, 'return', cn.no);
         } catch(_s) {}
       }
     }
@@ -3762,7 +3909,11 @@ window._stLoadItems = async function(){
 window._stRenderItems = function(){
   const L = document.getElementById('st-items-list'); if (!L) return;
   const q = String((document.getElementById('st-items-q') || {}).value || '').trim().toLowerCase();
-  const list = (window._stItems || []).filter(function(i){ return !q || (String(i.name) + ' ' + String(i.partNo || '')).toLowerCase().indexOf(q) >= 0; })
+  const iflt = window._stItemFlt || 'all';
+  const fb = document.getElementById('st-item-flt');
+  if (fb) { const nl = (window._stItems || []).filter(function(i){ return _stStockState(i) === 'low'; }).length, no = (window._stItems || []).filter(function(i){ return _stStockState(i) === 'out'; }).length;
+    fb.innerHTML = [['all','الكل'],['low','⚠️ منخفض ' + nl],['out','⛔ نفد ' + no]].map(function(x){ return '<button class="' + (x[0] === iflt ? 'on' : '') + '" onclick="window._stSetItemFlt(\'' + x[0] + '\')">' + x[1] + '</button>'; }).join('') + '<button onclick="window._stPrintStock()">🧾 جرد المخزون</button>'; }
+  const list = (window._stItems || []).filter(function(i){ return (iflt === 'all' || _stStockState(i) === iflt) && (!q || (String(i.name) + ' ' + String(i.partNo || '') + ' ' + String(i.loc || '')).toLowerCase().indexOf(q) >= 0); })
     .sort(function(a, b){ return String(a.name).localeCompare(String(b.name), 'ar'); });
   const cnt = document.getElementById('st-items-count');
   if (cnt) cnt.textContent = (window._stItems || []).length + ' منتج · ' + (window._stItems || []).filter(function(i){ return i.active; }).length + ' ظاهر';
@@ -3772,7 +3923,7 @@ window._stRenderItems = function(){
     return '<div class="st-item' + (i.active ? '' : ' off') + '" onclick="window._stEdit(\'' + jsq(i.id) + '\')">'
       + (i.thumb ? '<img src="' + esc(i.thumb) + '" alt="">' : '<div class="st-noimg">🔧</div>')
       + '<div class="st-item-b"><b>' + esc(i.name) + '</b><span>' + esc(i.cat || '') + (i.partNo ? ' · ' + esc(i.partNo) : '') + '</span>'
-      + '<span>' + (Number(i.oldPrice) > Number(i.price) ? '<s>' + _stMoney(i.oldPrice) + '</s> <em class="st-off">-' + Math.round((i.oldPrice - i.price) / i.oldPrice * 100) + '%</em> ' : '') + '<b style="color:#E2C472">' + _stMoney(i.price) + '</b> · ' + (s > 0 ? 'المخزون ' + s : '<span style="color:#e57373">نفد المخزون</span>') + (i.active ? '' : ' · <span style="color:#e5a54b">مخفي</span>') + '</span></div><span class="st-chev">‹</span></div>';
+      + '<span>' + (Number(i.oldPrice) > Number(i.price) ? '<s>' + _stMoney(i.oldPrice) + '</s> <em class="st-off">-' + Math.round((i.oldPrice - i.price) / i.oldPrice * 100) + '%</em> ' : '') + '<b style="color:#E2C472">' + _stMoney(i.price) + '</b> · ' + (s <= 0 ? '<span style="color:#e57373">⛔ نفد المخزون</span>' : (s <= _stMin(i) ? '<span style="color:#F5C26B">⚠️ المخزون ' + s + ' (منخفض)</span>' : 'المخزون ' + s)) + (i.loc ? ' · 📍 ' + esc(i.loc) : '') + (i.active ? '' : ' · <span style="color:#e5a54b">مخفي</span>') + '</span></div><span class="st-chev">‹</span></div>';
   }).join('');
 };
 let _stEditImg = null; // {thumb, full} عند اختيار صورة جديدة
@@ -3792,6 +3943,10 @@ window._stEdit = function(id){
   document.getElementById('st-ed-old').value = v('oldPrice', '') || '';
   window._stPct();
   document.getElementById('st-ed-stock').value = v('stock', 1);
+  document.getElementById('st-ed-min').value = (it && it.minStock !== undefined && it.minStock !== null) ? it.minStock : '';
+  document.getElementById('st-ed-min').placeholder = 'افتراضي ' + _stMin({});
+  document.getElementById('st-ed-loc').value = v('loc', '');
+  document.getElementById('st-ed-ledger').style.display = it ? '' : 'none';
   document.getElementById('st-ed-desc').value = v('desc', '');
   document.getElementById('st-ed-active').checked = it ? !!it.active : true;
   document.getElementById('st-ed-prev').innerHTML = it && it.thumb ? '<img src="' + esc(it.thumb) + '" alt="">' : '<span>لا توجد صورة</span>';
@@ -3832,12 +3987,15 @@ window._stSaveItem = async function(){
   if (!(price > 0)) { showToast('اكتب السعر بعد الخصم','error'); return; }
   if (oldP && oldP <= price) { showToast('السعر الأصلي يجب أن يكون أكبر من السعر بعد الخصم — أو اتركه فارغاً','error'); return; }
   if (!(stock >= 0)) { showToast('اكتب الكمية المتاحة (0 أو أكثر)','error'); return; }
+  const minS = String(document.getElementById('st-ed-min').value || '').trim();
+  if (minS !== '' && !(parseInt(minS) >= 0)) { showToast('حد التنبيه رقم 0 أو أكثر — أو اتركه فارغاً','error'); return; }
   const models = Array.from(document.querySelectorAll('#st-ed-models input:checked')).map(function(x){ return x.value; });
   const old = id0 ? (window._stItems || []).find(function(x){ return x.id === id0; }) : null;
   const data = {
     name: name.slice(0, 100), partNo: String(document.getElementById('st-ed-part').value || '').trim().slice(0, 40),
     cat: document.getElementById('st-ed-cat').value, models: models, price: price, oldPrice: oldP > price ? oldP : 0,
-    stock: stock, desc: String(document.getElementById('st-ed-desc').value || '').trim().slice(0, 1000),
+    stock: stock, minStock: minS === '' ? null : parseInt(minS), loc: String(document.getElementById('st-ed-loc').value || '').trim().slice(0, 40),
+    desc: String(document.getElementById('st-ed-desc').value || '').trim().slice(0, 1000),
     active: document.getElementById('st-ed-active').checked,
     thumb: _stEditImg ? _stEditImg.thumb : (old ? (old.thumb || '') : ''),
     hasImg: _stEditImg ? true : !!(old && old.hasImg), updatedAt: new Date()
@@ -3847,6 +4005,9 @@ window._stSaveItem = async function(){
   try {
     if (_stEditImg) await _fsSet('store_item_images', id, { image: _stEditImg.full });
     await _fsSet('store_items', id, data);
+    // r20: الرصيد الافتتاحي للمنتج الجديد أو فرق التعديل اليدوي في سجل الحركة
+    if (!old) await _stMove(id, name, stock, stock, 'opening', 'منتج جديد');
+    else if ((parseInt(old.stock) || 0) !== stock) await _stMove(id, name, stock - (parseInt(old.stock) || 0), stock, 'adjust', 'تعديل يدوي');
     try { await logActivity(id0 ? 'تعديل منتج متجر' : 'إضافة منتج متجر', id, name); } catch(_l) {}
     showToast('✅ تم الحفظ', 'success');
     closeModal('st-edit-modal');
@@ -3877,6 +4038,14 @@ window._stOnNotif = function(){
 window._stRefreshBadge = async function(){
   if (!window._adminSecure && window._currentRole !== 'assistant') return;
   try { window._stOrders = await _fsGetCollection('store_orders', true); window._stBadge(); } catch(e) {}
+};
+
+// r20: ورقة جرد المخزون (كل المنتجات مرتبة بمكان التخزين) — للمراجعة الدورية
+window._stPrintStock = async function(){
+  await window._stLoadStoreInfo();
+  const its = (window._stItems || []).slice().sort(function(a, b){ return String(a.loc || '~').localeCompare(String(b.loc || '~'), 'ar') || String(a.name).localeCompare(String(b.name), 'ar'); });
+  const d = new Date();
+  window._invOpen && window._invOpen({ items: its.map(function(i){ return { name: i.name, partNo: i.partNo || '', loc: i.loc || '', stock: parseInt(i.stock) || 0, min: _stMin(i), price: Number(i.price) || 0, active: !!i.active }; }), no: 'STOCK-' + d.toLocaleDateString('en-CA'), at: d }, window._stStoreInfo, 'stock');
 };
 
 // ══ r15: البلاغات + الحظر النهائي (قرار الأدمن فقط) ══
@@ -4967,7 +5136,7 @@ nav{position:sticky;top:0;z-index:100;background:rgba(10,10,10,0.92);backdrop-fi
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r19.1 · 2026-12-13</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r20 · 2026-12-13</div>
         </div>
 
         <div class="dv-sec">
@@ -5262,6 +5431,15 @@ select.dv-input{background:#17121f;}
     </div>
   </div>
 
+  <!-- r20: سجل حركة المخزون -->
+  <div class="modal-overlay" id="st-ledger-modal">
+    <div class="modal" style="max-width:560px">
+      <button class="modal-close" onclick="closeModal('st-ledger-modal')">✕</button>
+      <div id="st-lg-title" style="font-size:16px;font-weight:900;color:var(--gold);margin-bottom:10px">📜 حركة المخزون</div>
+      <div id="st-lg-body" style="overflow-x:auto"></div>
+    </div>
+  </div>
+
   <!-- r19: تقرير معاينة المرتجع -->
   <div class="modal-overlay" id="st-insp-modal">
     <div class="modal" style="max-width:520px">
@@ -5306,7 +5484,9 @@ select.dv-input{background:#17121f;}
         <label>الموديلات المتوافقة (اتركها فارغة = كل الموديلات)</label><div id="st-ed-models" class="st-models"></div>
         <div class="plc-row"><div><label>السعر الأصلي (يظهر مشطوباً)</label><input id="st-ed-old" class="pl-pay" type="number" min="0" inputmode="numeric" placeholder="اتركه فارغاً بدون خصم" oninput="window._stPct()"></div><div><label>السعر بعد الخصم (ج.م) *</label><input id="st-ed-price" class="pl-pay" type="number" min="1" inputmode="numeric" oninput="window._stPct()"></div></div>
         <div id="st-ed-pct" class="st-pct"></div>
-        <label>الكمية المتاحة *</label><input id="st-ed-stock" class="pl-pay" type="number" min="0" inputmode="numeric">
+        <div class="plc-row"><div><label>الكمية المتاحة *</label><input id="st-ed-stock" class="pl-pay" type="number" min="0" inputmode="numeric"></div><div><label>حد التنبيه</label><input id="st-ed-min" class="pl-pay" type="number" min="0" inputmode="numeric"></div></div>
+        <div class="plc-row"><div><label>مكان التخزين (رف / درج)</label><input id="st-ed-loc" class="pl-pay" maxlength="40" placeholder="مثال: رف A3"></div><div><label>&nbsp;</label><button type="button" id="st-ed-ledger" class="btn btn-view" style="width:100%;min-height:44px" onclick="window._stLedger(document.getElementById('st-ed-id').value)">📜 حركة المخزون</button></div></div>
+        <div class="st-mute" style="margin:2px 2px 6px;font-size:11.5px">أي تغيير في الكمية هنا يُسجَّل في «حركة المخزون» كتعديل يدوي/جرد.</div>
         <label>الوصف</label><textarea id="st-ed-desc" class="pl-pay" rows="3" maxlength="1000" placeholder="المواصفات، بلد المنشأ، أصلي/بديل، الضمان…"></textarea>
         <label class="ft-row" style="margin-top:10px"><input type="checkbox" id="st-ed-active"><span><b>ظاهر للأعضاء</b><small>ألغِه لإخفاء المنتج مؤقتاً بدون حذفه</small></span></label>
         <div class="st-acts" style="grid-template-columns:2fr 1fr"><button class="btn btn-approve" onclick="window._stSaveItem()">💾 حفظ</button><button class="btn btn-reject" id="st-ed-del" onclick="window._stDeleteItem()">🗑️ حذف</button></div>
@@ -5314,6 +5494,13 @@ select.dv-input{background:#17121f;}
     </div>
   </div>
   <style>
+  #st-kpis.st-k4{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .st-tabs4{grid-template-columns:repeat(4,minmax(0,1fr))}.st-tabs4 .sx-tab{font-size:12px;padding-left:2px;padding-right:2px}
+  .st-pickall{width:100%;margin-bottom:10px;min-height:44px}
+  .st-rep-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.st-rep-kpis .sx-kpi b{font-size:15px}
+  .st-rep-h{font-size:14px;font-weight:900;color:#E2C472;margin:14px 2px 6px}
+  .st-rep-tbl{width:100%;border-collapse:collapse;font-size:12.5px}.st-rep-tbl th{background:rgba(201,168,76,.14);color:#E2C472;padding:7px 5px;font-weight:800;text-align:center}
+  .st-rep-tbl td{border-bottom:1px solid rgba(255,255,255,.07);padding:7px 5px;text-align:center;color:#ddd}.st-rep-tbl td:first-child{text-align:right}.st-rep-tbl small{color:#999}
   .st-in-row{border:1px solid rgba(201,168,76,.25);border-radius:12px;padding:10px;margin-bottom:10px;background:rgba(255,255,255,.02)}.st-in-nm{margin-bottom:6px;line-height:1.6}
   #st-in-sum,#st-cn-sum{background:rgba(201,168,76,.08);border:1px solid rgba(201,168,76,.3);border-radius:12px;padding:10px 12px;line-height:1.9;font-size:13.5px;margin-top:10px}
   .st-refs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}.st-refs span{font-size:11.5px;font-weight:800;padding:3px 9px;border-radius:9px;background:rgba(201,168,76,.12);color:#E2C472;direction:ltr;font-family:Consolas,monospace}
@@ -5612,9 +5799,10 @@ select.dv-input{background:#17121f;}
     <div class="page" id="page-store">
       <div class="page-header"><div class="badge">STORE</div><h1>🛒 متجر قطع الغيار</h1><p id="st-sys-state" class="sx-sys"></p></div>
       <div class="sx-kpis" id="st-kpis"></div>
-      <div class="sx-tabs" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+      <div class="sx-tabs st-tabs4">
         <button class="sx-tab active" id="st-tab-orders" onclick="window._stShowTab('orders')">📦 الطلبات</button>
         <button class="sx-tab admin-only" id="st-tab-items" onclick="window._stShowTab('items')">🧩 المنتجات</button>
+        <button class="sx-tab admin-only" id="st-tab-reports" onclick="window._stShowTab('reports')">📊 التقارير</button>
         <button class="sx-tab admin-only" id="st-tab-settings" onclick="window._stShowTab('settings')">⚙️ الإعدادات</button>
       </div>
       <div class="sx-pane" id="st-pane-orders">
@@ -5631,12 +5819,24 @@ select.dv-input{background:#17121f;}
         <button class="st-selbtn admin-only" id="st-sel-btn" onclick="window._stSelMode()">☑️ تحديد</button>
         </div>
         <div id="st-selbar" style="display:none"></div>
+        <div id="st-pickbar"></div>
         <div id="st-orders-list"><div class="loading-spinner">⏳ جارٍ التحميل…</div></div>
       </div>
       <div class="sx-pane admin-only" id="st-pane-items" style="display:none">
         <div class="st-tools"><input id="st-items-q" class="pl-pay" placeholder="🔍 بحث بالاسم أو رقم القطعة" oninput="window._stRenderItems()"><button class="btn btn-approve" onclick="window._stEdit('')">➕ منتج جديد</button></div>
+        <div class="st-flt" id="st-item-flt" style="margin-bottom:8px"></div>
         <div id="st-items-count" class="st-mute" style="margin:0 2px 8px"></div>
         <div id="st-items-list"><div class="loading-spinner">⏳ جارٍ التحميل…</div></div>
+      </div>
+      <div class="sx-pane admin-only" id="st-pane-reports" style="display:none">
+        <div class="st-ed">
+          <div class="plc-row"><div><label>الفترة</label><select id="st-rep-p" class="pl-pay" onchange="window._stRepRender()">
+            <option value="this_month">هذا الشهر</option><option value="last_month">الشهر الماضي</option><option value="last30">آخر 30 يوماً</option><option value="this_year">هذه السنة</option><option value="all">كل الفترات</option><option value="custom">فترة مخصصة…</option>
+          </select></div><div><label>&nbsp;</label><button class="btn btn-view" style="width:100%;min-height:44px" onclick="window._stLoadOrders().then(window._stRepRender)">🔄 تحديث</button></div></div>
+          <div class="plc-row" id="st-rep-custom" style="display:none"><div><label>من</label><input id="st-rep-from" class="pl-pay" type="date" onchange="window._stRepRender()"></div><div><label>إلى</label><input id="st-rep-to" class="pl-pay" type="date" onchange="window._stRepRender()"></div></div>
+          <div class="st-acts" style="margin-top:8px"><button class="btn btn-approve" onclick="window._stRepDoc()">📄 التقرير — حفظ PDF / صورة</button><button class="btn btn-view" onclick="window._stRepCsv()">⬇️ تصدير Excel (CSV)</button></div>
+        </div>
+        <div id="st-rep-out"></div>
       </div>
       <div class="sx-pane admin-only" id="st-pane-settings" style="display:none">
         <div class="plc">
@@ -5650,6 +5850,7 @@ select.dv-input{background:#17121f;}
             <div class="plc-row"><div><label>رقم الهاتف</label><input id="st-si-phone" class="pl-pay" maxlength="40" dir="ltr"></div><div><label>السجل التجاري</label><input id="st-si-cr" class="pl-pay" maxlength="40" dir="ltr" placeholder="اختياري"></div></div>
             <div class="plc-row"><div><label>العنوان</label><input id="st-si-addr" class="pl-pay" maxlength="200"></div><div><label>الرقم الضريبي</label><input id="st-si-tax" class="pl-pay" maxlength="40" dir="ltr" placeholder="اختياري"></div></div>
             <label>ملاحظة أسفل البيان (اختياري)</label><input id="st-si-note" class="pl-pay" maxlength="300" placeholder="مثال: الأسعار شاملة الضريبة">
+            <label>حد التنبيه الافتراضي لانخفاض المخزون</label><input id="st-si-low" class="pl-pay" type="number" min="0" inputmode="numeric" placeholder="2">
             <label>شركات الشحن (كل شركة في سطر)</label><textarea id="st-si-couriers" class="pl-pay" rows="3" maxlength="600" placeholder="بوسطة&#10;أرامكس&#10;مندوب المتجر"></textarea>
             <button class="btn btn-approve" style="width:100%;margin-top:10px;min-height:44px" onclick="window._stSaveStoreInfo()">💾 حفظ بيانات المتجر</button>
           </div>
@@ -6459,7 +6660,7 @@ window.loadStatistics = async function() {
 const FIRESTORE_RULES_TEMPLATE = `rules_version = '2';
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r19, 2026-12-13)
+// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r20, 2026-12-13)
 // مجانية بالكامل (خطة Spark): لا Cloud Functions ولا أي خدمة مدفوعة.
 //
 // الفكرة:
@@ -6896,6 +7097,18 @@ service cloud.firestore {
 
     // r16: اعتراض الحساب المحظور — بدون جلسة: القاعدة تتحقق أن الحساب محظور فعلاً وأن كلمة المرور صحيحة.
     // اعتراض واحد لكل حساب (الإنشاء فقط)، والأدمن يقرأ ويقرر ويحذف (الحذف يسمح باعتراض جديد)
+    match /store_stock_moves/{id} {
+      allow read: if isAdmin() || isStaff();
+      allow create: if (isAdmin() || isStaff())
+        && request.resource.data.keys().hasOnly(['item', 'name', 'delta', 'after', 'kind', 'ref', 'by', 'at'])
+        && request.resource.data.item is string
+        && request.resource.data.delta is int
+        && request.resource.data.after is int && request.resource.data.after >= 0
+        && request.resource.data.kind in ['opening', 'adjust', 'sale', 'cancel', 'refused', 'return'];
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+
     match /ban_appeals/{pid} {
       allow read, update, delete: if isAdmin();
       allow create: if signedIn()
@@ -7490,6 +7703,66 @@ window._legacySaveFPPassUnused = async function() {
       + foot(cn.no) + '<div class="inv-stamp ok rd">تم الرد</div></div>';
   };
 
+  // ══ r20: مستندات داخلية للمتجر — أمر تجهيز · تقرير مبيعات · ورقة جرد (الأدمن فقط) ══
+  function sigs(a){ return '<div class="inv-sigs">' + a.map(function(x){ return '<div><span>' + x + '</span><i></i></div>'; }).join('') + '</div>'; }
+  window._pickHtml = function(o, st){
+    st = st || {};
+    var os = o.orders || [], loc = o.loc || {}, multi = os.length > 1, agg = {}, keys = [];
+    os.forEach(function(x){
+      var ref = x.ordNo || ('#' + String(x.id || x.docId || '').slice(-6).toUpperCase());
+      (x.items || []).forEach(function(it){
+        var k = String(it.id), q = parseInt(it.qty) || 1;
+        if (!agg[k]) { agg[k] = { name: it.name, partNo: it.partNo || '', loc: loc[it.id] || '', qty: 0, refs: [] }; keys.push(k); }
+        agg[k].qty += q; agg[k].refs.push(ref + (q > 1 ? ' ×' + q : ''));
+      });
+    });
+    keys.sort(function(a, b){ return String(agg[a].loc || '~').localeCompare(String(agg[b].loc || '~'), 'ar') || String(agg[a].name).localeCompare(String(agg[b].name), 'ar'); });
+    var units = 0;
+    var rows = keys.map(function(k, i){
+      var a = agg[k]; units += a.qty;
+      return '<tr><td>' + (i + 1) + '</td><td class="nm">' + _e(a.name) + (a.partNo ? '<small>' + _e(a.partNo) + '</small>' : '') + '</td><td>' + (a.loc ? '<b>' + _e(a.loc) + '</b>' : '—') + '</td><td><b style="font-size:16px">' + a.qty + '</b></td>'
+        + (multi ? '<td style="font-size:11px;direction:ltr">' + _e(a.refs.join(' · ')) + '</td>' : '') + '<td><span class="inv-box-chk"></span></td></tr>';
+    }).join('');
+    var x0 = os[0] || {};
+    var cust = multi ? '<table class="inv-tbl"><thead><tr><th>#</th><th>الطلب</th><th>العضو</th><th>المحافظة</th><th>الدفع</th><th>القطع</th><th>تم</th></tr></thead><tbody>'
+        + os.map(function(x, i){ var n = 0; (x.items || []).forEach(function(it){ n += parseInt(it.qty) || 1; }); return '<tr><td>' + (i + 1) + '</td><td dir="ltr"><b>' + _e(x.ordNo || ('#' + String(x.id || '').slice(-6).toUpperCase())) + '</b></td><td>' + _e(x.name || '') + '<br><small dir="ltr">' + _e(x.pid || '') + '</small></td><td>' + _e(x.gov || '') + '</td><td>' + _e(PAY[x.payMethod] || '') + (x.payMethod === 'cod' ? '<br><small>يُحصّل ' + money(x.finalTotal || x.total) + '</small>' : '') + '</td><td>' + n + '</td><td><span class="inv-box-chk"></span></td></tr>'; }).join('') + '</tbody></table>'
+      : docCust(x0) + (x0.notes ? '<div class="inv-box"><div class="inv-h">ملاحظات العضو</div><div style="font-size:12.5px">' + _e(x0.notes) + '</div></div>' : '')
+        + '<div class="inv-two"><div class="inv-box"><div class="inv-h">الدفع</div><div class="inv-kv"><span>الطريقة</span><b>' + _e(PAY[x0.payMethod] || '') + '</b></div>' + (x0.payMethod === 'cod' ? '<div class="inv-kv"><span>يُحصّل من العميل</span><b>' + money(x0.finalTotal || x0.total) + '</b></div>' : '<div class="inv-kv"><span>الحالة</span><b>مدفوع</b></div>') + '</div>'
+        + '<div class="inv-box"><div class="inv-h">مع الطرد</div><div style="font-size:12.5px;line-height:1.9">☐ بيان السعر (يصدر عند التسليم للمندوب)<br>☐ التغليف بالعبوة الأصلية<br>☐ كتابة رقم الطلب على الطرد</div></div></div>';
+    return '<div class="inv-doc" dir="rtl">' + docHead(st, 'أمر تجهيز', o.no)
+      + docMeta([['تاريخ الإصدار', dt(o.at)], [multi ? 'عدد الطلبات' : 'رقم الطلب', multi ? String(os.length) : ordRef(x0), !multi], ['عدد الأصناف', String(keys.length)], ['إجمالي القطع', String(units)]])
+      + '<table class="inv-tbl"><thead><tr><th>#</th><th>الصنف</th><th>مكان التخزين</th><th>الكمية</th>' + (multi ? '<th>الطلبات</th>' : '') + '<th>تم</th></tr></thead><tbody>' + rows + '</tbody></table>'
+      + cust + sigs(['جهّزه', 'راجعه', 'التاريخ / الوقت'])
+      + '<div class="inv-foot">مستند داخلي للمتجر — لا يُسلَّم للعميل · ' + _e(o.no || '') + '</div></div>';
+  };
+  window._repHtml = function(r, st){
+    st = st || {}; var k = r.k || {};
+    var kv = function(l, v, c){ return '<div' + (c ? ' class="' + c + '"' : '') + '><span>' + l + '</span><b>' + v + '</b></div>'; };
+    var tbl = function(h, rows){ return '<table class="inv-tbl"><thead><tr>' + h.map(function(x){ return '<th>' + x + '</th>'; }).join('') + '</tr></thead><tbody>' + (rows.length ? rows.join('') : '<tr><td colspan="' + h.length + '">لا توجد بيانات</td></tr>') + '</tbody></table>'; };
+    return '<div class="inv-doc" dir="rtl">' + docHead(st, 'تقرير المبيعات', (r.from ? new Date(r.from).toLocaleDateString('en-CA') : '…') + ' → ' + new Date((r.to || Date.now()) - 1).toLocaleDateString('en-CA'))
+      + docMeta([['الفترة', _e(r.label)], ['من', r.from ? dt(r.from) : '—'], ['إلى', dt((r.to || Date.now()) - 1)], ['تاريخ التقرير', dt(r.at)]])
+      + '<div class="inv-two"><div class="inv-sum" style="width:auto;margin:0 0 12px">' + kv('عدد الطلبات المُسلّمة', k.count) + kv('قيمة الأصناف', money(k.items)) + kv('الخصومات الممنوحة', '− ' + money(k.disc), 'g') + kv('الشحن المحصّل', money(k.ship)) + kv('إجمالي المبيعات', money(k.gross)) + '</div>'
+      + '<div class="inv-sum" style="width:auto;margin:0 0 12px">' + kv('المرتجعات المردودة (' + k.refundCount + ')', '− ' + money(k.refunds)) + kv('متوسط قيمة الطلب', money(k.avg)) + kv('نسبة الإرجاع', k.retRate + '%') + kv('طلبات الفترة', k.created + ' جديد · ' + k.cancelled + ' ملغي · ' + k.refused + ' مرفوض') + '<div class="t"><span>صافي المبيعات</span><b>' + money(k.net) + '</b></div></div></div>'
+      + '<div class="inv-h">المنتجات</div>' + tbl(['#', 'الصنف', 'مباع', 'مرتجع', 'صافي الإيراد'], (r.top || []).slice(0, 25).map(function(p, i){ return '<tr><td>' + (i + 1) + '</td><td class="nm">' + _e(p.name) + (p.partNo ? '<small>' + _e(p.partNo) + '</small>' : '') + '</td><td>' + p.qty + '</td><td>' + (p.ret || 0) + '</td><td><b>' + money(p.rev) + '</b></td></tr>'; }))
+      + '<div class="inv-two"><div><div class="inv-h">طرق الدفع</div>' + tbl(['الطريقة', 'طلبات', 'القيمة'], (r.pay || []).map(function(x){ return '<tr><td>' + _e(x.k) + '</td><td>' + x.n + '</td><td>' + money(x.a) + '</td></tr>'; })) + '</div>'
+      + '<div><div class="inv-h">المحافظات</div>' + tbl(['المحافظة', 'طلبات', 'القيمة'], (r.gov || []).slice(0, 12).map(function(x){ return '<tr><td>' + _e(x.k) + '</td><td>' + x.n + '</td><td>' + money(x.a) + '</td></tr>'; })) + '</div></div>'
+      + '<div class="inv-pol"><b>المخزون وقت إصدار التقرير:</b> القيمة بسعر البيع ' + money((r.stock || {}).value) + ' · ' + ((r.stock || {}).units || 0) + ' قطعة · منخفض/نافد: ' + ((r.stock || {}).low || []).length + ' صنف.</div>'
+      + '<div class="inv-foot">المبيعات بتاريخ التسليم والمرتجعات بتاريخ إشعار الدائن · تقرير داخلي صادر من تطبيق Proton Egypt Official Group</div></div>';
+  };
+  window._stockHtml = function(o, st){
+    st = st || {}; var val = 0, units = 0;
+    var rows = (o.items || []).map(function(x, i){
+      val += x.price * Math.max(0, x.stock); units += Math.max(0, x.stock);
+      var c = x.stock <= 0 ? '#c0392b' : (x.stock <= x.min ? '#b7791f' : '#1b1b1b');
+      return '<tr><td>' + (i + 1) + '</td><td class="nm">' + _e(x.name) + (x.partNo ? '<small>' + _e(x.partNo) + '</small>' : '') + (x.active ? '' : '<small style="color:#b7791f">مخفي</small>') + '</td><td>' + _e(x.loc || '—') + '</td><td><b style="color:' + c + '">' + x.stock + '</b></td><td>' + x.min + '</td><td><span class="inv-box-line"></span></td><td><span class="inv-box-line"></span></td></tr>';
+    }).join('');
+    return '<div class="inv-doc" dir="rtl">' + docHead(st, 'ورقة جرد المخزون', o.no)
+      + docMeta([['التاريخ', dt(o.at)], ['عدد الأصناف', String((o.items || []).length)], ['إجمالي القطع', String(units)], ['القيمة بسعر البيع', money(val)]])
+      + '<table class="inv-tbl"><thead><tr><th>#</th><th>الصنف</th><th>المكان</th><th>بالنظام</th><th>حد التنبيه</th><th>الفعلي</th><th>الفرق</th></tr></thead><tbody>' + rows + '</tbody></table>'
+      + '<div class="inv-pol">بعد الجرد: صحّح الكمية من «تعديل المنتج» — يُسجَّل الفرق تلقائياً في «حركة المخزون» كتعديل يدوي/جرد.</div>'
+      + sigs(['قام بالجرد', 'راجعه', 'التاريخ']) + '<div class="inv-foot">مستند داخلي للمتجر · ' + _e(o.no || '') + '</div></div>';
+  };
+
   var CSS = '.inv-doc{position:relative;width:760px;box-sizing:border-box;background:#fff;color:#1b1b1b;font-family:Cairo,Tahoma,sans-serif;padding:34px 36px 26px;border-top:8px solid #C9A84C;line-height:1.6;letter-spacing:0}'
     + '.inv-doc *{letter-spacing:0 !important}'
     + '.inv-top{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;padding-bottom:14px;border-bottom:2px solid #eee}'
@@ -7508,6 +7781,9 @@ window._legacySaveFPPassUnused = async function() {
     + '.inv-pol{font-size:11.5px;color:#555;background:#f6f6f6;border-radius:8px;padding:8px 10px;margin-bottom:8px}.inv-note{font-size:12px;color:#444;margin-bottom:8px}'
     + '.inv-foot{font-size:10.5px;color:#999;text-align:center;border-top:1px solid #eee;padding-top:8px}'
     + '.inv-stamp{position:absolute;top:auto;bottom:250px;left:60px;transform:rotate(-14deg);border:3px solid;border-radius:12px;padding:6px 16px;font-size:22px;font-weight:900;text-align:center;opacity:.75;line-height:1.3}'
+    + '.inv-sigs{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin:18px 0 12px}.inv-sigs div{font-size:12px;color:#555}.inv-sigs i{display:block;border-bottom:1px solid #999;height:28px}'
+    + '.inv-box-chk{display:inline-block;width:18px;height:18px;border:2px solid #777;border-radius:4px}.inv-box-line{display:inline-block;width:46px;border-bottom:1px solid #999;height:18px}'
+    + '.inv-two>div>.inv-tbl{margin-top:0}'
     + '.inv-stamp.rd{bottom:auto;top:30px;left:270px;font-size:19px;padding:5px 14px}'
     + '.inv-stamp small{font-size:12px}.inv-stamp.ok{color:#1f8a4c;border-color:#1f8a4c}.inv-stamp.ret{color:#b7791f;border-color:#b7791f}.inv-stamp.bad{color:#c0392b;border-color:#c0392b}'
     + '#inv-ov{position:fixed;inset:0;z-index:99995;background:rgba(0,0,0,.85);display:none;flex-direction:column;align-items:center;padding:0;font-family:Cairo,sans-serif;direction:rtl}'
@@ -7524,8 +7800,13 @@ window._legacySaveFPPassUnused = async function() {
     document.body.appendChild(o);
   }
   var cur = null;
-  function docHtml(c){ return (c.kind && c.kind !== 'inv') ? window._retDocHtml(c.o, c.st, c.kind) : window._invHtml(c.o, c.st); }
-  function docNo(c){ var o = c.o; return c.kind === 'rma' ? (o.rma && o.rma.no) : c.kind === 'insp' ? ((o.rma && o.rma.no) ? o.rma.no + '-INSP' : '') : c.kind === 'cn' ? (o.cn && o.cn.no) : (o.inv && o.inv.no); }
+  function docHtml(c){
+    if (c.kind === 'pick') return window._pickHtml(c.o, c.st);
+    if (c.kind === 'report') return window._repHtml(c.o, c.st);
+    if (c.kind === 'stock') return window._stockHtml(c.o, c.st);
+    return (c.kind && c.kind !== 'inv') ? window._retDocHtml(c.o, c.st, c.kind) : window._invHtml(c.o, c.st);
+  }
+  function docNo(c){ var o = c.o; if (c.kind === 'pick' || c.kind === 'stock') return o.no; if (c.kind === 'report') return 'REPORT-' + new Date(o.from || Date.now()).toLocaleDateString('en-CA') + '-' + new Date((o.to || Date.now()) - 1).toLocaleDateString('en-CA'); return c.kind === 'rma' ? (o.rma && o.rma.no) : c.kind === 'insp' ? ((o.rma && o.rma.no) ? o.rma.no + '-INSP' : '') : c.kind === 'cn' ? (o.cn && o.cn.no) : (o.inv && o.inv.no); }
   window._invOpen = function(o, st, kind){
     ensure(); cur = { o: o, st: st, kind: kind || 'inv' };
     var w = document.getElementById('inv-wrap');

@@ -4047,6 +4047,66 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
       + foot(cn.no) + '<div class="inv-stamp ok rd">تم الرد</div></div>';
   };
 
+  // ══ r20: مستندات داخلية للمتجر — أمر تجهيز · تقرير مبيعات · ورقة جرد (الأدمن فقط) ══
+  function sigs(a){ return '<div class="inv-sigs">' + a.map(function(x){ return '<div><span>' + x + '</span><i></i></div>'; }).join('') + '</div>'; }
+  window._pickHtml = function(o, st){
+    st = st || {};
+    var os = o.orders || [], loc = o.loc || {}, multi = os.length > 1, agg = {}, keys = [];
+    os.forEach(function(x){
+      var ref = x.ordNo || ('#' + String(x.id || x.docId || '').slice(-6).toUpperCase());
+      (x.items || []).forEach(function(it){
+        var k = String(it.id), q = parseInt(it.qty) || 1;
+        if (!agg[k]) { agg[k] = { name: it.name, partNo: it.partNo || '', loc: loc[it.id] || '', qty: 0, refs: [] }; keys.push(k); }
+        agg[k].qty += q; agg[k].refs.push(ref + (q > 1 ? ' ×' + q : ''));
+      });
+    });
+    keys.sort(function(a, b){ return String(agg[a].loc || '~').localeCompare(String(agg[b].loc || '~'), 'ar') || String(agg[a].name).localeCompare(String(agg[b].name), 'ar'); });
+    var units = 0;
+    var rows = keys.map(function(k, i){
+      var a = agg[k]; units += a.qty;
+      return '<tr><td>' + (i + 1) + '</td><td class="nm">' + _e(a.name) + (a.partNo ? '<small>' + _e(a.partNo) + '</small>' : '') + '</td><td>' + (a.loc ? '<b>' + _e(a.loc) + '</b>' : '—') + '</td><td><b style="font-size:16px">' + a.qty + '</b></td>'
+        + (multi ? '<td style="font-size:11px;direction:ltr">' + _e(a.refs.join(' · ')) + '</td>' : '') + '<td><span class="inv-box-chk"></span></td></tr>';
+    }).join('');
+    var x0 = os[0] || {};
+    var cust = multi ? '<table class="inv-tbl"><thead><tr><th>#</th><th>الطلب</th><th>العضو</th><th>المحافظة</th><th>الدفع</th><th>القطع</th><th>تم</th></tr></thead><tbody>'
+        + os.map(function(x, i){ var n = 0; (x.items || []).forEach(function(it){ n += parseInt(it.qty) || 1; }); return '<tr><td>' + (i + 1) + '</td><td dir="ltr"><b>' + _e(x.ordNo || ('#' + String(x.id || '').slice(-6).toUpperCase())) + '</b></td><td>' + _e(x.name || '') + '<br><small dir="ltr">' + _e(x.pid || '') + '</small></td><td>' + _e(x.gov || '') + '</td><td>' + _e(PAY[x.payMethod] || '') + (x.payMethod === 'cod' ? '<br><small>يُحصّل ' + money(x.finalTotal || x.total) + '</small>' : '') + '</td><td>' + n + '</td><td><span class="inv-box-chk"></span></td></tr>'; }).join('') + '</tbody></table>'
+      : docCust(x0) + (x0.notes ? '<div class="inv-box"><div class="inv-h">ملاحظات العضو</div><div style="font-size:12.5px">' + _e(x0.notes) + '</div></div>' : '')
+        + '<div class="inv-two"><div class="inv-box"><div class="inv-h">الدفع</div><div class="inv-kv"><span>الطريقة</span><b>' + _e(PAY[x0.payMethod] || '') + '</b></div>' + (x0.payMethod === 'cod' ? '<div class="inv-kv"><span>يُحصّل من العميل</span><b>' + money(x0.finalTotal || x0.total) + '</b></div>' : '<div class="inv-kv"><span>الحالة</span><b>مدفوع</b></div>') + '</div>'
+        + '<div class="inv-box"><div class="inv-h">مع الطرد</div><div style="font-size:12.5px;line-height:1.9">☐ بيان السعر (يصدر عند التسليم للمندوب)<br>☐ التغليف بالعبوة الأصلية<br>☐ كتابة رقم الطلب على الطرد</div></div></div>';
+    return '<div class="inv-doc" dir="rtl">' + docHead(st, 'أمر تجهيز', o.no)
+      + docMeta([['تاريخ الإصدار', dt(o.at)], [multi ? 'عدد الطلبات' : 'رقم الطلب', multi ? String(os.length) : ordRef(x0), !multi], ['عدد الأصناف', String(keys.length)], ['إجمالي القطع', String(units)]])
+      + '<table class="inv-tbl"><thead><tr><th>#</th><th>الصنف</th><th>مكان التخزين</th><th>الكمية</th>' + (multi ? '<th>الطلبات</th>' : '') + '<th>تم</th></tr></thead><tbody>' + rows + '</tbody></table>'
+      + cust + sigs(['جهّزه', 'راجعه', 'التاريخ / الوقت'])
+      + '<div class="inv-foot">مستند داخلي للمتجر — لا يُسلَّم للعميل · ' + _e(o.no || '') + '</div></div>';
+  };
+  window._repHtml = function(r, st){
+    st = st || {}; var k = r.k || {};
+    var kv = function(l, v, c){ return '<div' + (c ? ' class="' + c + '"' : '') + '><span>' + l + '</span><b>' + v + '</b></div>'; };
+    var tbl = function(h, rows){ return '<table class="inv-tbl"><thead><tr>' + h.map(function(x){ return '<th>' + x + '</th>'; }).join('') + '</tr></thead><tbody>' + (rows.length ? rows.join('') : '<tr><td colspan="' + h.length + '">لا توجد بيانات</td></tr>') + '</tbody></table>'; };
+    return '<div class="inv-doc" dir="rtl">' + docHead(st, 'تقرير المبيعات', (r.from ? new Date(r.from).toLocaleDateString('en-CA') : '…') + ' → ' + new Date((r.to || Date.now()) - 1).toLocaleDateString('en-CA'))
+      + docMeta([['الفترة', _e(r.label)], ['من', r.from ? dt(r.from) : '—'], ['إلى', dt((r.to || Date.now()) - 1)], ['تاريخ التقرير', dt(r.at)]])
+      + '<div class="inv-two"><div class="inv-sum" style="width:auto;margin:0 0 12px">' + kv('عدد الطلبات المُسلّمة', k.count) + kv('قيمة الأصناف', money(k.items)) + kv('الخصومات الممنوحة', '− ' + money(k.disc), 'g') + kv('الشحن المحصّل', money(k.ship)) + kv('إجمالي المبيعات', money(k.gross)) + '</div>'
+      + '<div class="inv-sum" style="width:auto;margin:0 0 12px">' + kv('المرتجعات المردودة (' + k.refundCount + ')', '− ' + money(k.refunds)) + kv('متوسط قيمة الطلب', money(k.avg)) + kv('نسبة الإرجاع', k.retRate + '%') + kv('طلبات الفترة', k.created + ' جديد · ' + k.cancelled + ' ملغي · ' + k.refused + ' مرفوض') + '<div class="t"><span>صافي المبيعات</span><b>' + money(k.net) + '</b></div></div></div>'
+      + '<div class="inv-h">المنتجات</div>' + tbl(['#', 'الصنف', 'مباع', 'مرتجع', 'صافي الإيراد'], (r.top || []).slice(0, 25).map(function(p, i){ return '<tr><td>' + (i + 1) + '</td><td class="nm">' + _e(p.name) + (p.partNo ? '<small>' + _e(p.partNo) + '</small>' : '') + '</td><td>' + p.qty + '</td><td>' + (p.ret || 0) + '</td><td><b>' + money(p.rev) + '</b></td></tr>'; }))
+      + '<div class="inv-two"><div><div class="inv-h">طرق الدفع</div>' + tbl(['الطريقة', 'طلبات', 'القيمة'], (r.pay || []).map(function(x){ return '<tr><td>' + _e(x.k) + '</td><td>' + x.n + '</td><td>' + money(x.a) + '</td></tr>'; })) + '</div>'
+      + '<div><div class="inv-h">المحافظات</div>' + tbl(['المحافظة', 'طلبات', 'القيمة'], (r.gov || []).slice(0, 12).map(function(x){ return '<tr><td>' + _e(x.k) + '</td><td>' + x.n + '</td><td>' + money(x.a) + '</td></tr>'; })) + '</div></div>'
+      + '<div class="inv-pol"><b>المخزون وقت إصدار التقرير:</b> القيمة بسعر البيع ' + money((r.stock || {}).value) + ' · ' + ((r.stock || {}).units || 0) + ' قطعة · منخفض/نافد: ' + ((r.stock || {}).low || []).length + ' صنف.</div>'
+      + '<div class="inv-foot">المبيعات بتاريخ التسليم والمرتجعات بتاريخ إشعار الدائن · تقرير داخلي صادر من تطبيق Proton Egypt Official Group</div></div>';
+  };
+  window._stockHtml = function(o, st){
+    st = st || {}; var val = 0, units = 0;
+    var rows = (o.items || []).map(function(x, i){
+      val += x.price * Math.max(0, x.stock); units += Math.max(0, x.stock);
+      var c = x.stock <= 0 ? '#c0392b' : (x.stock <= x.min ? '#b7791f' : '#1b1b1b');
+      return '<tr><td>' + (i + 1) + '</td><td class="nm">' + _e(x.name) + (x.partNo ? '<small>' + _e(x.partNo) + '</small>' : '') + (x.active ? '' : '<small style="color:#b7791f">مخفي</small>') + '</td><td>' + _e(x.loc || '—') + '</td><td><b style="color:' + c + '">' + x.stock + '</b></td><td>' + x.min + '</td><td><span class="inv-box-line"></span></td><td><span class="inv-box-line"></span></td></tr>';
+    }).join('');
+    return '<div class="inv-doc" dir="rtl">' + docHead(st, 'ورقة جرد المخزون', o.no)
+      + docMeta([['التاريخ', dt(o.at)], ['عدد الأصناف', String((o.items || []).length)], ['إجمالي القطع', String(units)], ['القيمة بسعر البيع', money(val)]])
+      + '<table class="inv-tbl"><thead><tr><th>#</th><th>الصنف</th><th>المكان</th><th>بالنظام</th><th>حد التنبيه</th><th>الفعلي</th><th>الفرق</th></tr></thead><tbody>' + rows + '</tbody></table>'
+      + '<div class="inv-pol">بعد الجرد: صحّح الكمية من «تعديل المنتج» — يُسجَّل الفرق تلقائياً في «حركة المخزون» كتعديل يدوي/جرد.</div>'
+      + sigs(['قام بالجرد', 'راجعه', 'التاريخ']) + '<div class="inv-foot">مستند داخلي للمتجر · ' + _e(o.no || '') + '</div></div>';
+  };
+
   var CSS = '.inv-doc{position:relative;width:760px;box-sizing:border-box;background:#fff;color:#1b1b1b;font-family:Cairo,Tahoma,sans-serif;padding:34px 36px 26px;border-top:8px solid #C9A84C;line-height:1.6;letter-spacing:0}'
     + '.inv-doc *{letter-spacing:0 !important}'
     + '.inv-top{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;padding-bottom:14px;border-bottom:2px solid #eee}'
@@ -4065,6 +4125,9 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
     + '.inv-pol{font-size:11.5px;color:#555;background:#f6f6f6;border-radius:8px;padding:8px 10px;margin-bottom:8px}.inv-note{font-size:12px;color:#444;margin-bottom:8px}'
     + '.inv-foot{font-size:10.5px;color:#999;text-align:center;border-top:1px solid #eee;padding-top:8px}'
     + '.inv-stamp{position:absolute;top:auto;bottom:250px;left:60px;transform:rotate(-14deg);border:3px solid;border-radius:12px;padding:6px 16px;font-size:22px;font-weight:900;text-align:center;opacity:.75;line-height:1.3}'
+    + '.inv-sigs{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin:18px 0 12px}.inv-sigs div{font-size:12px;color:#555}.inv-sigs i{display:block;border-bottom:1px solid #999;height:28px}'
+    + '.inv-box-chk{display:inline-block;width:18px;height:18px;border:2px solid #777;border-radius:4px}.inv-box-line{display:inline-block;width:46px;border-bottom:1px solid #999;height:18px}'
+    + '.inv-two>div>.inv-tbl{margin-top:0}'
     + '.inv-stamp.rd{bottom:auto;top:30px;left:270px;font-size:19px;padding:5px 14px}'
     + '.inv-stamp small{font-size:12px}.inv-stamp.ok{color:#1f8a4c;border-color:#1f8a4c}.inv-stamp.ret{color:#b7791f;border-color:#b7791f}.inv-stamp.bad{color:#c0392b;border-color:#c0392b}'
     + '#inv-ov{position:fixed;inset:0;z-index:99995;background:rgba(0,0,0,.85);display:none;flex-direction:column;align-items:center;padding:0;font-family:Cairo,sans-serif;direction:rtl}'
@@ -4081,8 +4144,13 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
     document.body.appendChild(o);
   }
   var cur = null;
-  function docHtml(c){ return (c.kind && c.kind !== 'inv') ? window._retDocHtml(c.o, c.st, c.kind) : window._invHtml(c.o, c.st); }
-  function docNo(c){ var o = c.o; return c.kind === 'rma' ? (o.rma && o.rma.no) : c.kind === 'insp' ? ((o.rma && o.rma.no) ? o.rma.no + '-INSP' : '') : c.kind === 'cn' ? (o.cn && o.cn.no) : (o.inv && o.inv.no); }
+  function docHtml(c){
+    if (c.kind === 'pick') return window._pickHtml(c.o, c.st);
+    if (c.kind === 'report') return window._repHtml(c.o, c.st);
+    if (c.kind === 'stock') return window._stockHtml(c.o, c.st);
+    return (c.kind && c.kind !== 'inv') ? window._retDocHtml(c.o, c.st, c.kind) : window._invHtml(c.o, c.st);
+  }
+  function docNo(c){ var o = c.o; if (c.kind === 'pick' || c.kind === 'stock') return o.no; if (c.kind === 'report') return 'REPORT-' + new Date(o.from || Date.now()).toLocaleDateString('en-CA') + '-' + new Date((o.to || Date.now()) - 1).toLocaleDateString('en-CA'); return c.kind === 'rma' ? (o.rma && o.rma.no) : c.kind === 'insp' ? ((o.rma && o.rma.no) ? o.rma.no + '-INSP' : '') : c.kind === 'cn' ? (o.cn && o.cn.no) : (o.inv && o.inv.no); }
   window._invOpen = function(o, st, kind){
     ensure(); cur = { o: o, st: st, kind: kind || 'inv' };
     var w = document.getElementById('inv-wrap');
