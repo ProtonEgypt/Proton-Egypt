@@ -3843,7 +3843,7 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
 (function(){
   var PAY = { instapay:'إنستاباي', vodafone:'فودافون كاش', cod:'الدفع عند الاستلام' };
   function _e(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#x27;'}[c]; }); }
-  function money(n){ return (Number(n) || 0).toLocaleString('ar-EG') + ' ج.م'; }
+  function money(n){ n = Number(n) || 0; return (n < 0 ? '− ' : '') + Math.abs(n).toLocaleString('ar-EG') + ' ج.م'; }
   function ms(v){ if (!v) return 0; if (v.toMillis) return v.toMillis(); if (v.toDate) return v.toDate().getTime(); var t = new Date(v).getTime(); return isNaN(t) ? 0 : t; }
   function dt(v){ var t = ms(v); return t ? new Date(t).toLocaleDateString('ar-EG', { year:'numeric', month:'long', day:'numeric' }) : '—'; }
   function loadScript(src, test){
@@ -4080,18 +4080,31 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
       + '<div class="inv-foot">مستند داخلي للمتجر — لا يُسلَّم للعميل · ' + _e(o.no || '') + '</div></div>';
   };
   window._repHtml = function(r, st){
-    st = st || {}; var k = r.k || {};
+    st = st || {}; var k = r.k || {}, pipe = r.pipe || { active:{n:0,a:0}, retPending:{n:0,a:0}, refundDue:{n:0,a:0} }, sk = r.stock || {};
+    var neg = function(v){ return v ? '− ' + money(v) : money(0); };
     var kv = function(l, v, c){ return '<div' + (c ? ' class="' + c + '"' : '') + '><span>' + l + '</span><b>' + v + '</b></div>'; };
+    var box = function(t, inner){ return '<div><div class="inv-h">' + t + '</div><div class="inv-sum" style="width:auto;margin:0 0 12px">' + inner + '</div></div>'; };
     var tbl = function(h, rows){ return '<table class="inv-tbl"><thead><tr>' + h.map(function(x){ return '<th>' + x + '</th>'; }).join('') + '</tr></thead><tbody>' + (rows.length ? rows.join('') : '<tr><td colspan="' + h.length + '">لا توجد بيانات</td></tr>') + '</tbody></table>'; };
+    var checks = (k.checks || []), okAll = checks.every(function(c){ return c[1]; });
     return '<div class="inv-doc" dir="rtl">' + docHead(st, 'تقرير المبيعات', (r.from ? new Date(r.from).toLocaleDateString('en-CA') : '…') + ' → ' + new Date((r.to || Date.now()) - 1).toLocaleDateString('en-CA'))
-      + docMeta([['الفترة', _e(r.label)], ['من', r.from ? dt(r.from) : '—'], ['إلى', dt((r.to || Date.now()) - 1)], ['تاريخ التقرير', dt(r.at)]])
-      + '<div class="inv-two"><div class="inv-sum" style="width:auto;margin:0 0 12px">' + kv('عدد الطلبات المُسلّمة', k.count) + kv('قيمة الأصناف', money(k.items)) + kv('الخصومات الممنوحة', '− ' + money(k.disc), 'g') + kv('الشحن المحصّل', money(k.ship)) + kv('إجمالي المبيعات', money(k.gross)) + '</div>'
-      + '<div class="inv-sum" style="width:auto;margin:0 0 12px">' + kv('المرتجعات المردودة (' + k.refundCount + ')', '− ' + money(k.refunds)) + kv('متوسط قيمة الطلب', money(k.avg)) + kv('نسبة الإرجاع', k.retRate + '%') + kv('طلبات الفترة', k.created + ' جديد · ' + k.cancelled + ' ملغي · ' + k.refused + ' مرفوض') + '<div class="t"><span>صافي المبيعات</span><b>' + money(k.net) + '</b></div></div></div>'
-      + '<div class="inv-h">المنتجات</div>' + tbl(['#', 'الصنف', 'مباع', 'مرتجع', 'صافي الإيراد'], (r.top || []).slice(0, 25).map(function(p, i){ return '<tr><td>' + (i + 1) + '</td><td class="nm">' + _e(p.name) + (p.partNo ? '<small>' + _e(p.partNo) + '</small>' : '') + '</td><td>' + p.qty + '</td><td>' + (p.ret || 0) + '</td><td><b>' + money(p.rev) + '</b></td></tr>'; }))
-      + '<div class="inv-two"><div><div class="inv-h">طرق الدفع</div>' + tbl(['الطريقة', 'طلبات', 'القيمة'], (r.pay || []).map(function(x){ return '<tr><td>' + _e(x.k) + '</td><td>' + x.n + '</td><td>' + money(x.a) + '</td></tr>'; })) + '</div>'
-      + '<div><div class="inv-h">المحافظات</div>' + tbl(['المحافظة', 'طلبات', 'القيمة'], (r.gov || []).slice(0, 12).map(function(x){ return '<tr><td>' + _e(x.k) + '</td><td>' + x.n + '</td><td>' + money(x.a) + '</td></tr>'; })) + '</div></div>'
-      + '<div class="inv-pol"><b>المخزون وقت إصدار التقرير:</b> القيمة بسعر البيع ' + money((r.stock || {}).value) + ' · ' + ((r.stock || {}).units || 0) + ' قطعة · منخفض/نافد: ' + ((r.stock || {}).low || []).length + ' صنف.</div>'
-      + '<div class="inv-foot">المبيعات بتاريخ التسليم والمرتجعات بتاريخ إشعار الدائن · تقرير داخلي صادر من تطبيق Proton Egypt Official Group</div></div>';
+      + docMeta([['الفترة', _e(r.label)], ['طلبات مُسلّمة', String(k.count || 0)], ['تاريخ التقرير', dt(r.at)], ['تدقيق الحسابات', okAll ? '✔ متطابق' : '✖ راجِع']])
+      + '<div class="inv-two">'
+      + box('المبيعات (قيمة الأصناف فقط)', kv('المبيعات بسعر القائمة', money(k.list)) + kv('(−) الخصومات', neg(k.disc), 'g') + kv('= المبيعات بعد الخصم', money(k.sales)) + kv('(−) مرتجعات المبيعات (' + (k.retCount || 0) + ')', neg(k.retItems)) + '<div class="t"><span>صافي المبيعات</span><b>' + money(k.netSales) + '</b></div>')
+      + box('مجمل الربح', kv('صافي المبيعات', money(k.netSales)) + kv('(−) تكلفة الأصناف المباعة', neg(k.cogsSold)) + kv('(+) تكلفة المرتجعات المقبولة', money(k.cogsRet), 'g') + kv('(−) خسارة مرتجعات معيبة', neg(k.defectLoss)) + '<div class="t"><span>مجمل الربح' + (k.netSales ? ' · ' + k.margin + '%' : '') + '</span><b>' + money(k.gross) + '</b></div>')
+      + '</div>'
+      + (k.costComplete ? '' : '<div class="inv-pol" style="background:#fdf6e6"><b>تنبيه:</b> ' + k.noCostUnits + ' قطعة مباعة بدون سعر تكلفة (' + _e((r.noCost || []).join('، ')) + ') — مجمل الربح غير مكتمل.</div>')
+      + '<div class="inv-two">'
+      + box('الشحن — أمانة لشركة الشحن (ليس إيراداً)', kv('شحن محصّل', money(k.shipIn)) + kv('(−) شحن مردود', neg(k.shipOut)) + kv('= صافي الشحن', money(k.shipNet)))
+      + box('التحصيل النقدي', kv('المحصّل (أصناف + شحن)', money(k.cashIn)) + kv('(−) المردود للعملاء', neg(k.refundTotal)) + kv('= صافي النقدية', money(k.cashNet)) + kv('متوسط الطلب (بدون شحن)', money(k.avg)) + kv('نسبة المرتجعات من المبيعات', k.retRate + '%'))
+      + '</div>'
+      + '<div class="inv-h">المنتجات</div>' + tbl(['#', 'الصنف', 'مباع', 'مرتجع', 'صافي المبيعات', 'التكلفة', 'الربح'], (r.top || []).slice(0, 25).map(function(p, i){ return '<tr><td>' + (i + 1) + '</td><td class="nm">' + _e(p.name) + (p.partNo ? '<small>' + _e(p.partNo) + '</small>' : '') + '</td><td>' + p.qty + '</td><td>' + (p.ret || 0) + '</td><td><b>' + money(p.sales) + '</b></td><td>' + (p.hasCost ? money(p.cogs) : '—') + '</td><td>' + (p.hasCost ? '<b>' + money(p.profit) + '</b>' : '—') + '</td></tr>'; }))
+      + '<div class="inv-two"><div><div class="inv-h">طرق الدفع (بدون الشحن)</div>' + tbl(['الطريقة', 'طلبات', 'المبيعات'], (r.pay || []).map(function(x){ return '<tr><td>' + _e(x.k) + '</td><td>' + x.n + '</td><td>' + money(x.a) + '</td></tr>'; })) + '</div>'
+      + '<div><div class="inv-h">المحافظات (بدون الشحن)</div>' + tbl(['المحافظة', 'طلبات', 'المبيعات'], (r.gov || []).slice(0, 12).map(function(x){ return '<tr><td>' + _e(x.k) + '</td><td>' + x.n + '</td><td>' + money(x.a) + '</td></tr>'; })) + '</div></div>'
+      + '<div class="inv-pol"><b>لا تُحتسب مبيعات (للمتابعة):</b> طلبات جارية ' + pipe.active.n + ' بقيمة ' + money(pipe.active.a) + ' · مرتجعات قيد المعالجة ' + pipe.retPending.n + ' بقيمة ' + money(pipe.retPending.a) + ' · مبالغ مطلوب ردّها ' + money(pipe.refundDue.a)
+      + '<br><b>المخزون الحالي (أصول):</b> ' + (sk.units || 0) + ' قطعة · بسعر التكلفة ' + money(sk.costValue) + ' · بسعر البيع ' + money(sk.value) + ' · منخفض/نافد ' + ((sk.low || []).length) + ' صنف.</div>'
+      + '<div class="inv-pol"><b>أساس الحساب:</b> المبيعات = الطلبات المُسلّمة فعلياً بتاريخ التسليم، بقيمة الأصناف بعد الخصم · مصاريف الشحن خارج المبيعات والربح · المرتجعات بتاريخ إشعار الدائن · التكلفة بسعر التكلفة الحالي المسجّل؛ المرتجع المعيب تبقى تكلفته خسارة.'
+      + '<br><b>تدقيق:</b> ' + checks.map(function(c){ return (c[1] ? '✔ ' : '✖ ') + _e(c[0]); }).join(' · ') + '</div>'
+      + '<div class="inv-foot">تقرير داخلي صادر من تطبيق Proton Egypt Official Group</div></div>';
   };
   window._stockHtml = function(o, st){
     st = st || {}; var val = 0, units = 0;

@@ -1023,7 +1023,7 @@ async function executeFactoryReset() {
   const collections = ['notifications','sessions','offer_requests','offers','ratings','payment_proof_images','payment_proofs',
     'store_orders','reports','ban_appeals','banned_phones','card_tokens','public_cards','request_status','phone_index',
     'member_private','member_secrets','vendor_secrets','members','vendors','counters','fcm_tokens','activity_log','store_stock_moves']
-    .concat(keepStore ? [] : ['store_item_images','store_items']);
+    .concat(keepStore ? [] : ['store_item_images','store_item_costs','store_items']);
   const log = []; let total = 0, failed = 0;
   for(const col of collections) {
     msg.textContent = `جارٍ حذف ${col}…`;
@@ -1057,7 +1057,7 @@ window.doBackup = async function() {
   try {
     showToast('جارٍ تحضير النسخة الاحتياطية...', 'info');
     const cols = ['members','vendors','offers','offer_requests','activity_log','ratings','settings','notifications','member_secrets','vendor_secrets','member_private','public_cards','request_status','phone_index',
-      'payment_proofs','counters','card_tokens','reports','banned_phones','ban_appeals','store_items','store_orders','store_stock_moves','app_config'];
+      'payment_proofs','counters','card_tokens','reports','banned_phones','ban_appeals','store_items','store_item_costs','store_orders','store_stock_moves','app_config'];
     const backup = { version: 1, date: new Date().toISOString(), data: {} };
     for (const col of cols) {
       backup.data[col] = [];
@@ -3185,7 +3185,7 @@ const _ST_RET_REASONS = { defect:'المنتج به عيب', wrong_item:'غير 
 const _stPaid = function(o){ return o.payMethod !== 'cod' && !!o.payRef; };
 const _stNeedsRefund = function(o){ return !o.refunded && ((o.status === 'cancelled' || o.status === 'refused') && _stPaid(o)); };
 window._stItems = []; window._stOrders = []; window._stTab = window._stTab || 'orders'; window._stFilter = window._stFilter || 'active';
-const _stMoney = function(n){ return (Number(n) || 0).toLocaleString('ar-EG') + ' ج.م'; };
+const _stMoney = function(n){ n = Number(n) || 0; return (n < 0 ? '− ' : '') + Math.abs(n).toLocaleString('ar-EG') + ' ج.م'; };
 const _stMs = function(v){ const d = window._tsDate ? window._tsDate(v) : null; return d ? d.getTime() : 0; };
 const _stShort = function(id){ return String(id || '').slice(-6).toUpperCase(); };
 
@@ -3257,61 +3257,145 @@ window._stRepRange = function(){
   }
   return [day(n.getFullYear(), n.getMonth(), 1), day(n.getFullYear(), n.getMonth() + 1, 1), 'هذا الشهر'];
 };
+// r20.1: تقرير المبيعات — مراجعة محاسبية:
+//  • المبيعات = الطلبات المُسلّمة فعلياً فقط (بتاريخ التسليم). الطلبات الجارية/الملغاة/المرفوضة لا تُحتسب.
+//  • الإيراد = قيمة الأصناف فقط. مصاريف الشحن أمانة لشركة الشحن: تظهر منفصلة ولا تدخل في المبيعات أو الربح.
+//  • مرتجعات المبيعات تُخصم بقيمة الأصناف فقط (الشحن المردود يُخصم من الشحن لا من المبيعات) بتاريخ إشعار الدائن.
+//  • مجمل الربح = صافي المبيعات − تكلفة البضاعة المباعة (سعر التكلفة الحالي — store_item_costs، للأدمن فقط).
+//    المرتجع السليم يعيد تكلفته للمخزون، والمعيب (لا يعود للمخزون) تبقى تكلفته خسارة.
+//  • المخزون والطلبات الجارية والمرتجعات قيد المعالجة تظهر للمعلومية فقط ولا تُحتسب مبيعات.
+const _ST_DELIVERED = ['delivered','return_requested','return_approved','return_received','returned','return_rejected'];
 window._stRepCompute = function(from, to, label){
   const os = window._stOrders || [], inP = function(v){ const t = _stMs(v); return !!t && t >= from && t < to; };
-  const delivAt = function(o){ return o.deliveredAt || (o.status === 'delivered' ? o.updatedAt : null); };
-  const sales = os.filter(function(o){ const d = delivAt(o); return d && inP(d); });
-  const refunds = os.filter(function(o){ return o.cn && o.cn.at && inP(o.cn.at); });
-  const k = { count: sales.length, items: 0, disc: 0, ship: 0, gross: 0, refunds: 0, refundCount: refunds.length, created: 0, cancelled: 0, refused: 0 };
-  const prod = {}, pay = {}, gov = {}, rows = [];
-  const P = function(id, x){ return prod[id] || (prod[id] = { name: x.name, partNo: x.partNo || '', qty: 0, rev: 0, ret: 0 }); };
-  sales.forEach(function(o){
-    let sub = 0, sub0 = 0;
-    (o.items || []).forEach(function(x){ const q = parseInt(x.qty) || 1, p = Number(x.price) || 0, op = Number(x.oldPrice) > p ? Number(x.oldPrice) : p; sub += p * q; sub0 += op * q; const r = P(x.id, x); r.qty += q; r.rev += p * q; });
-    const ship = Number(o.shipFee) || 0, tot = Number(o.finalTotal) || (sub + ship);
-    k.items += sub; k.disc += sub0 - sub; k.ship += ship; k.gross += tot;
-    const pm = _ST_PAY[o.payMethod] || o.payMethod || '—'; pay[pm] = pay[pm] || { n: 0, a: 0 }; pay[pm].n++; pay[pm].a += tot;
-    const g = o.gov || '—'; gov[g] = gov[g] || { n: 0, a: 0 }; gov[g].n++; gov[g].a += tot;
-    rows.push(['بيع', o.ordNo || _stShort(o.docId), (o.inv && o.inv.no) || '', new Date(_stMs(delivAt(o))).toLocaleDateString('en-CA'), o.name || '', o.pid || '', o.gov || '', pm, sub, sub0 - sub, ship, tot]);
+  const cost = {}; (window._stItems || []).forEach(function(i){ if (i.cost !== undefined && i.cost !== null && i.cost !== '' && !isNaN(Number(i.cost))) cost[i.id] = Number(i.cost); });
+  const delivAt = function(o){ return o.deliveredAt || (_ST_DELIVERED.indexOf(o.status) >= 0 ? o.updatedAt : null); };
+  const k = { count: 0, list: 0, disc: 0, sales: 0, retItems: 0, retCount: 0, shipIn: 0, shipOut: 0, refundTotal: 0,
+              cogsSold: 0, cogsRet: 0, defectLoss: 0, noCostUnits: 0, created: 0, cancelled: 0, refused: 0 };
+  const prod = {}, pay = {}, gov = {}, rows = [], noCost = {};
+  const P = function(id, x){ return prod[id] || (prod[id] = { id: id, name: x.name, partNo: x.partNo || '', qty: 0, ret: 0, sales: 0, cogs: 0, hasCost: cost[id] !== undefined }); };
+  // ── المبيعات المُسلّمة ──
+  os.forEach(function(o){
+    const d = delivAt(o); if (!d || !inP(d)) return;
+    let list = 0, net = 0, cg = 0;
+    (o.items || []).forEach(function(x){
+      const q = parseInt(x.qty) || 1, p = Number(x.price) || 0, op = Number(x.oldPrice) > p ? Number(x.oldPrice) : p;
+      list += op * q; net += p * q;
+      const r = P(x.id, x); r.qty += q; r.sales += p * q;
+      if (cost[x.id] !== undefined) { cg += cost[x.id] * q; r.cogs += cost[x.id] * q; } else { k.noCostUnits += q; noCost[x.id] = x.name; }
+    });
+    const ship = Number(o.shipFee) || 0;
+    k.count++; k.list += list; k.disc += list - net; k.sales += net; k.shipIn += ship; k.cogsSold += cg;
+    const pm = _ST_PAY[o.payMethod] || o.payMethod || '—'; pay[pm] = pay[pm] || { n: 0, a: 0 }; pay[pm].n++; pay[pm].a += net;
+    const g = o.gov || '—'; gov[g] = gov[g] || { n: 0, a: 0 }; gov[g].n++; gov[g].a += net;
+    rows.push(['بيع', o.ordNo || _stShort(o.docId), (o.inv && o.inv.no) || '', new Date(_stMs(d)).toLocaleDateString('en-CA'), o.name || '', o.pid || '', o.gov || '', pm, list, list - net, net, ship, net + ship, cg, net - cg]);
   });
-  refunds.forEach(function(o){
-    const amt = Number(o.cn.amount) || 0; k.refunds += amt;
-    window._retCalc(o).lines.forEach(function(l){ if (l.acc) { const r = P(l.id, l); r.ret += l.acc; r.rev -= l.acc * l.price; } });
-    rows.push(['مرتجع', o.cn.no, (o.rma && o.rma.no) || '', new Date(_stMs(o.cn.at)).toLocaleDateString('en-CA'), o.name || '', o.pid || '', o.gov || '', window._RET_METHOD[o.cn.method] || o.cn.method || '', -(Number(o.cn.items) || 0), 0, -(Number(o.cn.ship) || 0), -amt]);
+  // ── مرتجعات المبيعات (إشعار دائن) — والمرتجعات القديمة قبل r19 بدون إشعار ──
+  os.forEach(function(o){
+    let at, no, items, ship, amt, lines, method;
+    if (o.cn && o.cn.at) {
+      at = o.cn.at; no = o.cn.no; items = Number(o.cn.items) || 0; ship = Number(o.cn.ship) || 0; amt = Number(o.cn.amount) || (items + ship);
+      lines = window._retCalc(o).lines.filter(function(l){ return l.acc > 0; }); method = window._RET_METHOD[o.cn.method] || o.cn.method || '';
+    } else if (o.status === 'returned' && o.refunded) {
+      at = o.updatedAt; no = 'إرجاع ' + (o.ordNo || _stShort(o.docId));
+      const sub = (o.items || []).reduce(function(a, x){ return a + (Number(x.price) || 0) * (parseInt(x.qty) || 1); }, 0);
+      amt = Number(o.refundAmount) || 0; items = Math.min(amt, sub); ship = Math.max(0, amt - items);
+      lines = (o.items || []).map(function(x){ const q = parseInt(x.qty) || 1; return { id: x.id, name: x.name, partNo: x.partNo, price: Number(x.price) || 0, acc: q, restock: q }; });
+      if (items < sub) lines = []; // قديم وجزئي بدون تفاصيل — يُخصم بالقيمة فقط
+      method = 'قبل r19';
+    } else return;
+    if (!inP(at)) return;
+    k.retCount++; k.retItems += items; k.shipOut += ship; k.refundTotal += amt;
+    let cr = 0;
+    lines.forEach(function(l){
+      const r = P(l.id, l); r.ret += l.acc; r.sales -= l.acc * l.price;
+      if (cost[l.id] !== undefined) {
+        k.cogsRet += cost[l.id] * l.acc; r.cogs -= cost[l.id] * l.acc; cr += cost[l.id] * l.acc;
+        const lost = l.acc - (l.restock || 0); if (lost > 0) { k.defectLoss += cost[l.id] * lost; r.cogs += cost[l.id] * lost; cr -= cost[l.id] * lost; }
+      }
+    });
+    rows.push(['مرتجع', no, (o.rma && o.rma.no) || (o.ordNo || ''), new Date(_stMs(at)).toLocaleDateString('en-CA'), o.name || '', o.pid || '', o.gov || '', method, 0, 0, -items, -ship, -amt, -cr, -(items - cr)]);
   });
-  os.forEach(function(o){ if (inP(o.createdAt)) { k.created++; if (o.status === 'cancelled') k.cancelled++; if (o.status === 'refused') k.refused++; } });
-  k.net = k.gross - k.refunds; k.avg = k.count ? Math.round(k.gross / k.count) : 0; k.retRate = k.count ? Math.round(k.refundCount / k.count * 100) : 0;
-  const top = Object.keys(prod).map(function(id){ return prod[id]; }).filter(function(p){ return p.qty || p.ret; }).sort(function(a, b){ return b.rev - a.rev; });
+  // ── معلومات لا تُحتسب مبيعات ──
+  const pipe = { active: { n: 0, a: 0 }, retPending: { n: 0, a: 0 }, refundDue: { n: 0, a: 0 } };
+  os.forEach(function(o){
+    if (inP(o.createdAt)) { k.created++; if (o.status === 'cancelled') k.cancelled++; if (o.status === 'refused') k.refused++; }
+    if (['new','awaiting_payment','payment_sent','confirmed','shipped'].indexOf(o.status) >= 0) { pipe.active.n++; pipe.active.a += Number(o.total) || 0; }
+    if (['return_requested','return_approved','return_received'].indexOf(o.status) >= 0) { pipe.retPending.n++; pipe.retPending.a += window._retCalc(o).items; }
+    if (_stNeedsRefund(o)) { pipe.refundDue.n++; pipe.refundDue.a += Number(o.finalTotal) || Number(o.total) || 0; }
+  });
+  // ── النتائج ──
+  k.netSales = k.sales - k.retItems;
+  k.cogs = k.cogsSold - k.cogsRet + k.defectLoss;
+  k.gross = k.netSales - k.cogs;
+  k.margin = k.netSales > 0 ? Math.round(k.gross / k.netSales * 1000) / 10 : 0;
+  k.shipNet = k.shipIn - k.shipOut;
+  k.cashIn = k.sales + k.shipIn; k.cashNet = k.cashIn - k.refundTotal;
+  k.avg = k.count ? Math.round(k.sales / k.count) : 0;
+  k.retRate = k.sales > 0 ? Math.round(k.retItems / k.sales * 1000) / 10 : 0;
+  k.costComplete = k.noCostUnits === 0;
+  // تدقيق داخلي: كل معادلة يجب أن تتطابق
+  k.checks = [
+    ['المبيعات بسعر القائمة − الخصم = المبيعات بعد الخصم', Math.round(k.list - k.disc) === Math.round(k.sales)],
+    ['المبيعات − مرتجعات المبيعات = صافي المبيعات', Math.round(k.sales - k.retItems) === Math.round(k.netSales)],
+    ['المردود للعملاء = أصناف مرتجعة + شحن مردود', Math.round(k.retItems + k.shipOut) === Math.round(k.refundTotal)],
+    ['المحصّل − المردود = صافي النقدية', Math.round(k.cashIn - k.refundTotal) === Math.round(k.cashNet)],
+    ['صافي النقدية = صافي المبيعات + صافي الشحن', Math.round(k.netSales + k.shipNet) === Math.round(k.cashNet)]
+  ];
+  const top = Object.keys(prod).map(function(id){ const p = prod[id]; p.net = p.qty - p.ret; p.profit = p.sales - p.cogs; return p; })
+    .filter(function(p){ return p.qty || p.ret; }).sort(function(a, b){ return b.sales - a.sales; });
   const its = window._stItems || [];
-  const stock = { value: its.reduce(function(a, i){ return a + (Number(i.price) || 0) * Math.max(0, parseInt(i.stock) || 0); }, 0), units: its.reduce(function(a, i){ return a + Math.max(0, parseInt(i.stock) || 0); }, 0),
+  const stock = { units: 0, value: 0, costValue: 0, costMissing: 0,
     low: its.filter(function(i){ return _stStockState(i) !== 'ok'; }).map(function(i){ return { name: i.name, partNo: i.partNo || '', stock: parseInt(i.stock) || 0, min: _stMin(i) }; }).sort(function(a, b){ return a.stock - b.stock; }) };
+  its.forEach(function(i){ const s = Math.max(0, parseInt(i.stock) || 0); stock.units += s; stock.value += (Number(i.price) || 0) * s; if (cost[i.id] !== undefined) stock.costValue += cost[i.id] * s; else if (s) stock.costMissing++; });
   const obj = function(m){ return Object.keys(m).map(function(x){ return { k: x, n: m[x].n, a: m[x].a }; }).sort(function(a, b){ return b.a - a.a; }); };
-  return { label: label, from: from, to: to, k: k, top: top, pay: obj(pay), gov: obj(gov), stock: stock, rows: rows.sort(function(a, b){ return a[3] < b[3] ? -1 : 1; }), at: new Date() };
+  return { label: label, from: from, to: to, k: k, top: top, pay: obj(pay), gov: obj(gov), stock: stock, pipe: pipe,
+           noCost: Object.keys(noCost).map(function(x){ return noCost[x]; }), rows: rows.sort(function(a, b){ return a[3] < b[3] ? -1 : (a[3] > b[3] ? 1 : 0); }), at: new Date() };
 };
 window._stRepRender = function(){
   const R = document.getElementById('st-rep-out'); if (!R) return;
   const g = window._stRepRange(), r = window._stRepCompute(g[0], g[1], g[2]); window._stRep = r;
-  const k = r.k, M = _stMoney;
+  const k = r.k, M = _stMoney, neg = function(v){ return v ? '− ' + M(v) : M(0); };
   const kpi = function(v, l, c){ return '<div class="sx-kpi ' + (c || '') + '"><b>' + v + '</b><span>' + l + '</span></div>'; };
-  const tbl = function(h, rows){ return '<table class="st-rep-tbl"><thead><tr>' + h.map(function(x){ return '<th>' + x + '</th>'; }).join('') + '</tr></thead><tbody>' + (rows.length ? rows.join('') : '<tr><td colspan="' + h.length + '" class="st-mute">لا توجد بيانات</td></tr>') + '</tbody></table>'; };
-  R.innerHTML = '<div class="st-mute" style="margin:4px 2px 8px">📅 ' + esc(r.label) + ' — المبيعات تُحسب بتاريخ التسليم، والمرتجعات بتاريخ إشعار الدائن</div>'
-    + '<div class="sx-kpis st-rep-kpis">' + kpi(M(k.net), 'صافي المبيعات', 'k-ok') + kpi(k.count, 'طلب مُسلّم', 'k-gold') + kpi(M(k.avg), 'متوسط الطلب') + kpi(M(k.gross), 'إجمالي المبيعات') + kpi(M(k.disc), 'خصومات ممنوحة') + kpi(M(k.ship), 'شحن محصّل') + kpi(M(k.refunds), 'مرتجعات مردودة (' + k.refundCount + ')', 'k-warn') + kpi(k.retRate + '%', 'نسبة الإرجاع') + kpi(k.cancelled + k.refused, 'ملغي / مرفوض (' + k.created + ' طلب جديد)') + '</div>'
-    + '<div class="st-rep-h">🏆 المنتجات</div>' + tbl(['الصنف', 'مباع', 'مرتجع', 'صافي الإيراد'], r.top.slice(0, 15).map(function(p){ return '<tr><td>' + esc(p.name) + (p.partNo ? '<br><small dir="ltr">' + esc(p.partNo) + '</small>' : '') + '</td><td>' + p.qty + '</td><td>' + (p.ret || 0) + '</td><td><b>' + M(p.rev) + '</b></td></tr>'; }))
-    + '<div class="st-rep-h">💳 طرق الدفع</div>' + tbl(['الطريقة', 'طلبات', 'القيمة'], r.pay.map(function(x){ return '<tr><td>' + esc(x.k) + '</td><td>' + x.n + '</td><td>' + M(x.a) + '</td></tr>'; }))
-    + '<div class="st-rep-h">📍 المحافظات</div>' + tbl(['المحافظة', 'طلبات', 'القيمة'], r.gov.map(function(x){ return '<tr><td>' + esc(x.k) + '</td><td>' + x.n + '</td><td>' + M(x.a) + '</td></tr>'; }))
-    + '<div class="st-rep-h">📦 المخزون الآن</div><div class="st-mute" style="margin:0 2px 6px">قيمة المخزون بسعر البيع: <b style="color:#E2C472">' + M(r.stock.value) + '</b> · ' + r.stock.units + ' قطعة</div>'
-    + tbl(['منخفض / نافد', 'المتاح', 'حد التنبيه'], r.stock.low.map(function(x){ return '<tr><td>' + esc(x.name) + '</td><td><b style="color:' + (x.stock <= 0 ? '#e57373' : '#F5C26B') + '">' + x.stock + '</b></td><td>' + x.min + '</td></tr>'; }));
+  const line = function(l, v, c){ return '<div class="st-rl' + (c ? ' ' + c : '') + '"><span>' + l + '</span><b>' + v + '</b></div>'; };
+  const tbl = function(h, rows){ return '<div style="overflow-x:auto"><table class="st-rep-tbl"><thead><tr>' + h.map(function(x){ return '<th>' + x + '</th>'; }).join('') + '</tr></thead><tbody>' + (rows.length ? rows.join('') : '<tr><td colspan="' + h.length + '" class="st-mute">لا توجد بيانات</td></tr>') + '</tbody></table></div>'; };
+  const okAll = k.checks.every(function(c){ return c[1]; });
+  R.innerHTML = '<div class="st-mute" style="margin:4px 2px 8px;line-height:1.8">📅 ' + esc(r.label) + ' — تُحتسب فقط الطلبات <b>المُسلّمة فعلياً</b> (بتاريخ التسليم). المرتجعات بتاريخ إشعار الدائن. الشحن خارج المبيعات والأرباح.</div>'
+    + '<div class="sx-kpis st-rep-kpis">' + kpi(M(k.netSales), 'صافي المبيعات', 'k-ok') + kpi(k.costComplete || k.cogsSold ? M(k.gross) : '—', 'مجمل الربح' + (k.costComplete ? ' (' + k.margin + '%)' : ' — ناقص التكلفة'), k.gross >= 0 ? 'k-gold' : 'k-warn') + kpi(k.count, 'طلب مُسلّم') + '</div>'
+    + '<div class="st-rep-h">🧾 المبيعات (قيمة الأصناف فقط)</div><div class="st-rbox">'
+    + line('المبيعات بسعر القائمة', M(k.list)) + line('(−) الخصومات الممنوحة', neg(k.disc), 'g') + line('= المبيعات بعد الخصم', M(k.sales), 'b')
+    + line('(−) مرتجعات المبيعات (' + k.retCount + ')', neg(k.retItems), 'r') + line('= صافي المبيعات', M(k.netSales), 't') + '</div>'
+    + '<div class="st-rep-h">📈 مجمل الربح</div><div class="st-rbox">'
+    + line('صافي المبيعات', M(k.netSales)) + line('(−) تكلفة الأصناف المباعة', neg(k.cogsSold)) + line('(+) تكلفة المرتجعات المقبولة', M(k.cogsRet), 'g')
+    + line('(−) خسارة مرتجعات معيبة (لم تعد للمخزون)', neg(k.defectLoss), 'r') + line('= مجمل الربح', M(k.gross) + (k.netSales ? ' · ' + k.margin + '%' : ''), 't')
+    + (k.costComplete ? '' : '<div class="st-rwarn">⚠️ ' + k.noCostUnits + ' قطعة مباعة بدون «سعر تكلفة» — الربح غير مكتمل. أدخل سعر التكلفة من تعديل المنتج: ' + r.noCost.map(esc).join('، ') + '</div>') + '</div>'
+    + '<div class="st-rep-h">🚚 الشحن (أمانة لشركة الشحن — ليس إيراداً ولا ربحاً)</div><div class="st-rbox">'
+    + line('شحن محصّل من العملاء', M(k.shipIn)) + line('(−) شحن مردود للعملاء', neg(k.shipOut), 'r') + line('= صافي الشحن المحصّل', M(k.shipNet), 'b') + '</div>'
+    + '<div class="st-rep-h">💵 التحصيل النقدي</div><div class="st-rbox">'
+    + line('المحصّل (أصناف + شحن)', M(k.cashIn)) + line('(−) المردود للعملاء', neg(k.refundTotal), 'r') + line('= صافي النقدية', M(k.cashNet), 't') + '</div>'
+    + '<div class="st-rep-h">📊 مؤشرات</div><div class="st-rbox">'
+    + line('متوسط قيمة الطلب (بدون الشحن)', M(k.avg)) + line('نسبة المرتجعات من المبيعات', k.retRate + '%') + line('طلبات أُنشئت في الفترة', k.created + ' (ملغي ' + k.cancelled + ' · مرفوض عند الاستلام ' + k.refused + ')') + '</div>'
+    + '<div class="st-rep-h">🏆 المنتجات</div>' + tbl(['الصنف', 'مباع', 'مرتجع', 'صافي المبيعات', 'التكلفة', 'الربح'], r.top.slice(0, 20).map(function(p){ return '<tr><td>' + esc(p.name) + (p.partNo ? '<br><small dir="ltr">' + esc(p.partNo) + '</small>' : '') + '</td><td>' + p.qty + '</td><td>' + (p.ret || 0) + '</td><td><b>' + M(p.sales) + '</b></td><td>' + (p.hasCost ? M(p.cogs) : '—') + '</td><td>' + (p.hasCost ? '<b style="color:' + (p.profit >= 0 ? '#2ecc71' : '#e57373') + '">' + M(p.profit) + '</b>' : '—') + '</td></tr>'; }))
+    + '<div class="st-rep-h">💳 طرق الدفع (المبيعات بدون الشحن)</div>' + tbl(['الطريقة', 'طلبات', 'المبيعات'], r.pay.map(function(x){ return '<tr><td>' + esc(x.k) + '</td><td>' + x.n + '</td><td>' + M(x.a) + '</td></tr>'; }))
+    + '<div class="st-rep-h">📍 المحافظات (المبيعات بدون الشحن)</div>' + tbl(['المحافظة', 'طلبات', 'المبيعات'], r.gov.map(function(x){ return '<tr><td>' + esc(x.k) + '</td><td>' + x.n + '</td><td>' + M(x.a) + '</td></tr>'; }))
+    + '<div class="st-rep-h">⏳ لا تُحتسب مبيعات بعد (للمتابعة — الآن)</div><div class="st-rbox">'
+    + line('طلبات جارية لم تُسلَّم (' + r.pipe.active.n + ')', M(r.pipe.active.a)) + line('مرتجعات قيد المعالجة بدون إشعار دائن (' + r.pipe.retPending.n + ')', M(r.pipe.retPending.a))
+    + line('مبالغ محوّلة مطلوب ردّها لطلبات ملغاة/مرفوضة (' + r.pipe.refundDue.n + ')', M(r.pipe.refundDue.a)) + '</div>'
+    + '<div class="st-rep-h">📦 المخزون الحالي (أصول — ليس مبيعات)</div><div class="st-rbox">'
+    + line('عدد القطع المتاحة', r.stock.units) + line('القيمة بسعر التكلفة', M(r.stock.costValue) + (r.stock.costMissing ? ' <small>(' + r.stock.costMissing + ' صنف بدون تكلفة)</small>' : '')) + line('القيمة بسعر البيع (متوقعة)', M(r.stock.value)) + '</div>'
+    + tbl(['منخفض / نافد', 'المتاح', 'حد التنبيه'], r.stock.low.map(function(x){ return '<tr><td>' + esc(x.name) + '</td><td><b style="color:' + (x.stock <= 0 ? '#e57373' : '#F5C26B') + '">' + x.stock + '</b></td><td>' + x.min + '</td></tr>'; }))
+    + '<div class="st-rep-h">✅ تدقيق الحسابات</div><div class="st-rbox">' + k.checks.map(function(c){ return line(c[0], c[1] ? '✔️ متطابق' : '❌ غير متطابق', c[1] ? 'g' : 'r'); }).join('') + (okAll ? '' : '<div class="st-rwarn">يوجد عدم تطابق — أبلغ المطوّر بلقطة شاشة.</div>') + '</div>';
 };
 window._stRepDoc = async function(){
-  if (!window._stRep) window._stRepRender();
+  window._stRepRender();
   await window._stLoadStoreInfo();
   window._invOpen && window._invOpen(window._stRep, window._stStoreInfo, 'report');
 };
 window._stRepCsv = function(){
-  if (!window._stRep) window._stRepRender();
-  const r = window._stRep, q = function(v){ v = String(v == null ? '' : v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-  const head = ['النوع','الرقم','المرجع','التاريخ','العضو','رقم العضوية','المحافظة','طريقة الدفع/الرد','قيمة الأصناف','الخصم','الشحن','الإجمالي'];
-  const csv = '﻿' + [head].concat(r.rows).map(function(row){ return row.map(q).join(','); }).join('\r\n');
+  window._stRepRender();
+  const r = window._stRep, k = r.k, q = function(v){ v = String(v == null ? '' : v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  const head = ['النوع','الرقم','المرجع','التاريخ','العضو','رقم العضوية','المحافظة','طريقة الدفع/الرد','المبيعات بسعر القائمة','الخصم','صافي قيمة الأصناف','الشحن (ليس إيراداً)','الإجمالي المحصّل/المردود','التكلفة','مجمل الربح'];
+  const tot = ['الإجمالي','','','','','','','', k.list, k.disc, k.netSales, k.shipNet, k.cashNet, k.cogs, k.gross];
+  const csv = '﻿' + [head].concat(r.rows, [tot]).map(function(row){ return row.map(q).join(','); }).join('\r\n');
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
   const d = new Date(r.from || Date.now()); a.download = 'store-report-' + (r.from ? d.toLocaleDateString('en-CA') : 'all') + '.csv';
   document.body.appendChild(a); a.click(); setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 1000);
@@ -3371,11 +3455,12 @@ window._stBadge = function(){
   try { window._setNavBadge('store-badge', n); } catch(e) { const b = document.getElementById('store-badge'); if (b) { b.textContent = n; b.style.display = n ? 'inline-flex' : 'none'; } }
   const k = document.getElementById('st-kpis'); if (!k) return;
   const os = window._stOrders || [], c = function(s){ return os.filter(function(o){ return s.indexOf(o.status) >= 0; }).length; };
-  const sales = os.filter(function(o){ return o.status === 'delivered'; }).reduce(function(a, o){ return a + (Number(o.finalTotal) || Number(o.total) || 0); }, 0);
+  const _n = new Date(), _m0 = new Date(_n.getFullYear(), _n.getMonth(), 1).getTime(), _m1 = new Date(_n.getFullYear(), _n.getMonth() + 1, 1).getTime();
+  const sales = window._stRepCompute(_m0, _m1, '').k.netSales; // r20.1: صافي مبيعات الشهر — أصناف مُسلّمة بدون الشحن وبعد المرتجعات
   k.classList.toggle('st-k4', window._currentRole === 'admin');
   k.innerHTML = '<div class="sx-kpi k-warn" onclick="window._stSetFilter(\'todo\')"><b>' + (c(['new','payment_sent','return_requested','return_received']) + os.filter(_stNeedsRefund).length) + '</b><span>تحتاج إجراء</span></div>'
     + '<div class="sx-kpi k-gold" onclick="window._stSetFilter(\'active\')"><b>' + c(['awaiting_payment','confirmed','shipped']) + '</b><span>قيد التنفيذ</span></div>'
-    + '<div class="sx-kpi k-ok" onclick="window._stSetFilter(\'done\')"><b>' + _stMoney(sales) + '</b><span>مبيعات مُسلّمة</span></div>'
+    + '<div class="sx-kpi k-ok" onclick="window._stShowTab(\'' + (window._currentRole === 'admin' ? 'reports' : 'orders') + '\')"><b>' + _stMoney(sales) + '</b><span>صافي مبيعات الشهر</span></div>'
     + (window._currentRole === 'admin' ? (function(){ const lw = (window._stItems || []).filter(function(i){ return _stStockState(i) !== 'ok'; }).length; return '<div class="sx-kpi ' + (lw ? 'k-warn' : '') + '" onclick="window._stSetItemFlt(\'low\')"><b>' + lw + '</b><span>مخزون منخفض / نافد</span></div>'; })() : '');
 };
 window._stSetFilter = function(f){ window._stFilter = f; window._stShowTab('orders'); window._stRenderOrders(); };
@@ -3902,7 +3987,11 @@ window._stCancel = async function(id){
 // ── المنتجات ──
 window._stLoadItems = async function(){
   const L = document.getElementById('st-items-list'); if (L) L.innerHTML = '<div class="loading-spinner">⏳ جارٍ التحميل…</div>';
-  try { window._stItems = (await _fsGetCollection('store_items', true)).map(function(x){ x.id = x.docId; return x; }); }
+  try {
+    window._stItems = (await _fsGetCollection('store_items', true)).map(function(x){ x.id = x.docId; return x; });
+    // r20.1: سعر التكلفة في مجموعة منفصلة للأدمن فقط (store_items يقرأها الأعضاء)
+    try { const cs = await _fsGetCollection('store_item_costs', true), cm = {}; cs.forEach(function(c){ cm[c.docId] = c.cost; }); window._stItems.forEach(function(i){ i.cost = cm[i.id] !== undefined ? cm[i.id] : null; }); } catch(_c) {}
+  }
   catch(e) { window._stItems = []; if (L) L.innerHTML = '<div class="st-empty">تعذّر تحميل المنتجات — تأكد من نشر آخر قواعد Firestore (r17)</div>'; return; }
   window._stRenderItems();
 };
@@ -3923,7 +4012,7 @@ window._stRenderItems = function(){
     return '<div class="st-item' + (i.active ? '' : ' off') + '" onclick="window._stEdit(\'' + jsq(i.id) + '\')">'
       + (i.thumb ? '<img src="' + esc(i.thumb) + '" alt="">' : '<div class="st-noimg">🔧</div>')
       + '<div class="st-item-b"><b>' + esc(i.name) + '</b><span>' + esc(i.cat || '') + (i.partNo ? ' · ' + esc(i.partNo) : '') + '</span>'
-      + '<span>' + (Number(i.oldPrice) > Number(i.price) ? '<s>' + _stMoney(i.oldPrice) + '</s> <em class="st-off">-' + Math.round((i.oldPrice - i.price) / i.oldPrice * 100) + '%</em> ' : '') + '<b style="color:#E2C472">' + _stMoney(i.price) + '</b> · ' + (s <= 0 ? '<span style="color:#e57373">⛔ نفد المخزون</span>' : (s <= _stMin(i) ? '<span style="color:#F5C26B">⚠️ المخزون ' + s + ' (منخفض)</span>' : 'المخزون ' + s)) + (i.loc ? ' · 📍 ' + esc(i.loc) : '') + (i.active ? '' : ' · <span style="color:#e5a54b">مخفي</span>') + '</span></div><span class="st-chev">‹</span></div>';
+      + '<span>' + (Number(i.oldPrice) > Number(i.price) ? '<s>' + _stMoney(i.oldPrice) + '</s> <em class="st-off">-' + Math.round((i.oldPrice - i.price) / i.oldPrice * 100) + '%</em> ' : '') + '<b style="color:#E2C472">' + _stMoney(i.price) + '</b> · ' + (s <= 0 ? '<span style="color:#e57373">⛔ نفد المخزون</span>' : (s <= _stMin(i) ? '<span style="color:#F5C26B">⚠️ المخزون ' + s + ' (منخفض)</span>' : 'المخزون ' + s)) + (i.loc ? ' · 📍 ' + esc(i.loc) : '') + (i.cost !== undefined && i.cost !== null && i.cost !== '' ? ' · تكلفة ' + _stMoney(i.cost) + (Number(i.price) > 0 ? ' (هامش ' + Math.round((Number(i.price) - Number(i.cost)) / Number(i.price) * 100) + '%)' : '') : ' · <span style="color:#e5a54b">بدون تكلفة</span>') + (i.active ? '' : ' · <span style="color:#e5a54b">مخفي</span>') + '</span></div><span class="st-chev">‹</span></div>';
   }).join('');
 };
 let _stEditImg = null; // {thumb, full} عند اختيار صورة جديدة
@@ -3946,6 +4035,7 @@ window._stEdit = function(id){
   document.getElementById('st-ed-min').value = (it && it.minStock !== undefined && it.minStock !== null) ? it.minStock : '';
   document.getElementById('st-ed-min').placeholder = 'افتراضي ' + _stMin({});
   document.getElementById('st-ed-loc').value = v('loc', '');
+  document.getElementById('st-ed-cost').value = (it && it.cost !== undefined && it.cost !== null) ? it.cost : '';
   document.getElementById('st-ed-ledger').style.display = it ? '' : 'none';
   document.getElementById('st-ed-desc').value = v('desc', '');
   document.getElementById('st-ed-active').checked = it ? !!it.active : true;
@@ -3987,6 +4077,9 @@ window._stSaveItem = async function(){
   if (!(price > 0)) { showToast('اكتب السعر بعد الخصم','error'); return; }
   if (oldP && oldP <= price) { showToast('السعر الأصلي يجب أن يكون أكبر من السعر بعد الخصم — أو اتركه فارغاً','error'); return; }
   if (!(stock >= 0)) { showToast('اكتب الكمية المتاحة (0 أو أكثر)','error'); return; }
+  const costS = String(document.getElementById('st-ed-cost').value || '').trim();
+  if (costS !== '' && !(Number(costS) >= 0)) { showToast('سعر التكلفة رقم 0 أو أكثر — أو اتركه فارغاً','error'); return; }
+  if (costS !== '' && Number(costS) > price && !confirm('سعر التكلفة (' + costS + ') أكبر من سعر البيع (' + price + ') — البيع بخسارة. متابعة الحفظ؟')) return;
   const minS = String(document.getElementById('st-ed-min').value || '').trim();
   if (minS !== '' && !(parseInt(minS) >= 0)) { showToast('حد التنبيه رقم 0 أو أكثر — أو اتركه فارغاً','error'); return; }
   const models = Array.from(document.querySelectorAll('#st-ed-models input:checked')).map(function(x){ return x.value; });
@@ -4005,6 +4098,8 @@ window._stSaveItem = async function(){
   try {
     if (_stEditImg) await _fsSet('store_item_images', id, { image: _stEditImg.full });
     await _fsSet('store_items', id, data);
+    if (costS !== '') await _fsSet('store_item_costs', id, { cost: Number(costS), updatedAt: new Date() });
+    else if (old && old.cost !== undefined && old.cost !== null) { try { await _fsDelete('store_item_costs', id); } catch(_cd) {} }
     // r20: الرصيد الافتتاحي للمنتج الجديد أو فرق التعديل اليدوي في سجل الحركة
     if (!old) await _stMove(id, name, stock, stock, 'opening', 'منتج جديد');
     else if ((parseInt(old.stock) || 0) !== stock) await _stMove(id, name, stock - (parseInt(old.stock) || 0), stock, 'adjust', 'تعديل يدوي');
@@ -4022,6 +4117,7 @@ window._stDeleteItem = async function(){
   try {
     await _fsDelete('store_items', id);
     try { await _fsDelete('store_item_images', id); } catch(_d) {}
+    try { await _fsDelete('store_item_costs', id); } catch(_d2) {}
     try { await logActivity('حذف منتج متجر', id, ''); } catch(_l) {}
     showToast('🗑️ تم الحذف', 'success');
     closeModal('st-edit-modal');
@@ -5136,7 +5232,7 @@ nav{position:sticky;top:0;z-index:100;background:rgba(10,10,10,0.92);backdrop-fi
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r20 · 2026-12-13</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r20.1 · 2026-12-13</div>
         </div>
 
         <div class="dv-sec">
@@ -5485,6 +5581,7 @@ select.dv-input{background:#17121f;}
         <div class="plc-row"><div><label>السعر الأصلي (يظهر مشطوباً)</label><input id="st-ed-old" class="pl-pay" type="number" min="0" inputmode="numeric" placeholder="اتركه فارغاً بدون خصم" oninput="window._stPct()"></div><div><label>السعر بعد الخصم (ج.م) *</label><input id="st-ed-price" class="pl-pay" type="number" min="1" inputmode="numeric" oninput="window._stPct()"></div></div>
         <div id="st-ed-pct" class="st-pct"></div>
         <div class="plc-row"><div><label>الكمية المتاحة *</label><input id="st-ed-stock" class="pl-pay" type="number" min="0" inputmode="numeric"></div><div><label>حد التنبيه</label><input id="st-ed-min" class="pl-pay" type="number" min="0" inputmode="numeric"></div></div>
+        <label>سعر التكلفة / الشراء (ج.م) — للأدمن فقط ولا يظهر للأعضاء</label><input id="st-ed-cost" class="pl-pay" type="number" min="0" step="0.01" inputmode="decimal" placeholder="يُستخدم لحساب مجمل الربح في التقارير">
         <div class="plc-row"><div><label>مكان التخزين (رف / درج)</label><input id="st-ed-loc" class="pl-pay" maxlength="40" placeholder="مثال: رف A3"></div><div><label>&nbsp;</label><button type="button" id="st-ed-ledger" class="btn btn-view" style="width:100%;min-height:44px" onclick="window._stLedger(document.getElementById('st-ed-id').value)">📜 حركة المخزون</button></div></div>
         <div class="st-mute" style="margin:2px 2px 6px;font-size:11.5px">أي تغيير في الكمية هنا يُسجَّل في «حركة المخزون» كتعديل يدوي/جرد.</div>
         <label>الوصف</label><textarea id="st-ed-desc" class="pl-pay" rows="3" maxlength="1000" placeholder="المواصفات، بلد المنشأ، أصلي/بديل، الضمان…"></textarea>
@@ -5498,6 +5595,10 @@ select.dv-input{background:#17121f;}
   .st-tabs4{grid-template-columns:repeat(4,minmax(0,1fr))}.st-tabs4 .sx-tab{font-size:12px;padding-left:2px;padding-right:2px}
   .st-pickall{width:100%;margin-bottom:10px;min-height:44px}
   .st-rep-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.st-rep-kpis .sx-kpi b{font-size:15px}
+  .st-rbox{background:rgba(255,255,255,.03);border:1px solid rgba(201,168,76,.22);border-radius:12px;padding:6px 12px}
+  .st-rl{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px dashed rgba(255,255,255,.08);font-size:13px;color:#ddd}.st-rl:last-child{border-bottom:none}
+  .st-rl b{white-space:nowrap}.st-rl.g b{color:#2ecc71}.st-rl.r b{color:#e57373}.st-rl.b b{color:#fff}.st-rl.t{font-size:15px}.st-rl.t b{color:#E2C472;font-size:16px}
+  .st-rwarn{background:rgba(229,165,75,.12);border:1px solid rgba(229,165,75,.4);color:#F5C26B;border-radius:10px;padding:8px 10px;margin:8px 0 4px;font-size:12px;line-height:1.7}
   .st-rep-h{font-size:14px;font-weight:900;color:#E2C472;margin:14px 2px 6px}
   .st-rep-tbl{width:100%;border-collapse:collapse;font-size:12.5px}.st-rep-tbl th{background:rgba(201,168,76,.14);color:#E2C472;padding:7px 5px;font-weight:800;text-align:center}
   .st-rep-tbl td{border-bottom:1px solid rgba(255,255,255,.07);padding:7px 5px;text-align:center;color:#ddd}.st-rep-tbl td:first-child{text-align:right}.st-rep-tbl small{color:#999}
@@ -6660,7 +6761,7 @@ window.loadStatistics = async function() {
 const FIRESTORE_RULES_TEMPLATE = `rules_version = '2';
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r20, 2026-12-13)
+// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r20.1, 2026-12-13)
 // مجانية بالكامل (خطة Spark): لا Cloud Functions ولا أي خدمة مدفوعة.
 //
 // الفكرة:
@@ -7051,6 +7152,9 @@ service cloud.firestore {
       allow list, write: if isAdmin();
     }
     // الطلب: عضو بجلسة واشتراك ساري والمتجر مفعّل — يقرأ طلباته فقط، ويلغي الجديد أو يرسل بيانات الدفع
+    match /store_item_costs/{id} {
+      allow read, write: if isAdmin();
+    }
     match /store_orders/{id} {
       allow read: if isAdmin() || isStaff()
         || (isMember() && resource.data.mdoc == mSess().docId);
@@ -7499,7 +7603,7 @@ window._legacySaveFPPassUnused = async function() {
 (function(){
   var PAY = { instapay:'إنستاباي', vodafone:'فودافون كاش', cod:'الدفع عند الاستلام' };
   function _e(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#x27;'}[c]; }); }
-  function money(n){ return (Number(n) || 0).toLocaleString('ar-EG') + ' ج.م'; }
+  function money(n){ n = Number(n) || 0; return (n < 0 ? '− ' : '') + Math.abs(n).toLocaleString('ar-EG') + ' ج.م'; }
   function ms(v){ if (!v) return 0; if (v.toMillis) return v.toMillis(); if (v.toDate) return v.toDate().getTime(); var t = new Date(v).getTime(); return isNaN(t) ? 0 : t; }
   function dt(v){ var t = ms(v); return t ? new Date(t).toLocaleDateString('ar-EG', { year:'numeric', month:'long', day:'numeric' }) : '—'; }
   function loadScript(src, test){
@@ -7736,18 +7840,31 @@ window._legacySaveFPPassUnused = async function() {
       + '<div class="inv-foot">مستند داخلي للمتجر — لا يُسلَّم للعميل · ' + _e(o.no || '') + '</div></div>';
   };
   window._repHtml = function(r, st){
-    st = st || {}; var k = r.k || {};
+    st = st || {}; var k = r.k || {}, pipe = r.pipe || { active:{n:0,a:0}, retPending:{n:0,a:0}, refundDue:{n:0,a:0} }, sk = r.stock || {};
+    var neg = function(v){ return v ? '− ' + money(v) : money(0); };
     var kv = function(l, v, c){ return '<div' + (c ? ' class="' + c + '"' : '') + '><span>' + l + '</span><b>' + v + '</b></div>'; };
+    var box = function(t, inner){ return '<div><div class="inv-h">' + t + '</div><div class="inv-sum" style="width:auto;margin:0 0 12px">' + inner + '</div></div>'; };
     var tbl = function(h, rows){ return '<table class="inv-tbl"><thead><tr>' + h.map(function(x){ return '<th>' + x + '</th>'; }).join('') + '</tr></thead><tbody>' + (rows.length ? rows.join('') : '<tr><td colspan="' + h.length + '">لا توجد بيانات</td></tr>') + '</tbody></table>'; };
+    var checks = (k.checks || []), okAll = checks.every(function(c){ return c[1]; });
     return '<div class="inv-doc" dir="rtl">' + docHead(st, 'تقرير المبيعات', (r.from ? new Date(r.from).toLocaleDateString('en-CA') : '…') + ' → ' + new Date((r.to || Date.now()) - 1).toLocaleDateString('en-CA'))
-      + docMeta([['الفترة', _e(r.label)], ['من', r.from ? dt(r.from) : '—'], ['إلى', dt((r.to || Date.now()) - 1)], ['تاريخ التقرير', dt(r.at)]])
-      + '<div class="inv-two"><div class="inv-sum" style="width:auto;margin:0 0 12px">' + kv('عدد الطلبات المُسلّمة', k.count) + kv('قيمة الأصناف', money(k.items)) + kv('الخصومات الممنوحة', '− ' + money(k.disc), 'g') + kv('الشحن المحصّل', money(k.ship)) + kv('إجمالي المبيعات', money(k.gross)) + '</div>'
-      + '<div class="inv-sum" style="width:auto;margin:0 0 12px">' + kv('المرتجعات المردودة (' + k.refundCount + ')', '− ' + money(k.refunds)) + kv('متوسط قيمة الطلب', money(k.avg)) + kv('نسبة الإرجاع', k.retRate + '%') + kv('طلبات الفترة', k.created + ' جديد · ' + k.cancelled + ' ملغي · ' + k.refused + ' مرفوض') + '<div class="t"><span>صافي المبيعات</span><b>' + money(k.net) + '</b></div></div></div>'
-      + '<div class="inv-h">المنتجات</div>' + tbl(['#', 'الصنف', 'مباع', 'مرتجع', 'صافي الإيراد'], (r.top || []).slice(0, 25).map(function(p, i){ return '<tr><td>' + (i + 1) + '</td><td class="nm">' + _e(p.name) + (p.partNo ? '<small>' + _e(p.partNo) + '</small>' : '') + '</td><td>' + p.qty + '</td><td>' + (p.ret || 0) + '</td><td><b>' + money(p.rev) + '</b></td></tr>'; }))
-      + '<div class="inv-two"><div><div class="inv-h">طرق الدفع</div>' + tbl(['الطريقة', 'طلبات', 'القيمة'], (r.pay || []).map(function(x){ return '<tr><td>' + _e(x.k) + '</td><td>' + x.n + '</td><td>' + money(x.a) + '</td></tr>'; })) + '</div>'
-      + '<div><div class="inv-h">المحافظات</div>' + tbl(['المحافظة', 'طلبات', 'القيمة'], (r.gov || []).slice(0, 12).map(function(x){ return '<tr><td>' + _e(x.k) + '</td><td>' + x.n + '</td><td>' + money(x.a) + '</td></tr>'; })) + '</div></div>'
-      + '<div class="inv-pol"><b>المخزون وقت إصدار التقرير:</b> القيمة بسعر البيع ' + money((r.stock || {}).value) + ' · ' + ((r.stock || {}).units || 0) + ' قطعة · منخفض/نافد: ' + ((r.stock || {}).low || []).length + ' صنف.</div>'
-      + '<div class="inv-foot">المبيعات بتاريخ التسليم والمرتجعات بتاريخ إشعار الدائن · تقرير داخلي صادر من تطبيق Proton Egypt Official Group</div></div>';
+      + docMeta([['الفترة', _e(r.label)], ['طلبات مُسلّمة', String(k.count || 0)], ['تاريخ التقرير', dt(r.at)], ['تدقيق الحسابات', okAll ? '✔ متطابق' : '✖ راجِع']])
+      + '<div class="inv-two">'
+      + box('المبيعات (قيمة الأصناف فقط)', kv('المبيعات بسعر القائمة', money(k.list)) + kv('(−) الخصومات', neg(k.disc), 'g') + kv('= المبيعات بعد الخصم', money(k.sales)) + kv('(−) مرتجعات المبيعات (' + (k.retCount || 0) + ')', neg(k.retItems)) + '<div class="t"><span>صافي المبيعات</span><b>' + money(k.netSales) + '</b></div>')
+      + box('مجمل الربح', kv('صافي المبيعات', money(k.netSales)) + kv('(−) تكلفة الأصناف المباعة', neg(k.cogsSold)) + kv('(+) تكلفة المرتجعات المقبولة', money(k.cogsRet), 'g') + kv('(−) خسارة مرتجعات معيبة', neg(k.defectLoss)) + '<div class="t"><span>مجمل الربح' + (k.netSales ? ' · ' + k.margin + '%' : '') + '</span><b>' + money(k.gross) + '</b></div>')
+      + '</div>'
+      + (k.costComplete ? '' : '<div class="inv-pol" style="background:#fdf6e6"><b>تنبيه:</b> ' + k.noCostUnits + ' قطعة مباعة بدون سعر تكلفة (' + _e((r.noCost || []).join('، ')) + ') — مجمل الربح غير مكتمل.</div>')
+      + '<div class="inv-two">'
+      + box('الشحن — أمانة لشركة الشحن (ليس إيراداً)', kv('شحن محصّل', money(k.shipIn)) + kv('(−) شحن مردود', neg(k.shipOut)) + kv('= صافي الشحن', money(k.shipNet)))
+      + box('التحصيل النقدي', kv('المحصّل (أصناف + شحن)', money(k.cashIn)) + kv('(−) المردود للعملاء', neg(k.refundTotal)) + kv('= صافي النقدية', money(k.cashNet)) + kv('متوسط الطلب (بدون شحن)', money(k.avg)) + kv('نسبة المرتجعات من المبيعات', k.retRate + '%'))
+      + '</div>'
+      + '<div class="inv-h">المنتجات</div>' + tbl(['#', 'الصنف', 'مباع', 'مرتجع', 'صافي المبيعات', 'التكلفة', 'الربح'], (r.top || []).slice(0, 25).map(function(p, i){ return '<tr><td>' + (i + 1) + '</td><td class="nm">' + _e(p.name) + (p.partNo ? '<small>' + _e(p.partNo) + '</small>' : '') + '</td><td>' + p.qty + '</td><td>' + (p.ret || 0) + '</td><td><b>' + money(p.sales) + '</b></td><td>' + (p.hasCost ? money(p.cogs) : '—') + '</td><td>' + (p.hasCost ? '<b>' + money(p.profit) + '</b>' : '—') + '</td></tr>'; }))
+      + '<div class="inv-two"><div><div class="inv-h">طرق الدفع (بدون الشحن)</div>' + tbl(['الطريقة', 'طلبات', 'المبيعات'], (r.pay || []).map(function(x){ return '<tr><td>' + _e(x.k) + '</td><td>' + x.n + '</td><td>' + money(x.a) + '</td></tr>'; })) + '</div>'
+      + '<div><div class="inv-h">المحافظات (بدون الشحن)</div>' + tbl(['المحافظة', 'طلبات', 'المبيعات'], (r.gov || []).slice(0, 12).map(function(x){ return '<tr><td>' + _e(x.k) + '</td><td>' + x.n + '</td><td>' + money(x.a) + '</td></tr>'; })) + '</div></div>'
+      + '<div class="inv-pol"><b>لا تُحتسب مبيعات (للمتابعة):</b> طلبات جارية ' + pipe.active.n + ' بقيمة ' + money(pipe.active.a) + ' · مرتجعات قيد المعالجة ' + pipe.retPending.n + ' بقيمة ' + money(pipe.retPending.a) + ' · مبالغ مطلوب ردّها ' + money(pipe.refundDue.a)
+      + '<br><b>المخزون الحالي (أصول):</b> ' + (sk.units || 0) + ' قطعة · بسعر التكلفة ' + money(sk.costValue) + ' · بسعر البيع ' + money(sk.value) + ' · منخفض/نافد ' + ((sk.low || []).length) + ' صنف.</div>'
+      + '<div class="inv-pol"><b>أساس الحساب:</b> المبيعات = الطلبات المُسلّمة فعلياً بتاريخ التسليم، بقيمة الأصناف بعد الخصم · مصاريف الشحن خارج المبيعات والربح · المرتجعات بتاريخ إشعار الدائن · التكلفة بسعر التكلفة الحالي المسجّل؛ المرتجع المعيب تبقى تكلفته خسارة.'
+      + '<br><b>تدقيق:</b> ' + checks.map(function(c){ return (c[1] ? '✔ ' : '✖ ') + _e(c[0]); }).join(' · ') + '</div>'
+      + '<div class="inv-foot">تقرير داخلي صادر من تطبيق Proton Egypt Official Group</div></div>';
   };
   window._stockHtml = function(o, st){
     st = st || {}; var val = 0, units = 0;
