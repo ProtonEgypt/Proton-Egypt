@@ -3651,10 +3651,10 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
       + 'في انتظار تسليم المنتج إلى مندوب الشحن.<br>'
       + '📦 جهّز المنتج بحالته الأصلية: غير مُركّب وغير مستخدم وبعبوته ومرفقاته.<br>'
       + (o.returnDecisionNote ? '🚚 ' + _e(o.returnDecisionNote) + '<br>' : '🚚 سيتواصل معك المندوب لتحديد موعد الاستلام.<br>')
-      + '🔍 بعد الاستلام يُعايَن المنتج، ثم يُرد لك المبلغ المتوقع: <b>' + money(rc.total) + '</b>' + (rc.shipFee && !rc.ship ? ' (بدون رسوم الشحن ' + money(rc.shipFee) + ')' : '') + '<br>'
+      + '🔍 بعد الاستلام يُعايَن المنتج، ثم يُرد لك المبلغ المتوقع: <b>' + money(rc.total) + '</b>' + (rc.shipFee && !rc.ship ? ' (بدون رسوم الشحن ' + money(rc.shipFee) + (rc.shipWhy === 'partial' ? ' — إرجاع جزئي' : '') + ')' : '') + '<br>'
       + '<small>القبول نهائي بعد التأكد من حالة المنتج أثناء الفحص.</small>';
     else if (o.status === 'return_received' && o.insp) t = '<b class="mst-h-t">🔍 نتيجة المعاينة: ' + (rc.rej ? (rc.acc ? 'قبول جزئي' : 'لم يُقبل المرتجع') : 'تم القبول') + '</b>'
-      + (rc.acc ? 'المستحق رده: <b>' + money(rc.total) + '</b>' + (rc.shipFee ? (rc.ship ? ' (شامل الشحن — عيب/عدم مطابقة)' : ' (بدون رسوم الشحن)') : '') + ' — جارٍ تحويله.<br>' : '')
+      + (rc.acc ? 'المستحق رده: <b>' + money(rc.total) + '</b>' + (rc.shipFee ? (rc.ship ? ' (شامل الشحن — عيب/عدم مطابقة)' : ' (بدون رسوم الشحن' + (rc.shipWhy === 'partial' ? ' — إرجاع جزئي' : '') + ')') : '') + ' — جارٍ تحويله.<br>' : '')
       + (rc.rej ? '⛔ ' + rc.rej + ' قطعة غير مطابقة لشروط الإرجاع — تُعاد إليك على حسابك، وسيتواصل معك فريق المتجر لتوضيح السبب.<br>' : '')
       + '<small>التفاصيل في «تقرير معاينة المرتجع».</small>';
     else if (o.status === 'return_received') t = 'استلمنا المنتج المرتجع وجارٍ معاينته للتأكد من أنه بحالته الأصلية. بعد انتهاء المراجعة يُرد لك المبلغ المستحق (المتوقع <b>' + money(rc.total) + '</b>) وستصلك رسالة.';
@@ -3694,7 +3694,7 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
       if (!sel.length) { $('mst-rcalc').innerHTML = '⚠️ اختر صنفاً واحداً على الأقل'; return; }
       var c = window._retCalc(Object.assign({}, o, { returnReason: r, returnItems: sel, insp: null }));
       $('mst-rcalc').innerHTML = 'المبلغ المتوقع رده: <b>' + money(c.total) + '</b>'
-        + (c.shipFee ? (c.ship ? ' شاملاً رسوم الشحن ' + money(c.ship) + '، بعد تأكد الإدارة من العيب أو عدم المطابقة.' : ' — رسوم الشحن ' + money(c.shipFee) + ' غير مستردة لأن المنتج بدون عيب.') : '')
+        + (c.shipFee ? (c.ship ? ' شاملاً رسوم الشحن ' + money(c.ship) + '، بعد تأكد الإدارة من العيب أو عدم المطابقة.' : ' — رسوم الشحن ' + money(c.shipFee) + (c.shipWhy === 'partial' ? ' غير مستردة في الإرجاع الجزئي (تُرد فقط عند إرجاع الطلب كاملاً بسبب عيب أو عدم مطابقة).' : ' غير مستردة لأن المنتج بدون عيب.')) : '')
         + '<br><small>المبلغ النهائي يُحدَّد بعد معاينة المنتج.</small>';
     };
     window._mstRetCalc();
@@ -3929,7 +3929,9 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
     return out;
   };
   // الحساب: قبل المعاينة = مبلغ متوقع حسب السبب · بعد المعاينة = حسب حالة كل صنف
-  // رسوم الشحن تُرد كاملة فقط عند عيب مصنعي مؤكد أو عدم مطابقة (خطأ المتجر)
+  // رسوم الشحن تُرد كاملة فقط عند عيب مصنعي مؤكد أو عدم مطابقة (خطأ المتجر) — وبشرط إرجاع الطلب كاملاً
+  // r19.1 (قرار المالك): الإرجاع الجزئي لا تُرد فيه مصاريف الشحن
+  // c.shipWhy: سبب عدم رد الشحن — 'partial' | 'nodefect' | ''
   window._retCalc = function(o){
     var shipFee = Number(o.shipFee) || 0, lines = window._retLines(o), insp = o.insp;
     if (insp && Array.isArray(insp.items)) {
@@ -3943,12 +3945,20 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
         items += l.acc * l.price; acc += l.acc; rej += l.rej;
         if (l.acc && (l.cond === 'defect' || l.cond === 'wrong')) back = true;
       });
-      var sb = back ? shipFee : 0;
-      return { lines: lines, items: items, ship: sb, shipFee: shipFee, total: items + sb, acc: acc, rej: rej, final: true };
+      var full = (o.items || []).every(function(x){ var l = lines.filter(function(y){ return y.id === x.id; })[0]; return l && l.acc >= l.ordered; });
+      var sb = back && full ? shipFee : 0;
+      return { lines: lines, items: items, ship: sb, shipFee: shipFee, total: items + sb, acc: acc, rej: rej, final: true, partial: !full,
+               shipWhy: sb || !shipFee ? '' : (back && !full ? 'partial' : 'nodefect') };
     }
     var it = 0; lines.forEach(function(l){ it += l.qty * l.price; });
-    var s0 = (o.returnReason === 'defect' || o.returnReason === 'wrong_item') ? shipFee : 0;
-    return { lines: lines, items: it, ship: s0, shipFee: shipFee, total: it + s0, acc: 0, rej: 0, final: false };
+    var full0 = (o.items || []).every(function(x){ var l = lines.filter(function(y){ return y.id === x.id; })[0]; return l && l.qty >= l.ordered; });
+    var bad = o.returnReason === 'defect' || o.returnReason === 'wrong_item';
+    var s0 = bad && full0 ? shipFee : 0;
+    return { lines: lines, items: it, ship: s0, shipFee: shipFee, total: it + s0, acc: 0, rej: 0, final: false, partial: !full0,
+             shipWhy: s0 || !shipFee ? '' : (bad && !full0 ? 'partial' : 'nodefect') };
+  };
+  window._retShipNote = function(c){
+    return c.shipWhy === 'partial' ? 'لا تُرد في الإرجاع الجزئي' : (c.shipWhy === 'nodefect' ? 'لا تُرد — بدون عيب' : '');
   };
   function docHead(st, title, no){
     var infoLine = [st.phone ? '📞 ' + _e(st.phone) : '', st.address ? '📍 ' + _e(st.address) : ''].filter(Boolean).join(' &nbsp;·&nbsp; ');
@@ -3976,7 +3986,7 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
       + (o.returnNote ? '<div class="inv-kv"><span>وصف العضو</span><b>' + _e(o.returnNote) + '</b></div>' : '') + '</div>';
     var sumBox = function(lbl){
       return '<div class="inv-sum"><div><span>قيمة الأصناف</span><b>' + money(c.items) + '</b></div>'
-        + '<div><span>مصاريف الشحن' + (c.ship ? ' (تُرد — عيب/عدم مطابقة)' : (c.shipFee ? ' (لا تُرد)' : '')) + '</span><b>' + money(c.ship) + '</b></div>'
+        + '<div><span>مصاريف الشحن' + (c.ship ? ' (تُرد — عيب/عدم مطابقة)' : (c.shipFee ? ' (' + window._retShipNote(c) + ')' : '')) + '</span><b>' + money(c.ship) + '</b></div>'
         + '<div class="t"><span>' + lbl + '</span><b>' + money(c.total) + '</b></div></div>';
     };
     if (kind === 'rma') {
@@ -3993,7 +4003,7 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
         + '٢. اكتب رقم الإذن <b dir="ltr">' + _e(rma.no || '') + '</b> على الطرد، وسلّمه للمندوب مع نسخة من هذا الإذن.<br>'
         + (rma.note ? '٣. ' + _e(rma.note) + '<br>' : '')
         + 'المبلغ أعلاه تقديري — المبلغ النهائي يُحدَّد بعد معاينة المنتج في المتجر ويصدر به إشعار دائن.</div></div>'
-        + '<div class="inv-pol"><b>سياسة الإرجاع:</b> خلال 14 يوماً من التسليم بحالته الأصلية فقط · رسوم الشحن تُرد كاملة فقط إذا ثبت عيب مصنعي أو عدم مطابقة · المنتج المرفوض بعد المعاينة يُعاد إلى العميل على حسابه بعد التواصل معه.</div>'
+        + '<div class="inv-pol"><b>سياسة الإرجاع:</b> خلال 14 يوماً من التسليم بحالته الأصلية فقط · رسوم الشحن تُرد كاملة فقط إذا ثبت عيب مصنعي أو عدم مطابقة وأُرجع الطلب كاملاً، ولا تُرد في الإرجاع الجزئي · المنتج المرفوض بعد المعاينة يُعاد إلى العميل على حسابه بعد التواصل معه.</div>'
         + foot(rma.no) + '</div>';
     }
     if (kind === 'insp') {
@@ -4018,7 +4028,10 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
     var rows3 = acc.map(function(l, i){
       return '<tr><td>' + (i + 1) + '</td><td class="nm">' + _e(l.name) + (l.partNo ? '<small>' + _e(l.partNo) + '</small>' : '') + '</td><td>' + l.acc + '</td><td>' + money(l.price) + '</td><td><b>' + money(l.acc * l.price) + '</b></td></tr>';
     }).join('');
+    // الإشعار الصادر يعرض المبالغ المحفوظة وقت إصداره (لا يتغير بتعديل السياسة لاحقاً)
     var amt = cn.amount != null ? Number(cn.amount) : c.total;
+    if (cn.items != null) c.items = Number(cn.items) || 0;
+    if (cn.ship != null) { c.ship = Number(cn.ship) || 0; if (c.ship) c.shipWhy = ''; }
     return '<div class="inv-doc" dir="rtl">' + docHead(st, 'إشعار دائن', cn.no)
       + docMeta([['تاريخ الإصدار', dt(cn.at)], ['رقم الطلب', ordRef(o), 1], ['بيان السعر', _e((o.inv && o.inv.no) || '—'), 1], ['إذن الإرجاع', _e(rma.no || '—'), 1]])
       + docCust(o)
@@ -4030,7 +4043,7 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
       + (cn.ref ? '<div class="inv-kv"><span>مرجع العملية</span><b dir="ltr">' + _e(cn.ref) + '</b></div>' : '')
       + '<div class="inv-kv"><span>تاريخ الرد</span><b>' + dt(cn.at) + '</b></div></div>'
       + (c.rej ? '<div class="inv-pol"><b>ملاحظة:</b> ' + c.rej + ' صنف/قطعة لم تُقبل في المعاينة وتُعاد إلى العميل على حسابه — راجع تقرير المعاينة.</div>' : '')
-      + (!c.ship && c.shipFee ? '<div class="inv-pol">رسوم الشحن (' + money(c.shipFee) + ') غير مستردة لعدم ثبوت عيب أو عدم مطابقة، وفق سياسة الإرجاع.</div>' : '')
+      + (!c.ship && c.shipFee ? '<div class="inv-pol">رسوم الشحن (' + money(c.shipFee) + ') غير مستردة ' + (c.shipWhy === 'partial' ? 'لأن الإرجاع جزئي' : 'لعدم ثبوت عيب أو عدم مطابقة') + '، وفق سياسة الإرجاع.</div>' : '')
       + foot(cn.no) + '<div class="inv-stamp ok rd">تم الرد</div></div>';
   };
 
