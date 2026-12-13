@@ -3190,7 +3190,8 @@ window.loadStorePage = async function(){
   if (ss) ss.innerHTML = f.store ? '<span style="color:#2ecc71">● المتجر ظاهر للأعضاء</span>' : '<span style="color:#e5a54b">● المتجر مخفي عن الأعضاء' + (window._currentRole === 'admin' ? ' — يمكنك تجهيز المنتجات الآن ثم تفعيله من «⚙️ الإعدادات» هنا' : '') + '</span>';
   const tg = document.getElementById('st-toggle'); if (tg) tg.checked = !!f.store;
   document.querySelectorAll('#page-store .admin-only').forEach(function(el){ el.classList.toggle('role-hidden', window._currentRole !== 'admin'); });
-  await Promise.all([window._stLoadOrders(), window._currentRole === 'admin' ? window._stLoadItems() : Promise.resolve()]);
+  await Promise.all([window._stLoadOrders(), window._currentRole === 'admin' ? window._stLoadItems() : Promise.resolve(), window._stLoadStoreInfo()]);
+  try { window._stFillStoreInfo(); } catch(_fi) {}
   window._stShowTab(window._stTab);
 };
 window._stShowTab = function(tab){
@@ -3245,7 +3246,16 @@ window._stRenderOrders = function(){
   const flt = window._stFilter;
   document.querySelectorAll('#st-ord-flt button').forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-f') === flt); });
   const sets = { all:Object.keys(_ST_ST), todo:['new','payment_sent','return_requested','return_received'], active:['new','payment_sent','awaiting_payment','confirmed','shipped'], returns:['return_requested','return_approved','return_received','returned','return_rejected','refused'], done:['delivered','returned','return_rejected'], cancelled:['cancelled','refused'] };
-  const list = (window._stOrders || []).filter(function(o){ return (sets[flt] || sets.active).indexOf(o.status) >= 0 || (flt === 'todo' && _stNeedsRefund(o)); })
+  // r18: البحث برقم مرجعي (ORD/INV/الكود) أو موبايل/رقم عضوية/اسم العضو — يتجاوز الفلتر
+  const _q = String((document.getElementById('st-q') || {}).value || '').trim().toUpperCase().replace(/^#/, '');
+  const _qd = _q.replace(/\D/g, '');
+  const _match = function(o){
+    if (!_q) return true;
+    const hay = [o.ordNo, o.inv && o.inv.no, _stShort(o.docId), o.pid, o.name].map(function(x){ return String(x || '').toUpperCase(); });
+    if (hay.some(function(h){ return h && h.indexOf(_q) >= 0; })) return true;
+    return _qd.length >= 4 && String(o.phone || '').replace(/\D/g, '').indexOf(_qd) >= 0;
+  };
+  const list = (window._stOrders || []).filter(function(o){ return _q ? _match(o) : ((sets[flt] || sets.active).indexOf(o.status) >= 0 || (flt === 'todo' && _stNeedsRefund(o))); })
     .sort(function(a, b){ return _stMs(b.createdAt) - _stMs(a.createdAt); });
   const selMode = !!window._stSel;
   const finals = ['delivered','returned','cancelled','refused','return_rejected'];
@@ -3275,16 +3285,19 @@ window._stRenderOrders = function(){
     if (o.status === 'new') acts = '<button class="btn btn-approve" onclick="window._stConfirm(\'' + jsq(o.docId) + '\')">✅ تأكيد الطلب</button><button class="btn btn-reject" onclick="window._stCancel(\'' + jsq(o.docId) + '\')">❌ إلغاء</button>';
     else if (o.status === 'awaiting_payment') acts = '<button class="btn btn-approve" onclick="window._stSetStatus(\'' + jsq(o.docId) + '\',\'confirmed\')">✅ تم استلام الدفع</button><button class="btn btn-reject" onclick="window._stCancel(\'' + jsq(o.docId) + '\')">❌ إلغاء</button>';
     else if (o.status === 'payment_sent') acts = '<button class="btn btn-approve" onclick="window._stSetStatus(\'' + jsq(o.docId) + '\',\'confirmed\')">✅ الدفع وصل</button><button class="btn btn-view" onclick="window._stPayMissing(\'' + jsq(o.docId) + '\')">↩️ لم يصل</button><button class="btn btn-reject" onclick="window._stCancel(\'' + jsq(o.docId) + '\')">❌ إلغاء</button>';
-    else if (o.status === 'confirmed') acts = '<button class="btn btn-approve" onclick="window._stSetStatus(\'' + jsq(o.docId) + '\',\'shipped\')">🚚 تم الشحن</button><button class="btn btn-reject" onclick="window._stCancel(\'' + jsq(o.docId) + '\')">❌ إلغاء</button>';
+    else if (o.status === 'confirmed') acts = '<button class="btn btn-approve" onclick="window._stShipOpen(\'' + jsq(o.docId) + '\')">🚚 تسليم للمندوب + بيان السعر</button><button class="btn btn-reject" onclick="window._stCancel(\'' + jsq(o.docId) + '\')">❌ إلغاء</button>';
     else if (o.status === 'shipped') acts = '<button class="btn btn-approve" onclick="window._stSetStatus(\'' + jsq(o.docId) + '\',\'delivered\')">📦 تم التسليم</button><button class="btn btn-view" onclick="window._stRefused(\'' + jsq(o.docId) + '\')">↩️ رُفض عند الاستلام</button>';
     else if (o.status === 'return_requested') acts = '<button class="btn btn-approve" onclick="window._stReturnDecide(\'' + jsq(o.docId) + '\',true)">✅ قبول الإرجاع</button><button class="btn btn-reject" onclick="window._stReturnDecide(\'' + jsq(o.docId) + '\',false)">⛔ رفض</button>';
     else if (o.status === 'return_approved') acts = '<button class="btn btn-approve" onclick="window._stReturnReceived(\'' + jsq(o.docId) + '\')">📦 استلمت المنتج — بدء الفحص</button>';
     else if (o.status === 'return_received') acts = '<button class="btn btn-approve" onclick="window._stReturnDone(\'' + jsq(o.docId) + '\')">✅ سليم — رد المبلغ</button><button class="btn btn-reject" onclick="window._stReturnFail(\'' + jsq(o.docId) + '\')">⛔ غير مطابق للشروط</button>';
+    if (o.inv && o.inv.no) acts += '<button class="btn btn-view" onclick="window._stInv(\'' + jsq(o.docId) + '\')">🧾 بيان السعر</button>';
     if (_stNeedsRefund(o)) acts += '<button class="btn btn-approve" onclick="window._stMarkRefunded(\'' + jsq(o.docId) + '\')">💸 تم رد ' + _stMoney(Number(o.finalTotal) || Number(o.total) || 0) + '</button>';
     if (wa) acts += '<button class="btn btn-view" onclick="window.open(\'https://wa.me/2' + jsq(wa.replace(/^2/, '')) + '\',\'_blank\')">💬 واتساب</button>';
     const chk = selMode ? (canDel(o) ? '<input type="checkbox" class="st-chk"' + (window._stSel[o.docId] ? ' checked' : '') + ' onclick="window._stSelOne(\'' + jsq(o.docId) + '\',this.checked)">' : '<span class="st-chk-off">🔒</span>') : '';
     if (selMode) acts = '';
     return '<div class="st-ord' + (selMode && window._stSel[o.docId] ? ' sel' : '') + '"><div class="st-ord-top">' + chk + '<b dir="ltr">#' + esc(_stShort(o.docId)) + '</b><span style="color:' + st[1] + '">' + st[0] + '</span></div>'
+      + ((o.ordNo || (o.inv && o.inv.no)) ? '<div class="st-refs">' + (o.ordNo ? '<span>📋 ' + esc(o.ordNo) + '</span>' : '') + (o.inv && o.inv.no ? '<span>🧾 ' + esc(o.inv.no) + '</span>' : '') + '</div>' : '')
+      + (o.ship && o.ship.company ? '<div class="st-line">🚚 ' + esc(o.ship.company) + (o.ship.waybill ? ' · شحنة <b dir="ltr">' + esc(o.ship.waybill) + '</b>' : '') + (o.ship.courier ? ' · ' + esc(o.ship.courier) : '') + (o.ship.courierPhone ? ' <span dir="ltr">' + esc(o.ship.courierPhone) + '</span>' : '') + '</div>' : '')
       + '<div class="st-line">👤 ' + esc(o.name || '') + ' <b class="st-pid">' + esc(o.pid || '') + '</b> · 📞 <span dir="ltr">' + esc(o.phone || '') + '</span></div>'
       + '<div class="st-line">📍 ' + esc(o.gov || '') + ' — ' + esc(o.address || '') + '</div>'
       + '<div class="st-items">' + items + '</div>'
@@ -3354,16 +3367,88 @@ window._stConfirm = async function(id){
   const next = o.payMethod === 'cod' ? 'confirmed' : 'awaiting_payment';
   showLoading(true);
   try {
-    await _fsPatch('store_orders', id, { status: next, shipFee: ship, finalTotal: fin, adminNote: String(note).slice(0, 200), stockTaken: true, updatedAt: new Date() });
+    // r18: رقم طلب مسلسل سنوي ORD-YYYY-000001 يُحجز عند التأكيد
+    const ordNo = o.ordNo || await window._stSerial('ORD');
+    await _fsPatch('store_orders', id, { status: next, ordNo: ordNo, shipFee: ship, finalTotal: fin, adminNote: String(note).slice(0, 200), stockTaken: true, updatedAt: new Date() });
     await _stStock(o, -1);
-    Object.assign(o, { status: next, shipFee: ship, finalTotal: fin, adminNote: note, stockTaken: true });
-    await _stNotify(o, '✅ تم تأكيد طلبك من المتجر', next === 'awaiting_payment'
+    Object.assign(o, { status: next, ordNo: ordNo, shipFee: ship, finalTotal: fin, adminNote: note, stockTaken: true });
+    await _stNotify(o, '✅ تم تأكيد طلبك ' + ordNo, next === 'awaiting_payment'
       ? ('الإجمالي مع الشحن ' + _stMoney(fin) + ' — ادفع من «المتجر ← طلباتي» ثم اضغط «تم الدفع»')
       : ('الإجمالي مع الشحن ' + _stMoney(fin) + ' يُدفع عند الاستلام — جارٍ التجهيز'));
     try { await logActivity('تأكيد طلب متجر', _stShort(id), o.pid + ' ' + fin); } catch(_l) {}
     showToast('✅ تم تأكيد الطلب', 'success');
   } catch(e) { showToast('خطأ: ' + e.message, 'error'); }
   showLoading(false); window._stBadge(); window._stRenderOrders();
+};
+// r18: الترقيم المسلسل السنوي — counters/{prefix}_{year} (القواعد: +1 فقط للأدمن/المساعد)
+window._stSerial = async function(prefix){
+  const y = new Date().getFullYear(), key = prefix.toLowerCase() + '_' + y;
+  for (let i = 0; i < 4; i++) {
+    try { const n = await _bumpCounter(key); return prefix + '-' + y + '-' + String(n).padStart(6, '0'); }
+    catch(e) { if (i === 3) throw new Error('تعذّر حجز رقم مسلسل — أعد المحاولة'); await new Promise(function(r){ setTimeout(r, 300 + Math.random() * 500); }); }
+  }
+};
+window._stLoadStoreInfo = async function(){
+  try { window._stStoreInfo = (await _fsGetDocRaw('app_config','store')) || {}; } catch(e) { window._stStoreInfo = window._stStoreInfo || {}; }
+  return window._stStoreInfo;
+};
+window._stCouriers = function(){ return String((window._stStoreInfo || {}).couriers || '').split(/\n|،|,/).map(function(s){ return s.trim(); }).filter(Boolean); };
+// تسليم للمندوب: بيانات الشحن ← بيان سعر مسلسل INV-YYYY-000001 ← إشعار العضو بنسخته
+window._stShipOpen = async function(id){
+  const o = (window._stOrders || []).find(function(x){ return x.docId === id; }); if (!o) return;
+  await window._stLoadStoreInfo();
+  const cs = window._stCouriers();
+  document.getElementById('st-sh-id').value = id;
+  document.getElementById('st-sh-title').textContent = '🚚 تسليم الطلب ' + (o.ordNo || ('#' + _stShort(id))) + ' للمندوب';
+  document.getElementById('st-sh-co').innerHTML = cs.map(function(c){ return '<option>' + esc(c) + '</option>'; }).join('') + '<option value="__other">أخرى…</option>';
+  document.getElementById('st-sh-other').style.display = cs.length ? 'none' : 'block';
+  if (!cs.length) document.getElementById('st-sh-co').value = '__other';
+  ['st-sh-other','st-sh-bill','st-sh-cname','st-sh-cphone'].forEach(function(f){ document.getElementById(f).value = ''; });
+  const d = new Date(Date.now() + 3 * 86400000); document.getElementById('st-sh-eta').value = d.toISOString().slice(0, 10);
+  document.getElementById('st-ship-modal').classList.add('active');
+};
+window._stShipCo = function(sel){ document.getElementById('st-sh-other').style.display = sel.value === '__other' ? 'block' : 'none'; };
+window._stShipSave = async function(){
+  const id = document.getElementById('st-sh-id').value;
+  const o = (window._stOrders || []).find(function(x){ return x.docId === id; }); if (!o) return;
+  const sel = document.getElementById('st-sh-co').value;
+  const company = (sel === '__other' ? document.getElementById('st-sh-other').value : sel).trim().slice(0, 60);
+  const cphone = document.getElementById('st-sh-cphone').value.replace(/\D/g, '');
+  if (!company) { showToast('اختر أو اكتب شركة الشحن','error'); return; }
+  if (cphone && !/^01[0-9]{9}$/.test(cphone)) { showToast('رقم المندوب يجب أن يكون 11 رقماً ويبدأ بـ 01','error'); return; }
+  const etaV = document.getElementById('st-sh-eta').value;
+  const ship = { company: company, waybill: document.getElementById('st-sh-bill').value.trim().slice(0, 40), courier: document.getElementById('st-sh-cname').value.trim().slice(0, 60), courierPhone: cphone, eta: etaV ? new Date(etaV + 'T12:00:00') : null, at: new Date() };
+  showLoading(true);
+  try {
+    const inv = (o.inv && o.inv.no) ? o.inv : { no: await window._stSerial('INV'), at: new Date() };
+    const ordNo = o.ordNo || await window._stSerial('ORD');
+    await _fsPatch('store_orders', id, { status: 'shipped', ship: ship, inv: inv, ordNo: ordNo, updatedAt: new Date() });
+    Object.assign(o, { status: 'shipped', ship: ship, inv: inv, ordNo: ordNo });
+    await _stNotify(o, '🚚 تم تسليم طلبك ' + ordNo + ' لشركة الشحن', 'بيان السعر رقم ' + inv.no + ' — ' + company + (ship.waybill ? ' · شحنة ' + ship.waybill : '') + ' · افتح «المتجر ← طلباتي» لحفظ نسختك من البيان');
+    try { await logActivity('تسليم طلب متجر للمندوب', ordNo, inv.no + ' ' + company); } catch(_l) {}
+    closeModal('st-ship-modal');
+    showToast('✅ صدر بيان السعر ' + inv.no, 'success');
+    showLoading(false); window._stBadge(); window._stRenderOrders();
+    window._invOpen && window._invOpen(Object.assign({ id: id }, o), window._stStoreInfo);
+    return;
+  } catch(e) { showToast('خطأ: ' + e.message, 'error'); }
+  showLoading(false); window._stBadge(); window._stRenderOrders();
+};
+window._stInv = async function(id){
+  const o = (window._stOrders || []).find(function(x){ return x.docId === id; }); if (!o) return;
+  await window._stLoadStoreInfo();
+  window._invOpen && window._invOpen(Object.assign({ id: id }, o), window._stStoreInfo);
+};
+window._stSaveStoreInfo = async function(){
+  if (window._currentRole !== 'admin') { showToast('⛔ للأدمن فقط','error'); return; }
+  const g = function(i){ return String(document.getElementById(i).value || '').trim(); };
+  const d = { name: g('st-si-name').slice(0, 80), phone: g('st-si-phone').slice(0, 40), address: g('st-si-addr').slice(0, 200), cr: g('st-si-cr').slice(0, 40), tax: g('st-si-tax').slice(0, 40), note: g('st-si-note').slice(0, 300), couriers: g('st-si-couriers').slice(0, 600), updatedAt: new Date() };
+  try { await _fsSet('app_config','store', d); window._stStoreInfo = d; await logActivity('تعديل بيانات المتجر', 'store', d.name); showToast('✅ تم حفظ بيانات المتجر','success'); }
+  catch(e) { showToast('خطأ: ' + e.message,'error'); }
+};
+window._stFillStoreInfo = function(){
+  const s = window._stStoreInfo || {};
+  [['st-si-name','name'],['st-si-phone','phone'],['st-si-addr','address'],['st-si-cr','cr'],['st-si-tax','tax'],['st-si-note','note'],['st-si-couriers','couriers']].forEach(function(p){ const el = document.getElementById(p[0]); if (el) el.value = s[p[1]] || ''; });
 };
 window._stSetStatus = async function(id, st){
   const o = (window._stOrders || []).find(function(x){ return x.docId === id; }); if (!o) return;
@@ -3527,7 +3612,7 @@ window._stRenderItems = function(){
     return '<div class="st-item' + (i.active ? '' : ' off') + '" onclick="window._stEdit(\'' + jsq(i.id) + '\')">'
       + (i.thumb ? '<img src="' + esc(i.thumb) + '" alt="">' : '<div class="st-noimg">🔧</div>')
       + '<div class="st-item-b"><b>' + esc(i.name) + '</b><span>' + esc(i.cat || '') + (i.partNo ? ' · ' + esc(i.partNo) : '') + '</span>'
-      + '<span><b style="color:#E2C472">' + _stMoney(i.price) + '</b> · ' + (s > 0 ? 'المخزون ' + s : '<span style="color:#e57373">نفد المخزون</span>') + (i.active ? '' : ' · <span style="color:#e5a54b">مخفي</span>') + '</span></div><span class="st-chev">‹</span></div>';
+      + '<span>' + (Number(i.oldPrice) > Number(i.price) ? '<s>' + _stMoney(i.oldPrice) + '</s> <em class="st-off">-' + Math.round((i.oldPrice - i.price) / i.oldPrice * 100) + '%</em> ' : '') + '<b style="color:#E2C472">' + _stMoney(i.price) + '</b> · ' + (s > 0 ? 'المخزون ' + s : '<span style="color:#e57373">نفد المخزون</span>') + (i.active ? '' : ' · <span style="color:#e5a54b">مخفي</span>') + '</span></div><span class="st-chev">‹</span></div>';
   }).join('');
 };
 let _stEditImg = null; // {thumb, full} عند اختيار صورة جديدة
@@ -3545,6 +3630,7 @@ window._stEdit = function(id){
   document.getElementById('st-ed-models').innerHTML = _ST_MODELS.map(function(m){ return '<label><input type="checkbox" value="' + m + '"' + (ms.indexOf(m) >= 0 ? ' checked' : '') + '> ' + m.replace('Proton ', '') + '</label>'; }).join('');
   document.getElementById('st-ed-price').value = v('price', '');
   document.getElementById('st-ed-old').value = v('oldPrice', '') || '';
+  window._stPct();
   document.getElementById('st-ed-stock').value = v('stock', 1);
   document.getElementById('st-ed-desc').value = v('desc', '');
   document.getElementById('st-ed-active').checked = it ? !!it.active : true;
@@ -3552,6 +3638,14 @@ window._stEdit = function(id){
   document.getElementById('st-ed-file').value = '';
   document.getElementById('st-ed-del').style.display = it ? '' : 'none';
   document.getElementById('st-edit-modal').classList.add('active');
+};
+// r18: نسبة الخصم تُحسب تلقائياً من السعر الأصلي (مشطوب) والسعر بعد الخصم
+window._stPct = function(){
+  const p = Number(document.getElementById('st-ed-price').value) || 0, o = Number(document.getElementById('st-ed-old').value) || 0;
+  const el = document.getElementById('st-ed-pct'); if (!el) return;
+  if (o > 0 && p > 0 && o > p) { const pc = Math.round((o - p) / o * 100); el.className = 'st-pct ok'; el.innerHTML = '🏷️ خصم <b>' + pc + '%</b> — توفير ' + _stMoney(o - p) + ' · يظهر للعضو: <s>' + _stMoney(o) + '</s> ← <b>' + _stMoney(p) + '</b>'; }
+  else if (o > 0 && p > 0 && o <= p) { el.className = 'st-pct bad'; el.textContent = '⚠️ السعر الأصلي يجب أن يكون أكبر من السعر بعد الخصم'; }
+  else { el.className = 'st-pct'; el.textContent = o ? '' : 'بدون خصم — اترك السعر الأصلي فارغاً'; }
 };
 function _stReadFile(f){ return new Promise(function(res, rej){ const r = new FileReader(); r.onload = function(){ res(r.result); }; r.onerror = rej; r.readAsDataURL(f); }); }
 window._stPickImg = async function(inp){
@@ -3575,7 +3669,8 @@ window._stSaveItem = async function(){
   const oldP = Number(document.getElementById('st-ed-old').value) || 0;
   const stock = parseInt(document.getElementById('st-ed-stock').value);
   if (name.length < 2) { showToast('اكتب اسم المنتج','error'); return; }
-  if (!(price > 0)) { showToast('اكتب سعراً صحيحاً','error'); return; }
+  if (!(price > 0)) { showToast('اكتب السعر بعد الخصم','error'); return; }
+  if (oldP && oldP <= price) { showToast('السعر الأصلي يجب أن يكون أكبر من السعر بعد الخصم — أو اتركه فارغاً','error'); return; }
   if (!(stock >= 0)) { showToast('اكتب الكمية المتاحة (0 أو أكثر)','error'); return; }
   const models = Array.from(document.querySelectorAll('#st-ed-models input:checked')).map(function(x){ return x.value; });
   const old = id0 ? (window._stItems || []).find(function(x){ return x.id === id0; }) : null;
@@ -4712,7 +4807,7 @@ nav{position:sticky;top:0;z-index:100;background:rgba(10,10,10,0.92);backdrop-fi
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r17.3 · 2026-12-13</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r18 · 2026-12-13</div>
         </div>
 
         <div class="dv-sec">
@@ -4990,6 +5085,23 @@ select.dv-input{background:#17121f;}
     </div>
   </div>
 
+  <!-- r18: تسليم للمندوب + بيان السعر -->
+  <div class="modal-overlay" id="st-ship-modal">
+    <div class="modal" style="max-width:480px">
+      <button class="modal-close" onclick="closeModal('st-ship-modal')">✕</button>
+      <div id="st-sh-title" style="font-size:16px;font-weight:900;color:var(--gold);margin-bottom:6px">🚚 تسليم للمندوب</div>
+      <div class="st-mute" style="margin-bottom:8px;line-height:1.8">عند الحفظ يصدر <b style="color:#E2C472">بيان سعر مسلسل</b> برقم مرجعي، وتُرسل للعضو نسخته في «طلباتي من المتجر».</div>
+      <input type="hidden" id="st-sh-id">
+      <div class="st-ed">
+        <label>شركة الشحن *</label><select id="st-sh-co" class="pl-pay" onchange="window._stShipCo(this)"></select>
+        <input id="st-sh-other" class="pl-pay" style="margin-top:8px;display:none" maxlength="60" placeholder="اكتب اسم شركة الشحن (أضفها في الإعدادات لتظهر دائماً)">
+        <div class="plc-row"><div><label>رقم الشحنة / البوليصة</label><input id="st-sh-bill" class="pl-pay" maxlength="40" dir="ltr" placeholder="اختياري"></div><div><label>التسليم المتوقع</label><input id="st-sh-eta" class="pl-pay" type="date"></div></div>
+        <div class="plc-row"><div><label>اسم المندوب</label><input id="st-sh-cname" class="pl-pay" maxlength="60" placeholder="اختياري"></div><div><label>موبايل المندوب</label><input id="st-sh-cphone" class="pl-pay" maxlength="11" inputmode="numeric" dir="ltr" placeholder="اختياري"></div></div>
+        <button class="btn btn-approve" style="width:100%;margin-top:12px;min-height:46px" onclick="window._stShipSave()">🧾 تسليم وإصدار بيان السعر</button>
+      </div>
+    </div>
+  </div>
+
   <!-- r17: محرر منتج المتجر -->
   <div class="modal-overlay" id="st-edit-modal">
     <div class="modal" style="max-width:520px">
@@ -5001,7 +5113,8 @@ select.dv-input{background:#17121f;}
         <label>اسم القطعة *</label><input id="st-ed-name" class="pl-pay" maxlength="100" placeholder="مثال: طقم تيل فرامل أمامي">
         <div class="plc-row"><div><label>رقم القطعة</label><input id="st-ed-part" class="pl-pay" maxlength="40" dir="ltr"></div><div><label>القسم</label><select id="st-ed-cat" class="pl-pay"></select></div></div>
         <label>الموديلات المتوافقة (اتركها فارغة = كل الموديلات)</label><div id="st-ed-models" class="st-models"></div>
-        <div class="plc-row"><div><label>السعر (ج.م) *</label><input id="st-ed-price" class="pl-pay" type="number" min="1" inputmode="numeric"></div><div><label>السعر قبل الخصم</label><input id="st-ed-old" class="pl-pay" type="number" min="0" inputmode="numeric" placeholder="اختياري"></div></div>
+        <div class="plc-row"><div><label>السعر الأصلي (يظهر مشطوباً)</label><input id="st-ed-old" class="pl-pay" type="number" min="0" inputmode="numeric" placeholder="اتركه فارغاً بدون خصم" oninput="window._stPct()"></div><div><label>السعر بعد الخصم (ج.م) *</label><input id="st-ed-price" class="pl-pay" type="number" min="1" inputmode="numeric" oninput="window._stPct()"></div></div>
+        <div id="st-ed-pct" class="st-pct"></div>
         <label>الكمية المتاحة *</label><input id="st-ed-stock" class="pl-pay" type="number" min="0" inputmode="numeric">
         <label>الوصف</label><textarea id="st-ed-desc" class="pl-pay" rows="3" maxlength="1000" placeholder="المواصفات، بلد المنشأ، أصلي/بديل، الضمان…"></textarea>
         <label class="ft-row" style="margin-top:10px"><input type="checkbox" id="st-ed-active"><span><b>ظاهر للأعضاء</b><small>ألغِه لإخفاء المنتج مؤقتاً بدون حذفه</small></span></label>
@@ -5010,6 +5123,9 @@ select.dv-input{background:#17121f;}
     </div>
   </div>
   <style>
+  .st-refs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}.st-refs span{font-size:11.5px;font-weight:800;padding:3px 9px;border-radius:9px;background:rgba(201,168,76,.12);color:#E2C472;direction:ltr;font-family:Consolas,monospace}
+  .st-pct{font-size:12.5px;margin-top:6px;padding:8px 10px;border-radius:10px;color:var(--text-muted);background:rgba(255,255,255,.03)}.st-pct.ok{color:#5ee08f;background:rgba(46,204,113,.08)}.st-pct.bad{color:#ff9a9a;background:rgba(229,72,77,.08)}.st-pct s{color:#999}
+  .st-off{font-style:normal;font-size:10.5px;font-weight:900;padding:1px 6px;border-radius:7px;background:#e5484d;color:#fff}
   .st-ordtools{display:flex;gap:8px;align-items:flex-start;margin-bottom:10px}
   .st-ordtools .st-flt{flex:1;margin-bottom:0}
   .st-selbtn{flex-shrink:0;padding:8px 12px;border-radius:20px;border:1px solid rgba(201,168,76,.3);background:transparent;color:#E2C472;font-family:'Cairo',sans-serif;font-size:12px;font-weight:800;cursor:pointer;white-space:nowrap}
@@ -5309,6 +5425,7 @@ select.dv-input{background:#17121f;}
         <button class="sx-tab admin-only" id="st-tab-settings" onclick="window._stShowTab('settings')">⚙️ الإعدادات</button>
       </div>
       <div class="sx-pane" id="st-pane-orders">
+        <input id="st-q" class="pl-pay" style="margin-bottom:10px" placeholder="🔍 بحث برقم الطلب/بيان السعر (ORD / INV) أو موبايل أو رقم عضوية العضو" oninput="window._stRenderOrders()">
         <div class="st-ordtools">
         <div class="st-flt" id="st-ord-flt">
           <button data-f="all" onclick="window._stSetFilter('all')">الكل</button>
@@ -5332,6 +5449,17 @@ select.dv-input{background:#17121f;}
         <div class="plc">
           <div class="plc-head"><div class="plc-ic">🛒</div><div><div class="plc-t">إظهار المتجر للأعضاء</div><div class="plc-s">عند الإخفاء لا يستطيع أحد غير الإدارة قراءة المنتجات (محمي بالقواعد)</div></div></div>
           <label class="ft-row"><input type="checkbox" id="st-toggle" onchange="window._stSaveToggle()"><span><b>المتجر ظاهر للأعضاء</b><small>يظهر تبويب «🛒 المتجر» في بوابة الأعضاء — الطلب للأعضاء ذوي الاشتراك الساري فقط</small></span></label>
+        </div>
+        <div class="plc">
+          <div class="plc-head"><div class="plc-ic">🏪</div><div><div class="plc-t">بيانات المتجر على المستندات</div><div class="plc-s">تظهر في رأس بيان السعر وكل المستندات</div></div></div>
+          <div class="st-ed">
+            <label>اسم المتجر</label><input id="st-si-name" class="pl-pay" maxlength="80" placeholder="متجر Proton Egypt Official Group">
+            <div class="plc-row"><div><label>رقم الهاتف</label><input id="st-si-phone" class="pl-pay" maxlength="40" dir="ltr"></div><div><label>السجل التجاري</label><input id="st-si-cr" class="pl-pay" maxlength="40" dir="ltr" placeholder="اختياري"></div></div>
+            <div class="plc-row"><div><label>العنوان</label><input id="st-si-addr" class="pl-pay" maxlength="200"></div><div><label>الرقم الضريبي</label><input id="st-si-tax" class="pl-pay" maxlength="40" dir="ltr" placeholder="اختياري"></div></div>
+            <label>ملاحظة أسفل البيان (اختياري)</label><input id="st-si-note" class="pl-pay" maxlength="300" placeholder="مثال: الأسعار شاملة الضريبة">
+            <label>شركات الشحن (كل شركة في سطر)</label><textarea id="st-si-couriers" class="pl-pay" rows="3" maxlength="600" placeholder="بوسطة&#10;أرامكس&#10;مندوب المتجر"></textarea>
+            <button class="btn btn-approve" style="width:100%;margin-top:10px;min-height:44px" onclick="window._stSaveStoreInfo()">💾 حفظ بيانات المتجر</button>
+          </div>
         </div>
         <div class="plc">
           <div class="plc-head"><div class="plc-ic">💳</div><div><div class="plc-t">بيانات الدفع</div><div class="plc-s">تُستخدم نفس «بيانات الدفع» المحفوظة في الاشتراكات ← الإعدادات</div></div></div>
@@ -6138,7 +6266,7 @@ window.loadStatistics = async function() {
 const FIRESTORE_RULES_TEMPLATE = `rules_version = '2';
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r17.3, 2026-12-13)
+// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r18, 2026-12-13)
 // مجانية بالكامل (خطة Spark): لا Cloud Functions ولا أي خدمة مدفوعة.
 //
 // الفكرة:
@@ -6282,7 +6410,7 @@ service cloud.firestore {
     // إعدادات التطبيق: ثلاث وثائق عامة فقط؛ الباقي (adminAccounts, developerPassword...) للأدمن
     match /app_config/{docId} {
       allow read: if isAdmin()
-        || (signedIn() && docId in ['ratingsEnabled', 'fcm', 'adminAuth', 'features', 'plans', 'terms']);
+        || (signedIn() && docId in ['ratingsEnabled', 'fcm', 'adminAuth', 'features', 'plans', 'terms', 'store']);
       allow write: if isAdmin();
     }
 
@@ -6955,5 +7083,145 @@ window._legacySaveFPPassUnused = async function() {
 })();
 </script>
 <style>.in-shell .back-bar{display:none !important;} .in-shell body{padding-bottom:16px;}</style>
+<script>
+// ══ r18: بيان السعر (مستند مسلسل) — عرض + حفظ صورة/PDF (مشترك بين الأدمن والعضو) ══
+// window._invOpen(order, store) — order: بيانات الطلب (inv, ordNo, ship, items, ...) · store: app_config/store
+(function(){
+  var PAY = { instapay:'إنستاباي', vodafone:'فودافون كاش', cod:'الدفع عند الاستلام' };
+  function _e(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#x27;'}[c]; }); }
+  function money(n){ return (Number(n) || 0).toLocaleString('ar-EG') + ' ج.م'; }
+  function ms(v){ if (!v) return 0; if (v.toMillis) return v.toMillis(); if (v.toDate) return v.toDate().getTime(); var t = new Date(v).getTime(); return isNaN(t) ? 0 : t; }
+  function dt(v){ var t = ms(v); return t ? new Date(t).toLocaleDateString('ar-EG', { year:'numeric', month:'long', day:'numeric' }) : '—'; }
+  function loadScript(src, test){
+    return new Promise(function(res, rej){
+      if (test()) return res();
+      var s = document.createElement('script'); s.src = src;
+      s.onload = function(){ res(); }; s.onerror = function(){ rej(new Error('load')); };
+      document.head.appendChild(s);
+    });
+  }
+  function h2c(){ return loadScript('https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js', function(){ return !!window.html2canvas; }); }
+  function jspdf(){ return loadScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js', function(){ return !!(window.jspdf && window.jspdf.jsPDF); }); }
+
+  window._invHtml = function(o, st){
+    st = st || {};
+    var items = o.items || [];
+    var sub0 = 0, sub = 0;
+    var rows = items.map(function(x, i){
+      var q = parseInt(x.qty) || 1, p = Number(x.price) || 0, op = Number(x.oldPrice) > p ? Number(x.oldPrice) : p;
+      sub0 += op * q; sub += p * q;
+      return '<tr><td>' + (i + 1) + '</td><td class="nm">' + _e(x.name) + (x.partNo ? '<small>' + _e(x.partNo) + '</small>' : '') + '</td><td>' + q + '</td>'
+        + '<td>' + (op > p ? '<s>' + money(op) + '</s><br>' : '') + money(p) + '</td><td><b>' + money(p * q) + '</b></td></tr>';
+    }).join('');
+    var disc = Math.max(0, sub0 - sub), ship = Number(o.shipFee) || 0;
+    var total = Number(o.finalTotal) || (sub + ship);
+    var paid = o.payMethod !== 'cod' && (o.payRef || ['confirmed','shipped','delivered'].indexOf(o.status) >= 0);
+    var payState = o.payMethod === 'cod' ? (o.status === 'delivered' ? 'تم التحصيل عند الاستلام' : 'يُحصّل عند الاستلام') : (paid ? 'مدفوع بالتحويل' + (o.payRef ? ' — مرجع ' + _e(o.payRef) : '') : 'بانتظار الدفع');
+    var sh = o.ship || {};
+    var stamp = o.status === 'delivered' ? '<div class="inv-stamp ok">تم التسليم<br><small>' + dt(o.deliveredAt) + '</small></div>'
+      : (['returned','return_requested','return_approved','return_received'].indexOf(o.status) >= 0 ? '<div class="inv-stamp ret">مرتجع</div>'
+      : (['cancelled','refused'].indexOf(o.status) >= 0 ? '<div class="inv-stamp bad">ملغي</div>' : ''));
+    var infoLine = [st.phone ? '📞 ' + _e(st.phone) : '', st.address ? '📍 ' + _e(st.address) : ''].filter(Boolean).join(' &nbsp;·&nbsp; ');
+    var legal = [st.cr ? 'سجل تجاري: ' + _e(st.cr) : '', st.tax ? 'رقم ضريبي: ' + _e(st.tax) : ''].filter(Boolean).join(' &nbsp;·&nbsp; ');
+    return '<div class="inv-doc" dir="rtl">'
+      + '<div class="inv-top"><div class="inv-store"><div class="inv-sname">' + _e(st.name || 'متجر Proton Egypt Official Group') + '</div>'
+      + (infoLine ? '<div class="inv-sinfo">' + infoLine + '</div>' : '') + (legal ? '<div class="inv-sinfo">' + legal + '</div>' : '') + '</div>'
+      + '<div class="inv-title"><div class="inv-t">بيان سعر</div><div class="inv-no">' + _e((o.inv && o.inv.no) || '—') + '</div></div></div>'
+      + '<div class="inv-meta"><div><span>تاريخ الإصدار</span><b>' + dt(o.inv && o.inv.at) + '</b></div><div><span>رقم الطلب</span><b dir="ltr">' + _e(o.ordNo || ('#' + String(o.id || o.docId || '').slice(-6).toUpperCase())) + '</b></div><div><span>تاريخ الطلب</span><b>' + dt(o.createdAt) + '</b></div></div>'
+      + '<div class="inv-box"><div class="inv-h">بيانات العميل</div><div class="inv-grid">'
+      + '<div><span>الاسم</span><b>' + _e(o.name || '') + '</b></div><div><span>رقم العضوية</span><b dir="ltr">' + _e(o.pid || '') + '</b></div>'
+      + '<div><span>الموبايل</span><b dir="ltr">' + _e(o.phone || '') + '</b></div><div><span>المحافظة</span><b>' + _e(o.gov || '') + '</b></div>'
+      + '<div class="w"><span>العنوان</span><b>' + _e(o.address || '') + '</b></div></div></div>'
+      + '<table class="inv-tbl"><thead><tr><th>#</th><th>الصنف</th><th>الكمية</th><th>سعر الوحدة</th><th>الإجمالي</th></tr></thead><tbody>' + rows + '</tbody></table>'
+      + '<div class="inv-sum">'
+      + (disc ? '<div><span>الإجمالي قبل الخصم</span><b>' + money(sub0) + '</b></div><div class="g"><span>الخصم</span><b>− ' + money(disc) + '</b></div>' : '')
+      + '<div><span>إجمالي الأصناف</span><b>' + money(sub) + '</b></div>'
+      + '<div><span>مصاريف الشحن</span><b>' + money(ship) + '</b></div>'
+      + '<div class="t"><span>الإجمالي المستحق</span><b>' + money(total) + '</b></div></div>'
+      + '<div class="inv-two"><div class="inv-box"><div class="inv-h">الدفع</div><div class="inv-kv"><span>الطريقة</span><b>' + _e(PAY[o.payMethod] || '') + '</b></div><div class="inv-kv"><span>الحالة</span><b>' + payState + '</b></div></div>'
+      + '<div class="inv-box"><div class="inv-h">الشحن</div><div class="inv-kv"><span>الشركة</span><b>' + _e(sh.company || '—') + '</b></div>'
+      + (sh.waybill ? '<div class="inv-kv"><span>رقم الشحنة</span><b dir="ltr">' + _e(sh.waybill) + '</b></div>' : '')
+      + (sh.courier || sh.courierPhone ? '<div class="inv-kv"><span>المندوب</span><b>' + _e(sh.courier || '') + (sh.courierPhone ? ' <span dir="ltr">' + _e(sh.courierPhone) + '</span>' : '') + '</b></div>' : '')
+      + (sh.eta ? '<div class="inv-kv"><span>التسليم المتوقع</span><b>' + dt(sh.eta) + '</b></div>' : '') + '</div></div>'
+      + '<div class="inv-pol"><b>سياسة الإلغاء والإرجاع:</b> المعاينة عند الاستلام والرفض في نفس اللحظة مجاناً · الإرجاع خلال 14 يوماً من التسليم بحالته الأصلية فقط · رسوم الشحن لا تُسترد إلا إذا كان المنتج معيباً أو غير مطابق.</div>'
+      + (st.note ? '<div class="inv-note">' + _e(st.note) + '</div>' : '')
+      + '<div class="inv-foot">بيان صادر إلكترونياً من تطبيق Proton Egypt Official Group ولا يحتاج إلى توقيع · ' + _e((o.inv && o.inv.no) || '') + '</div>'
+      + stamp + '</div>';
+  };
+
+  var CSS = '.inv-doc{position:relative;width:760px;box-sizing:border-box;background:#fff;color:#1b1b1b;font-family:Cairo,Tahoma,sans-serif;padding:34px 36px 26px;border-top:8px solid #C9A84C;line-height:1.6;letter-spacing:0}'
+    + '.inv-doc *{letter-spacing:0 !important}'
+    + '.inv-top{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;padding-bottom:14px;border-bottom:2px solid #eee}'
+    + '.inv-sname{font-size:22px;font-weight:900;color:#7a5c12}.inv-sinfo{font-size:12px;color:#555;margin-top:3px}'
+    + '.inv-title{text-align:left}.inv-t{font-size:26px;font-weight:900;color:#1b1b1b}.inv-no{font-size:15px;font-weight:800;color:#7a5c12;direction:ltr;font-family:Consolas,monospace}'
+    + '.inv-meta{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:14px 0}.inv-meta div,.inv-grid div{background:#faf7ef;border:1px solid #efe6cc;border-radius:8px;padding:7px 10px}'
+    + '.inv-meta span,.inv-grid span,.inv-kv span{display:block;font-size:11px;color:#8a7a52}.inv-meta b,.inv-grid b{font-size:13.5px}'
+    + '.inv-box{border:1px solid #e6e1d2;border-radius:10px;padding:10px 12px;margin-bottom:12px}.inv-h{font-size:13px;font-weight:900;color:#7a5c12;margin-bottom:8px}'
+    + '.inv-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.inv-grid .w{grid-column:1/-1}'
+    + '.inv-tbl{width:100%;border-collapse:collapse;margin:4px 0 12px;font-size:13px}.inv-tbl th{background:#1b1b1b;color:#E2C472;padding:8px 6px;font-weight:800}'
+    + '.inv-tbl td{border-bottom:1px solid #eee;padding:8px 6px;text-align:center;vertical-align:middle}.inv-tbl td.nm{text-align:right;font-weight:700}.inv-tbl td.nm small{display:block;color:#888;font-weight:600;direction:ltr;text-align:right}'
+    + '.inv-tbl s{color:#999;font-size:11.5px}'
+    + '.inv-sum{margin-right:auto;width:330px;margin-bottom:12px}.inv-sum div{display:flex;justify-content:space-between;padding:5px 2px;font-size:13.5px;border-bottom:1px dashed #e5e5e5}'
+    + '.inv-sum .g b{color:#1f8a4c}.inv-sum .t{border:none;background:#1b1b1b;color:#fff;border-radius:8px;padding:9px 12px;margin-top:6px;font-size:15px}.inv-sum .t b{color:#E2C472;font-size:17px}'
+    + '.inv-two{display:grid;grid-template-columns:1fr 1fr;gap:12px}.inv-two .inv-box{margin-bottom:12px}.inv-kv{display:flex;justify-content:space-between;gap:8px;font-size:13px;padding:3px 0}.inv-kv span{display:inline;font-size:12px}'
+    + '.inv-pol{font-size:11.5px;color:#555;background:#f6f6f6;border-radius:8px;padding:8px 10px;margin-bottom:8px}.inv-note{font-size:12px;color:#444;margin-bottom:8px}'
+    + '.inv-foot{font-size:10.5px;color:#999;text-align:center;border-top:1px solid #eee;padding-top:8px}'
+    + '.inv-stamp{position:absolute;top:auto;bottom:250px;left:60px;transform:rotate(-14deg);border:3px solid;border-radius:12px;padding:6px 16px;font-size:22px;font-weight:900;text-align:center;opacity:.75;line-height:1.3}'
+    + '.inv-stamp small{font-size:12px}.inv-stamp.ok{color:#1f8a4c;border-color:#1f8a4c}.inv-stamp.ret{color:#b7791f;border-color:#b7791f}.inv-stamp.bad{color:#c0392b;border-color:#c0392b}'
+    + '#inv-ov{position:fixed;inset:0;z-index:99995;background:rgba(0,0,0,.85);display:none;flex-direction:column;align-items:center;padding:0;font-family:Cairo,sans-serif;direction:rtl}'
+    + '#inv-ov .inv-bar{width:100%;max-width:820px;box-sizing:border-box;display:flex;gap:8px;padding:10px 12px;background:#111;border-bottom:1px solid rgba(201,168,76,.3)}'
+    + '#inv-ov .inv-bar button{flex:1;padding:11px 6px;border-radius:12px;border:1px solid rgba(201,168,76,.4);background:rgba(201,168,76,.1);color:#E2C472;font-family:Cairo,sans-serif;font-size:13px;font-weight:800;cursor:pointer}'
+    + '#inv-ov .inv-bar button.x{flex:0 0 46px;color:#ccc;border-color:rgba(255,255,255,.2);background:transparent}'
+    + '#inv-ov .inv-scroll{flex:1;width:100%;overflow:auto;-webkit-overflow-scrolling:touch;padding:14px 0 30px}'
+    + '#inv-ov .inv-wrap{margin:0 auto;transform-origin:top center}';
+  function ensure(){
+    if (document.getElementById('inv-ov')) return;
+    var s = document.createElement('style'); s.textContent = CSS; document.head.appendChild(s);
+    var o = document.createElement('div'); o.id = 'inv-ov'; o.className = 'modal-overlay';
+    o.innerHTML = '<div class="inv-bar"><button onclick="window._invSave(\'png\')">🖼️ حفظ صورة</button><button onclick="window._invSave(\'pdf\')">📄 حفظ PDF</button><button class="x" onclick="document.getElementById(\'inv-ov\').style.display=\'none\'">✕</button></div><div class="inv-scroll"><div class="inv-wrap" id="inv-wrap"></div></div>';
+    document.body.appendChild(o);
+  }
+  var cur = null;
+  window._invOpen = function(o, st){
+    ensure(); cur = { o: o, st: st };
+    var w = document.getElementById('inv-wrap');
+    w.innerHTML = '<div id="inv-in">' + window._invHtml(o, st) + '</div>';
+    var ov = document.getElementById('inv-ov'); ov.style.display = 'flex';
+    var k = Math.min(1, (window.innerWidth - 16) / 760), inn = document.getElementById('inv-in');
+    inn.style.cssText = 'width:760px;transform:scale(' + k + ');transform-origin:0 0;position:absolute;top:0;left:0';
+    w.style.cssText = 'position:relative;overflow:hidden;margin:0 auto;width:' + Math.round(760 * k) + 'px;height:' + Math.ceil(inn.offsetHeight * k) + 'px;box-shadow:0 6px 30px rgba(0,0,0,.5)';
+  };
+  async function capture(){
+    await h2c();
+    var tmp = document.createElement('div');
+    tmp.style.cssText = 'position:fixed;left:-10000px;top:0;width:760px;background:#fff';
+    tmp.innerHTML = window._invHtml(cur.o, cur.st);
+    document.body.appendChild(tmp);
+    try { return await window.html2canvas(tmp.firstChild, { scale: 2, backgroundColor: '#ffffff' }); }
+    finally { tmp.remove(); }
+  }
+  function say(m){ try { (window.showToast || function(){})(m); } catch(e) {} }
+  window._invSave = async function(kind){
+    if (!cur) return;
+    var name = String((cur.o.inv && cur.o.inv.no) || 'bayan').replace(/[^A-Za-z0-9-]/g, '');
+    try {
+      say('⏳ جارٍ تجهيز الملف…');
+      var c = await capture();
+      var a = document.createElement('a');
+      if (kind === 'pdf') {
+        await jspdf();
+        var pdf = new window.jspdf.jsPDF({ orientation: 'p', unit: 'pt', format: 'a4' });
+        var pw = pdf.internal.pageSize.getWidth(), ph = pdf.internal.pageSize.getHeight(), m = 20;
+        var iw = pw - m * 2, ih = c.height * iw / c.width, img = c.toDataURL('image/jpeg', 0.92);
+        var y = 0;
+        while (y < ih) { if (y > 0) pdf.addPage(); pdf.addImage(img, 'JPEG', m, m - y, iw, ih); y += ph - m * 2; }
+        a.href = pdf.output('datauristring'); a.download = name + '.pdf';
+      } else { a.href = c.toDataURL('image/png'); a.download = name + '.png'; }
+      document.body.appendChild(a); a.click(); a.remove();
+      say('✅ تم الحفظ');
+    } catch(e) { say('تعذّر الحفظ — تحقّق من الاتصال أو استخدم لقطة الشاشة'); }
+  };
+})();
+</script>
 </body>
 </html>
