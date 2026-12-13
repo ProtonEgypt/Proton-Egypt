@@ -517,6 +517,10 @@ window.notifNavigate = async function(notifId, data) {
     // r17: طلبات المتجر
     window._stFilter = 'todo'; window._stTab = 'orders';
     showPage("store");
+  } else if (type === "market_ad") {
+    // r21: إعلانات سوق السيارات
+    window._mkTab = 'review';
+    showPage("market");
   } else if (type === "store_stock") {
     // r20: تنبيه انخفاض المخزون → المنتجات المنخفضة
     if (window._currentRole !== 'admin') { showToast('⛔ المنتجات للأدمن فقط', 'error'); return; }
@@ -1068,7 +1072,8 @@ async function executeFactoryReset() {
   const keepStore = !!(document.getElementById('fr-keep-store') || {}).checked;
   const collections = ['notifications','sessions','offer_requests','offers','ratings','payment_proof_images','payment_proofs',
     'store_orders','reports','ban_appeals','banned_phones','card_tokens','public_cards','request_status','phone_index',
-    'member_private','member_secrets','vendor_secrets','members','vendors','counters','fcm_tokens','activity_log','store_stock_moves']
+    'member_private','member_secrets','vendor_secrets','members','vendors','counters','fcm_tokens','activity_log','store_stock_moves',
+    'market_photos','market_details','market_private','market_ads']
     .concat(keepStore ? [] : ['store_item_images','store_item_costs','store_items']);
   const log = []; let total = 0, failed = 0;
   for(const col of collections) {
@@ -1103,7 +1108,7 @@ window.doBackup = async function() {
   try {
     showToast('جارٍ تحضير النسخة الاحتياطية...', 'info');
     const cols = ['members','vendors','offers','offer_requests','activity_log','ratings','settings','notifications','member_secrets','vendor_secrets','member_private','public_cards','request_status','phone_index',
-      'payment_proofs','counters','card_tokens','reports','banned_phones','ban_appeals','store_items','store_item_costs','store_orders','store_stock_moves','app_config'];
+      'payment_proofs','counters','card_tokens','reports','banned_phones','ban_appeals','store_items','store_item_costs','store_orders','store_stock_moves','market_ads','market_details','market_private','app_config'];
     const backup = { version: 1, date: new Date().toISOString(), data: {} };
     for (const col of cols) {
       backup.data[col] = [];
@@ -4189,6 +4194,203 @@ window._stPrintStock = async function(){
   const d = new Date();
   window._invOpen && window._invOpen({ items: its.map(function(i){ return { name: i.name, partNo: i.partNo || '', loc: i.loc || '', stock: parseInt(i.stock) || 0, min: _stMin(i), price: Number(i.price) || 0, active: !!i.active }; }), no: 'STOCK-' + d.toLocaleDateString('en-CA'), at: d }, window._stStoreInfo, 'stock');
 };
+// ══ r21: سوق سيارات بروتون — لوحة الإدارة (المرحلة 3أ: مراجعة ونشر الإعلانات) ══
+// market_ads/{mdoc}_{n} · market_details · market_photos · market_private (رخصة + شاسيه — للإدارة) · app_config/market {adSlots, adDays}
+const _MK_ST = { pending:['⏳ بانتظار المراجعة','#F5A623'], active:['✅ منشور','#2ecc71'], hidden:['🙈 مخفي','#aaa'], sold:['🤝 تم البيع','#64B4FF'], rejected:['⛔ مرفوض','#e57373'] };
+const _MK_TRANS = { manual:'مانيوال', auto:'أوتوماتيك' }, _MK_COND = { excellent:'ممتازة', good:'جيدة جداً', fair:'جيدة', needs_work:'تحتاج صيانة' }, _MK_LIC = { valid:'سارية', expired:'منتهية', none:'بدون رخصة' };
+window._mkAds = []; window._mkTab = window._mkTab || 'review'; window._mkFlt = window._mkFlt || 'all'; window._mkCfg = {};
+const _mkMs = function(v){ const d = window._tsDate ? window._tsDate(v) : null; return d ? d.getTime() : 0; };
+const _mkDate = function(v){ const t = _mkMs(v); return t ? new Date(t).toLocaleDateString('ar-EG') : '—'; };
+const _mkExpired = function(a){ return (a.status === 'active' || a.status === 'hidden') && _mkMs(a.expiresAt) && _mkMs(a.expiresAt) <= Date.now(); };
+window.loadMarketPage = async function(){
+  const f = await window._getFeatures();
+  const ss = document.getElementById('mk-sys-state');
+  if (ss) ss.innerHTML = f.market ? '<span style="color:#2ecc71">● السوق ظاهر للأعضاء والزوار</span>' : '<span style="color:#e5a54b">● السوق مخفي — يمكنك التجربة ثم تفعيله من «⚙️ الإعدادات» هنا</span>';
+  const tg = document.getElementById('mk-toggle'); if (tg) tg.checked = !!f.market;
+  document.querySelectorAll('#page-market .admin-only').forEach(function(el){ el.classList.toggle('role-hidden', window._currentRole !== 'admin'); });
+  try { window._mkCfg = (await _fsGetDocRaw('app_config','market')) || {}; } catch(e) { window._mkCfg = {}; }
+  const c = window._mkCfg; const s1 = document.getElementById('mk-slots'), s2 = document.getElementById('mk-days');
+  if (s1) s1.value = c.adSlots != null ? c.adSlots : 2; if (s2) s2.value = c.adDays || 30;
+  await window._mkLoad();
+  window._mkShowTab(window._mkTab);
+};
+window._mkLoad = async function(){
+  const L = document.getElementById('mk-list'); if (L) L.innerHTML = '<div class="loading-spinner">⏳ جارٍ التحميل…</div>';
+  try { window._mkAds = await _fsGetCollection('market_ads', true); }
+  catch(e) { window._mkAds = []; if (L) L.innerHTML = '<div class="st-empty">تعذّر تحميل الإعلانات — تأكد من نشر قواعد r21</div>'; }
+  window._mkBadge(); window._mkRender();
+};
+window._mkBadge = function(){
+  const n = (window._mkAds || []).filter(function(a){ return a.status === 'pending'; }).length;
+  try { window._setNavBadge('market-badge', n); } catch(e) { const b = document.getElementById('market-badge'); if (b) { b.textContent = n; b.style.display = n ? 'inline-flex' : 'none'; } }
+  const k = document.getElementById('mk-kpis'); if (!k) return;
+  const as = window._mkAds || [], c = function(fn){ return as.filter(fn).length; };
+  k.innerHTML = '<div class="sx-kpi k-warn" onclick="window._mkShowTab(\'review\')"><b>' + n + '</b><span>بانتظار المراجعة</span></div>'
+    + '<div class="sx-kpi k-ok" onclick="window._mkSetFlt(\'active\')"><b>' + c(function(a){ return a.status === 'active' && !_mkExpired(a); }) + '</b><span>منشور الآن</span></div>'
+    + '<div class="sx-kpi k-gold" onclick="window._mkSetFlt(\'sold\')"><b>' + c(function(a){ return a.status === 'sold'; }) + '</b><span>تم البيع</span></div>'
+    + '<div class="sx-kpi" onclick="window._mkSetFlt(\'expired\')"><b>' + c(_mkExpired) + '</b><span>منتهي المدة</span></div>';
+};
+window._mkShowTab = function(t){
+  if (t === 'settings' && window._currentRole !== 'admin') t = 'review';
+  window._mkTab = t;
+  ['review','all','settings'].forEach(function(x){ const b = document.getElementById('mk-tab-' + x); if (b) b.classList.toggle('active', x === t); });
+  const pl = document.getElementById('mk-pane-list'), ps = document.getElementById('mk-pane-settings'), fb = document.getElementById('mk-flt');
+  if (pl) pl.style.display = t === 'settings' ? 'none' : 'block';
+  if (ps) ps.style.display = t === 'settings' ? 'block' : 'none';
+  if (fb) fb.style.display = t === 'all' ? 'flex' : 'none';
+  window._mkRender();
+};
+window._mkSetFlt = function(f){ window._mkFlt = f; window._mkShowTab('all'); };
+window._mkRender = function(){
+  const L = document.getElementById('mk-list'); if (!L) return;
+  const t = window._mkTab, f = window._mkFlt, q = String((document.getElementById('mk-q') || {}).value || '').trim().toLowerCase();
+  document.querySelectorAll('#mk-flt button').forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-f') === f); });
+  let list = (window._mkAds || []).filter(function(a){
+    if (t === 'review') return a.status === 'pending';
+    if (f === 'all') return true; if (f === 'expired') return _mkExpired(a); if (f === 'active') return a.status === 'active' && !_mkExpired(a);
+    return a.status === f;
+  }).filter(function(a){ return !q || [a.model, a.year, a.gov, a.seller, a.docId].join(' ').toLowerCase().indexOf(q) >= 0; })
+    .sort(function(a, b){ return _mkMs(b.updatedAt || b.createdAt) - _mkMs(a.updatedAt || a.createdAt); });
+  if (!list.length) { L.innerHTML = '<div class="st-empty">' + (t === 'review' ? 'لا توجد إعلانات بانتظار المراجعة ✓' : 'لا توجد إعلانات هنا') + '</div>'; return; }
+  L.innerHTML = list.map(function(a){
+    const st = _mkExpired(a) ? ['⌛ منتهي المدة','#e5a54b'] : (_MK_ST[a.status] || [a.status,'#ccc']), J = jsq(a.docId), adm = window._currentRole === 'admin';
+    let acts = '<button class="btn btn-approve" onclick="window._mkOpen(\'' + J + '\')">🔍 ' + (a.status === 'pending' ? 'مراجعة' : 'التفاصيل') + '</button>';
+    if (a.status === 'active') acts += '<button class="btn btn-view" onclick="window._mkHide(\'' + J + '\',true)">🙈 إخفاء</button>';
+    if (a.status === 'hidden' && a.adminHidden) acts += '<button class="btn btn-view" onclick="window._mkHide(\'' + J + '\',false)">👁️ إظهار</button>';
+    if (a.status === 'active' || a.status === 'hidden') acts += '<button class="btn btn-view" onclick="window._mkExtend(\'' + J + '\')">⏩ تمديد</button>';
+    if (adm && a.status === 'active') acts += '<button class="btn btn-view" onclick="window._mkFeature(\'' + J + '\')">' + (a.featured ? '☆ إلغاء التمييز' : '⭐ تمييز') + '</button>';
+    if (adm) acts += '<button class="btn btn-view" onclick="window._mkExtra(\'' + J + '\')">➕ إعلان إضافي للعضو</button><button class="btn btn-reject" onclick="window._mkDel(\'' + J + '\')">🗑️ حذف</button>';
+    return '<div class="st-ord"><div class="mk-row">' + (a.thumb ? '<img src="' + esc(a.thumb) + '" alt="">' : '<div class="st-noimg">🚗</div>')
+      + '<div><div class="st-ord-top"><b>' + esc(a.model) + ' ' + esc(a.year) + '</b><span style="color:' + st[1] + '">' + st[0] + '</span></div>'
+      + '<div class="st-line"><b style="color:#E2C472">' + _stMoney(a.price) + '</b> · 📍 ' + esc(a.gov) + ' · 👤 ' + esc(a.seller || '') + (a.featured ? ' · ⭐ مميز' : '') + '</div>'
+      + '<div class="st-line st-mute">🕒 أُرسل ' + _mkDate(a.createdAt) + (a.expiresAt ? ' · ينتهي ' + _mkDate(a.expiresAt) : '') + ' · <span dir="ltr">' + esc(a.docId) + '</span></div>'
+      + (a.rejectReason ? '<div class="st-line st-mute">سبب الرفض: ' + esc(a.rejectReason) + '</div>' : '') + '</div></div>'
+      + '<div class="st-acts">' + acts + '</div></div>';
+  }).join('');
+};
+async function _mkMember(a){ try { return (await _fsGetDocRaw('members', a.mdoc)) || {}; } catch(e) { return {}; } }
+async function _mkNotify(a, title, body){
+  const m = await _mkMember(a); if (!m.id) return;
+  try { await _fsCreate('notifications', { target: m.id, title: title, body: body, type: 'market_ad', read: false, createdAt: new Date().toISOString() }); } catch(_n) {}
+}
+// نافذة المراجعة: الصور + التفاصيل + بيانات التحقق السرية + العضو
+window._mkOpen = async function(id){
+  const a = (window._mkAds || []).find(function(x){ return x.docId === id; }); if (!a) return;
+  const B = document.getElementById('mk-rev-body');
+  document.getElementById('mk-rev-title').textContent = '🚗 ' + a.model + ' ' + a.year + ' — ' + _stMoney(a.price);
+  B.innerHTML = '<div class="loading-spinner">⏳ جارٍ التحميل…</div>';
+  document.getElementById('mk-rev-modal').classList.add('active');
+  let d = {}, ph = {}, pv = {}, m = {};
+  try { const r = await Promise.all([_fsGetDocRaw('market_details', id), _fsGetDocRaw('market_photos', id), _fsGetDocRaw('market_private', id), _mkMember(a)]); d = r[0] || {}; ph = r[1] || {}; pv = r[2] || {}; m = r[3] || {}; } catch(e) {}
+  const kv = function(l, v){ return '<div><span>' + l + '</span><b>' + esc(v == null ? '' : v) + '</b></div>'; };
+  const sub = m.subEnd ? _mkDate(m.subEnd) : '—';
+  const J = jsq(id);
+  B.innerHTML = '<div class="mk-gal">' + ((ph.photos || []).map(function(p){ return '<img src="' + esc(p) + '" alt="">'; }).join('') || '<div class="st-empty">لا توجد صور</div>') + '</div>'
+    + '<div class="mk-kv">' + kv('الكيلومترات', (Number(d.km) || 0).toLocaleString('ar-EG') + ' كم') + kv('ناقل الحركة', _MK_TRANS[d.trans] || '') + kv('اللون', d.color) + kv('الحالة', _MK_COND[d.cond] || '') + kv('الرخصة', _MK_LIC[d.licence] || '') + kv('المحافظة', a.gov) + '</div>'
+    + '<div class="mk-desc">' + esc(d.desc || '') + '</div>'
+    + '<div class="mk-priv"><b>🔒 للتحقق (لا يظهر لأحد)</b><div class="st-line">آخر أرقام الشاسيه: <b dir="ltr" style="color:#E2C472">' + esc(pv.chassis || '—') + '</b></div>'
+    + (pv.licence ? '<img src="' + esc(pv.licence) + '" alt="" onclick="window.open(this.src)">' : '<div class="st-mute">لا توجد صورة رخصة</div>') + '</div>'
+    + '<div class="mk-priv"><b>👤 المعلن</b><div class="st-line">' + esc(m.name || '') + ' <b class="st-pid">' + esc(m.id || '') + '</b> · 📞 <span dir="ltr">' + esc(m.phone || '') + '</span></div>'
+    + '<div class="st-line st-mute">الاشتراك حتى: ' + sub + ' · سيارته المسجّلة: ' + esc(m.carModel || m.model || '') + ' ' + esc(m.carYear || m.year || '') + ' · وافق على التعهد: ' + _mkDate(d.agreeAt) + '</div></div>'
+    + (a.status === 'pending' ? '<div class="st-acts"><button class="btn btn-approve" onclick="window._mkApprove(\'' + J + '\')">✅ موافقة ونشر</button><button class="btn btn-reject" onclick="window._mkReject(\'' + J + '\')">⛔ رفض</button></div>' : '');
+};
+window._mkApprove = async function(id){
+  const a = (window._mkAds || []).find(function(x){ return x.docId === id; }); if (!a) return;
+  const days = parseInt(window._mkCfg.adDays) || 30;
+  if (!confirm('نشر الإعلان لمدة ' + days + ' يوماً؟')) return;
+  showLoading(true);
+  try {
+    const upd = { status: 'active', approvedAt: new Date(), expiresAt: new Date(Date.now() + days * 86400000), adminHidden: false, rejectReason: '', updatedAt: new Date() };
+    await _fsPatch('market_ads', id, upd); Object.assign(a, upd);
+    await _mkNotify(a, '✅ تم نشر إعلان سيارتك', a.model + ' ' + a.year + ' — منشور في سوق السيارات لمدة ' + days + ' يوماً');
+    try { await logActivity('نشر إعلان سيارة', id, a.model + ' ' + a.price); } catch(_l) {}
+    closeModal('mk-rev-modal'); showToast('✅ تم النشر', 'success');
+  } catch(e) { showToast('خطأ: ' + e.message, 'error'); }
+  showLoading(false); window._mkBadge(); window._mkRender();
+};
+window._mkReject = async function(id){
+  const a = (window._mkAds || []).find(function(x){ return x.docId === id; }); if (!a) return;
+  const r = prompt('سبب رفض الإعلان (يظهر للعضو):', 'الصور غير واضحة أو البيانات غير مكتملة'); if (r === null) return;
+  showLoading(true);
+  try {
+    const upd = { status: 'rejected', rejectReason: String(r).slice(0, 200), updatedAt: new Date() };
+    await _fsPatch('market_ads', id, upd); Object.assign(a, upd);
+    await _mkNotify(a, '⛔ لم يتم نشر إعلان سيارتك', String(r).slice(0, 150) + ' — يمكنك حذفه وإعادة النشر ببيانات صحيحة');
+    try { await logActivity('رفض إعلان سيارة', id, r); } catch(_l) {}
+    closeModal('mk-rev-modal'); showToast('تم الرفض', 'success');
+  } catch(e) { showToast('خطأ: ' + e.message, 'error'); }
+  showLoading(false); window._mkBadge(); window._mkRender();
+};
+window._mkHide = async function(id, hide){
+  const a = (window._mkAds || []).find(function(x){ return x.docId === id; }); if (!a) return;
+  let r = '';
+  if (hide) { r = prompt('إخفاء الإعلان من السوق — السبب (يظهر للعضو):', 'مخالفة لقواعد السوق'); if (r === null) return; }
+  showLoading(true);
+  try {
+    const upd = hide ? { status: 'hidden', adminHidden: true, rejectReason: String(r).slice(0, 200), updatedAt: new Date() } : { status: 'active', adminHidden: false, rejectReason: '', updatedAt: new Date() };
+    await _fsPatch('market_ads', id, upd); Object.assign(a, upd);
+    await _mkNotify(a, hide ? '🙈 أخفت الإدارة إعلان سيارتك' : '👁️ أُعيد إظهار إعلان سيارتك', hide ? String(r).slice(0, 150) : a.model + ' ' + a.year);
+    try { await logActivity(hide ? 'إخفاء إعلان سيارة' : 'إظهار إعلان سيارة', id, r); } catch(_l) {}
+    showToast('✅ تم', 'success');
+  } catch(e) { showToast('خطأ: ' + e.message, 'error'); }
+  showLoading(false); window._mkBadge(); window._mkRender();
+};
+window._mkExtend = async function(id){
+  const a = (window._mkAds || []).find(function(x){ return x.docId === id; }); if (!a) return;
+  const days = parseInt(window._mkCfg.adDays) || 30;
+  if (!confirm('تمديد الإعلان ' + days + ' يوماً من اليوم؟')) return;
+  try { const upd = { expiresAt: new Date(Date.now() + days * 86400000), updatedAt: new Date() }; await _fsPatch('market_ads', id, upd); Object.assign(a, upd); showToast('✅ تم التمديد', 'success'); } catch(e) { showToast('خطأ: ' + e.message, 'error'); }
+  window._mkBadge(); window._mkRender();
+};
+window._mkFeature = async function(id){
+  const a = (window._mkAds || []).find(function(x){ return x.docId === id; }); if (!a) return;
+  try { await _fsPatch('market_ads', id, { featured: !a.featured, updatedAt: new Date() }); a.featured = !a.featured; showToast(a.featured ? '⭐ أصبح مميزاً (يظهر أولاً)' : 'أُلغي التمييز', 'success'); } catch(e) { showToast('خطأ: ' + e.message, 'error'); }
+  window._mkRender();
+};
+window._mkExtra = async function(id){
+  const a = (window._mkAds || []).find(function(x){ return x.docId === id; }); if (!a) return;
+  const m = await _mkMember(a); if (!m.id) { showToast('العضو غير موجود', 'error'); return; }
+  const cur = parseInt(m.adExtra) || 0;
+  const v = prompt('عدد الإعلانات الإضافية للعضو ' + m.id + ' (الحالي ' + cur + ') — بعد استلام رسوم الإعلان الإضافي:', String(cur + 1)); if (v === null) return;
+  const n = Math.max(0, Math.min(7, parseInt(v) || 0));
+  try { await _fsPatch('members', a.mdoc, { adExtra: n }); await logActivity('إعلانات إضافية لعضو', m.id, String(n)); showToast('✅ أصبح للعضو ' + n + ' إعلان إضافي', 'success'); } catch(e) { showToast('خطأ: ' + e.message, 'error'); }
+};
+window._mkDel = async function(id){
+  if (window._currentRole !== 'admin') { showToast('⛔ للأدمن فقط', 'error'); return; }
+  if (!confirm('حذف الإعلان نهائياً مع صوره وبيانات التحقق؟')) return;
+  showLoading(true);
+  try {
+    for (const c of ['market_photos','market_details','market_private']) { try { await _fsDelete(c, id); } catch(_d) {} }
+    await _fsDelete('market_ads', id);
+    window._mkAds = window._mkAds.filter(function(x){ return x.docId !== id; });
+    try { await logActivity('حذف إعلان سيارة', id, ''); } catch(_l) {}
+    showToast('🗑️ تم الحذف', 'success');
+  } catch(e) { showToast('خطأ: ' + e.message, 'error'); }
+  showLoading(false); window._mkBadge(); window._mkRender();
+};
+window._mkSaveSettings = async function(){
+  if (window._currentRole !== 'admin' || !window._adminSecure) { showToast('⛔ للأدمن فقط (دخول آمن)','error'); return; }
+  const on = document.getElementById('mk-toggle').checked;
+  const slots = Math.max(1, Math.min(5, parseInt(document.getElementById('mk-slots').value) || 2)), days = Math.max(7, Math.min(90, parseInt(document.getElementById('mk-days').value) || 30));
+  showLoading(true);
+  try {
+    const f = await window._getFeatures();
+    await _fsSet('app_config','features', { subscriptions: !!f.subscriptions, store: !!f.store, market: on, updatedAt: new Date() });
+    await _fsSet('app_config','market', { adSlots: slots, adDays: days, updatedAt: new Date() });
+    window._mkCfg = { adSlots: slots, adDays: days };
+    try { await logActivity('إعدادات سوق السيارات', 'market', (on ? 'ظاهر' : 'مخفي') + ' · ' + slots + ' إعلان · ' + days + ' يوم'); } catch(_l) {}
+    showToast('✅ تم حفظ إعدادات السوق', 'success');
+    await window.loadMarketPage();
+  } catch(e) { showToast('خطأ: ' + e.message, 'error'); }
+  showLoading(false);
+};
+// إخفاء إعلان من البلاغ مباشرة
+window._rptHideAd = async function(rid, adId){
+  if (!(window._mkAds || []).length) { try { window._mkAds = await _fsGetCollection('market_ads', true); } catch(_m) {} }
+  await window._mkHide(adId, true);
+  try { await window._rptClose(rid, 'hide_ad'); } catch(_c) {}
+  try { _renderReports(); } catch(_r) {}
+};
 
 // ══ r15: البلاغات + الحظر النهائي (قرار الأدمن فقط) ══
 // reports/{auto}: بلاغ من عضو/تاجر بجلسته. banned_phones/<أرقام>: يمنع إعادة التسجيل بنفس الهاتف.
@@ -4286,15 +4488,20 @@ function _renderReports(){
   }
   const list = tab === 'open' ? open : closed;
   const cnt = {}; all.forEach(function(r){ cnt[r.targetId] = (cnt[r.targetId] || 0) + 1; });
-  const actLbl = { ban:'⛔ حظر نهائي', freeze:'❄️ تجميد', '':'إغلاق بدون إجراء' };
+  const actLbl = { ban:'⛔ حظر نهائي', freeze:'❄️ تجميد', hide_ad:'🙈 إخفاء الإعلان', '':'إغلاق بدون إجراء' };
   L.innerHTML = list.length ? list.map(function(r){
-    const a = _findAcc(r.targetId || ''), nm = _accName(a);
-    const tgt = a.x ? (esc(nm) + ' <span class="rpt-st">' + esc(_stLbl[a.x.status] || a.x.status || '') + '</span>') : '<span style="color:#e57373">غير موجود</span>';
+    const isAd = r.targetKind === 'ad';
+    const a = isAd ? {} : _findAcc(r.targetId || ''), nm = isAd ? '' : _accName(a);
+    const tgt = isAd ? '<span class="rpt-st">🚗 إعلان سيارة</span>' : (a.x ? (esc(nm) + ' <span class="rpt-st">' + esc(_stLbl[a.x.status] || a.x.status || '') + '</span>') : '<span style="color:#e57373">غير موجود</span>');
     return '<div class="rpt-card"><div class="rpt-top"><span class="rpt-reason">🚩 ' + esc(r.reason || '') + '</span><span class="rpt-date">' + esc(_rDate(r.createdAt)) + '</span></div>'
       + '<div class="rpt-line">ضد: <b class="rpt-id">' + esc(r.targetId || '') + '</b> ' + tgt + (cnt[r.targetId] > 1 ? ' <span class="rpt-rep">' + cnt[r.targetId] + ' بلاغات</span>' : '') + '</div>'
       + '<div class="rpt-line rpt-by">من: ' + esc(r.byPid || '') + ' — ' + esc(r.byName || '') + '</div>'
       + '<div class="rpt-det">' + esc(r.details || '') + '</div>'
-      + (r.status === 'open'
+      + (r.status === 'open' && isAd
+        ? '<div class="rpt-acts"><button class="btn btn-view" onclick="closeModal(\'reports-admin-modal\');showPage(\'market\');setTimeout(function(){window._mkOpen(\'' + jsq(r.targetId) + '\')},900)">🔍 فتح الإعلان</button>'
+          + '<button class="btn btn-reject" onclick="window._rptHideAd(\'' + jsq(r.docId) + '\',\'' + jsq(r.targetId) + '\')">🙈 إخفاء الإعلان</button>'
+          + '<button class="btn btn-approve" onclick="window._rptDismiss(\'' + jsq(r.docId) + '\')">✓ إغلاق</button></div>'
+        : r.status === 'open'
         ? '<div class="rpt-acts"><button class="btn btn-reject" onclick="window._rptBan(\'' + jsq(r.docId) + '\')">⛔ حظر نهائي</button>'
           + '<button class="btn btn-view" onclick="window._rptFreeze(\'' + jsq(r.docId) + '\')">❄️ تجميد</button>'
           + '<button class="btn btn-approve" onclick="window._rptDismiss(\'' + jsq(r.docId) + '\')">✓ إغلاق</button></div>'
@@ -5279,7 +5486,7 @@ nav{position:sticky;top:0;z-index:100;background:rgba(10,10,10,0.92);backdrop-fi
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r20.5 · 2026-12-13</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r21 · 2026-12-13</div>
         </div>
 
         <div class="dv-sec">
@@ -5574,6 +5781,15 @@ select.dv-input{background:#17121f;}
     </div>
   </div>
 
+  <!-- r21: مراجعة إعلان سيارة -->
+  <div class="modal-overlay" id="mk-rev-modal">
+    <div class="modal" style="max-width:560px">
+      <button class="modal-close" onclick="closeModal('mk-rev-modal')">✕</button>
+      <div id="mk-rev-title" style="font-size:16px;font-weight:900;color:var(--gold);margin-bottom:10px">🚗 مراجعة إعلان</div>
+      <div id="mk-rev-body"></div>
+    </div>
+  </div>
+
   <!-- r20: سجل حركة المخزون -->
   <div class="modal-overlay" id="st-ledger-modal">
     <div class="modal" style="max-width:560px">
@@ -5639,6 +5855,12 @@ select.dv-input{background:#17121f;}
   </div>
   <style>
   #st-kpis.st-k4{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #mk-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .mk-row{display:flex;gap:10px;align-items:flex-start}.mk-row>img,.mk-row>.st-noimg{width:88px;height:88px;border-radius:12px;object-fit:cover;flex-shrink:0}.mk-row>div:last-child{flex:1;min-width:0}
+  .mk-gal{display:flex;gap:6px;overflow-x:auto;scroll-snap-type:x mandatory;margin-bottom:10px}.mk-gal img{flex:0 0 88%;max-height:260px;object-fit:cover;border-radius:12px;scroll-snap-align:center}
+  .mk-kv{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:8px}.mk-kv div{background:rgba(255,255,255,.04);border:1px solid rgba(201,168,76,.15);border-radius:10px;padding:6px 9px}.mk-kv span{display:block;font-size:11px;color:#aaa}.mk-kv b{font-size:13px}
+  .mk-desc{font-size:13px;line-height:1.8;color:#ddd;background:rgba(255,255,255,.03);border-radius:10px;padding:8px 10px;margin-bottom:8px;white-space:pre-wrap}
+  .mk-priv{border:1px dashed rgba(201,168,76,.4);border-radius:12px;padding:8px 10px;margin-bottom:8px}.mk-priv>b{color:#E2C472;font-size:12.5px}.mk-priv img{width:100%;max-height:220px;object-fit:contain;border-radius:10px;margin-top:6px;cursor:zoom-in;background:#000}
   .st-tabs4{grid-template-columns:repeat(4,minmax(0,1fr))}.st-tabs4 .sx-tab{font-size:12px;padding-left:2px;padding-right:2px}
   .st-pickall{width:100%;margin-bottom:10px;min-height:44px}
   .st-rep-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.st-rep-kpis .sx-kpi b{font-size:15px}
@@ -5827,6 +6049,7 @@ select.dv-input{background:#17121f;}
       <button class="nav-tab admin-only" onclick="showPage('ratings-admin',this)">⭐ التقييمات</button>
       <button class="nav-tab" onclick="showPage('subscriptions',this)">💳 الاشتراكات <span class="notif-badge" id="subs-badge" style="display:none">0</span></button>
       <button class="nav-tab" onclick="showPage('store',this)">🛒 المتجر <span class="notif-badge" id="store-badge" style="display:none">0</span></button>
+      <button class="nav-tab" onclick="showPage('market',this)">🚗 السوق <span class="notif-badge" id="market-badge" style="display:none">0</span></button>
       <button class="nav-tab" onclick="showPage('activity-log',this)">📋 السجل</button>
       <button class="nav-tab admin-only" onclick="showPage('statistics',this)">📈 الإحصائيات</button>
       <button class="nav-tab" onclick="showPage('card-preview',this)" data-t="card">🪪 البطاقة</button>
@@ -5944,6 +6167,36 @@ select.dv-input{background:#17121f;}
     </div>
 
     <!-- r17: متجر قطع الغيار -->
+    <!-- r21: سوق سيارات بروتون -->
+    <div class="page" id="page-market">
+      <div class="page-header"><div class="badge">MARKET</div><h1>🚗 سوق سيارات بروتون</h1><p id="mk-sys-state" class="sx-sys"></p></div>
+      <div class="sx-kpis st-k4" id="mk-kpis"></div>
+      <div class="sx-tabs" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+        <button class="sx-tab active" id="mk-tab-review" onclick="window._mkShowTab('review')">⏳ المراجعة</button>
+        <button class="sx-tab" id="mk-tab-all" onclick="window._mkShowTab('all')">📋 كل الإعلانات</button>
+        <button class="sx-tab admin-only" id="mk-tab-settings" onclick="window._mkShowTab('settings')">⚙️ الإعدادات</button>
+      </div>
+      <div class="sx-pane" id="mk-pane-list">
+        <input id="mk-q" class="pl-pay" style="margin-bottom:10px" placeholder="🔍 بحث بالموديل أو السنة أو المحافظة أو اسم البائع" oninput="window._mkRender()">
+        <div class="st-flt" id="mk-flt" style="display:none;margin-bottom:10px">
+          <button data-f="all" onclick="window._mkSetFlt('all')">الكل</button><button data-f="active" onclick="window._mkSetFlt('active')">منشور</button><button data-f="pending" onclick="window._mkSetFlt('pending')">بانتظار المراجعة</button>
+          <button data-f="hidden" onclick="window._mkSetFlt('hidden')">مخفي</button><button data-f="sold" onclick="window._mkSetFlt('sold')">تم البيع</button><button data-f="rejected" onclick="window._mkSetFlt('rejected')">مرفوض</button><button data-f="expired" onclick="window._mkSetFlt('expired')">منتهي المدة</button>
+        </div>
+        <div id="mk-list"><div class="loading-spinner">⏳ جارٍ التحميل…</div></div>
+      </div>
+      <div class="sx-pane admin-only" id="mk-pane-settings" style="display:none">
+        <div class="plc">
+          <div class="plc-head"><div class="plc-ic">🚗</div><div><div class="plc-t">إعدادات سوق السيارات</div><div class="plc-s">الزائر يرى الصورة والموديل والسنة والمحافظة والسعر فقط — التفاصيل والصور للأعضاء</div></div></div>
+          <label class="ft-row"><input type="checkbox" id="mk-toggle"><span><b>السوق ظاهر للأعضاء والزوار</b><small>عند الإخفاء لا يظهر تبويب السوق ولا يمكن نشر إعلانات (محمي بالقواعد)</small></span></label>
+          <div class="st-ed">
+            <div class="plc-row"><div><label>عدد الإعلانات لكل عضو (في نفس الوقت)</label><input id="mk-slots" class="pl-pay" type="number" min="1" max="5" inputmode="numeric"></div><div><label>مدة الإعلان (يوم)</label><input id="mk-days" class="pl-pay" type="number" min="7" max="90" inputmode="numeric"></div></div>
+            <div class="st-mute" style="margin:6px 2px;line-height:1.8">الإعلان الإضافي المدفوع: بعد استلام رسومه اضغط «➕ إعلان إضافي للعضو» على أي إعلان له. «⭐ تمييز» يُظهر الإعلان أولاً (جاهز للإعلان المميز المدفوع لاحقاً).</div>
+            <button class="btn btn-approve" style="width:100%;margin-top:10px;min-height:44px" onclick="window._mkSaveSettings()">💾 حفظ إعدادات السوق</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <div class="page" id="page-store">
       <div class="page-header"><div class="badge">STORE</div><h1>🛒 متجر قطع الغيار</h1><p id="st-sys-state" class="sx-sys"></p></div>
       <div class="sx-kpis" id="st-kpis"></div>
@@ -6052,7 +6305,7 @@ select.dv-input{background:#17121f;}
           <div class="section-title">🔌 مفاتيح التشغيل (منفصلة)</div>
           <label class="ft-row"><input type="checkbox" id="ft-subscriptions"><span><b>نظام الاشتراكات</b><small>الأعضاء والتجار الجدد يحصلون على تاريخ انتهاء، وتظهر لهم صفحة الاشتراك ورفع مستند الدفع. الحسابات التجريبية لا تتأثر.</small></span></label>
           <label class="ft-row"><input type="checkbox" id="ft-store"><span><b>متجر قطع الغيار</b><small>المرحلة 2 — يظهر للأعضاء عند التفعيل (يُدار من صفحة 🛒 المتجر)</small></span></label>
-          <label class="ft-row"><input type="checkbox" id="ft-market"><span><b>سوق السيارات</b><small>المرحلة 3 — لم يُبنَ بعد</small></span></label>
+          <label class="ft-row"><input type="checkbox" id="ft-market"><span><b>سوق السيارات</b><small>المرحلة 3 — قيد التجربة (الإعدادات من صفحة 🚗 السوق)</small></span></label>
           <button class="btn btn-approve sx-save" onclick="window.saveFeatures()">💾 حفظ مفاتيح التشغيل</button>
         </div>
         <div class="section">
@@ -6638,6 +6891,7 @@ function showPage(name,btn){
   if(name==='activity-log') loadActivityLog();
   if(name==='subscriptions') window.loadSubscriptionsPage();
   if(name==='store') window.loadStorePage && window.loadStorePage();
+  if(name==='market') window.loadMarketPage && window.loadMarketPage();
   if(name==='offers-admin') renderPendingOffers();
   if(name==='ratings-admin'){ loadRatingsSettings(); window.loadRatingsReport(); }
 }
@@ -6808,7 +7062,7 @@ window.loadStatistics = async function() {
 const FIRESTORE_RULES_TEMPLATE = `rules_version = '2';
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r20.1, 2026-12-13)
+// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r21, 2026-12-13)
 // مجانية بالكامل (خطة Spark): لا Cloud Functions ولا أي خدمة مدفوعة.
 //
 // الفكرة:
@@ -6902,6 +7156,19 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/app_config/features).data.get('store', false) == true;
     }
 
+    function marketOn() {
+      return get(/databases/$(database)/documents/app_config/features).data.get('market', false) == true;
+    }
+    function adPriceOk(p) {
+      return p is int && p >= 10000 && p <= 20000000;
+    }
+    function adSlotOk(id) {
+      return id.matches('^[A-Za-z0-9]+_[1-9]$')
+        && id.split('_')[0] == mSess().docId
+        && int(id.split('_')[1]) <= get(/databases/$(database)/documents/app_config/market).data.get('adSlots', 2)
+             + get(/databases/$(database)/documents/members/$(mSess().docId)).data.get('adExtra', 0);
+    }
+
     function sessionShapeOk() {
       return request.resource.data.keys().hasOnly(['kind', 'docId', 'pid', 'proof', 'at'])
         && request.resource.data.keys().hasAll(['kind', 'docId', 'pid', 'proof', 'at'])
@@ -6952,7 +7219,7 @@ service cloud.firestore {
     // إعدادات التطبيق: ثلاث وثائق عامة فقط؛ الباقي (adminAccounts, developerPassword...) للأدمن
     match /app_config/{docId} {
       allow read: if isAdmin()
-        || (signedIn() && docId in ['ratingsEnabled', 'fcm', 'adminAuth', 'features', 'plans', 'terms', 'store']);
+        || (signedIn() && docId in ['ratingsEnabled', 'fcm', 'adminAuth', 'features', 'plans', 'terms', 'store', 'market']);
       allow write: if isAdmin();
     }
 
@@ -7167,9 +7434,10 @@ service cloud.firestore {
       allow create: if request.resource.data.keys().hasOnly(['byKind', 'byPid', 'byName', 'targetKind', 'targetId', 'reason', 'details', 'status', 'createdAt'])
         && request.resource.data.status == 'open'
         && request.resource.data.createdAt == request.time
-        && request.resource.data.targetKind in ['member', 'vendor']
+        && request.resource.data.targetKind in ['member', 'vendor', 'ad']
         && request.resource.data.targetId is string
-        && request.resource.data.targetId.matches('^(PEG|SRV)-[0-9]{5,6}$')
+        && ((request.resource.data.targetKind != 'ad' && request.resource.data.targetId.matches('^(PEG|SRV)-[0-9]{5,6}$'))
+            || (request.resource.data.targetKind == 'ad' && request.resource.data.targetId.matches('^[A-Za-z0-9]{6,40}_[1-9]$')))
         && request.resource.data.reason is string && request.resource.data.reason.size() <= 60
         && request.resource.data.details is string && request.resource.data.details.size() <= 600
         && request.resource.data.byName is string && request.resource.data.byName.size() <= 80
@@ -7258,6 +7526,76 @@ service cloud.firestore {
         && request.resource.data.kind in ['opening', 'adjust', 'sale', 'cancel', 'refused', 'return'];
       allow update: if false;
       allow delete: if isAdmin();
+    }
+
+    match /market_ads/{id} {
+      allow read: if isAdmin() || isStaff()
+        || (signedIn() && marketOn() && resource.data.status == 'active')
+        || (isMember() && resource.data.mdoc == mSess().docId);
+      allow create: if isMember() && mSubOk() && marketOn() && adSlotOk(id)
+        && request.resource.data.keys().hasOnly(['mdoc', 'seller', 'model', 'year', 'gov', 'price', 'thumb', 'status', 'featured', 'createdAt', 'updatedAt'])
+        && request.resource.data.mdoc == mSess().docId
+        && request.resource.data.status == 'pending'
+        && request.resource.data.featured == false
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.model in ['Proton Wira', 'Proton Waja', 'Proton Gen-2', 'Proton Persona', 'Proton SAGA', 'Proton Exora', 'Proton Preve']
+        && request.resource.data.year is int && request.resource.data.year >= 1985 && request.resource.data.year <= 2030
+        && adPriceOk(request.resource.data.price)
+        && request.resource.data.gov is string && request.resource.data.gov.size() <= 40
+        && request.resource.data.seller is string && request.resource.data.seller.size() <= 40
+        && request.resource.data.thumb is string && request.resource.data.thumb.size() < 80000;
+      allow update: if isAdmin() || isStaff()
+        || (isMember() && resource.data.mdoc == mSess().docId
+            && ((onlyChanged(['price', 'updatedAt']) && adPriceOk(request.resource.data.price)
+                  && resource.data.status in ['pending', 'active', 'hidden'])
+                || (onlyChanged(['status', 'updatedAt'])
+                  && ((resource.data.status in ['active', 'hidden'] && request.resource.data.status == 'sold')
+                      || (resource.data.status == 'active' && request.resource.data.status == 'hidden')
+                      || (resource.data.status == 'hidden' && request.resource.data.status == 'active'
+                          && !resource.data.get('adminHidden', false) && resource.data.expiresAt > request.time)
+                      || (resource.data.status in ['active', 'hidden'] && request.resource.data.status == 'pending'
+                          && !resource.data.get('adminHidden', false) && marketOn() && mSubOk()
+                          && resource.data.expiresAt < request.time + duration.value(3, 'd'))))));
+      allow delete: if isAdmin() || (isMember() && resource.data.mdoc == mSess().docId);
+    }
+    match /market_details/{id} {
+      allow read: if isAdmin() || isStaff()
+        || (isMember() && (id.split('_')[0] == mSess().docId
+            || (marketOn() && get(/databases/$(database)/documents/market_ads/$(id)).data.status == 'active')));
+      allow create: if isMember() && id.split('_')[0] == mSess().docId
+        && request.resource.data.keys().hasOnly(['mdoc', 'km', 'trans', 'color', 'cond', 'licence', 'desc', 'termsV', 'agreeAt'])
+        && request.resource.data.mdoc == mSess().docId
+        && request.resource.data.agreeAt == request.time
+        && request.resource.data.km is int && request.resource.data.km >= 0 && request.resource.data.km <= 999999
+        && request.resource.data.trans in ['manual', 'auto']
+        && request.resource.data.cond in ['excellent', 'good', 'fair', 'needs_work']
+        && request.resource.data.licence in ['valid', 'expired', 'none']
+        && request.resource.data.color is string && request.resource.data.color.size() <= 30
+        && request.resource.data.desc is string && request.resource.data.desc.size() <= 1500;
+      allow update: if isAdmin();
+      allow delete: if isAdmin() || (isMember() && id.split('_')[0] == mSess().docId);
+    }
+    match /market_photos/{id} {
+      allow read: if isAdmin() || isStaff()
+        || (isMember() && (id.split('_')[0] == mSess().docId
+            || (marketOn() && get(/databases/$(database)/documents/market_ads/$(id)).data.status == 'active')));
+      allow create: if isMember() && id.split('_')[0] == mSess().docId
+        && request.resource.data.keys().hasOnly(['mdoc', 'photos'])
+        && request.resource.data.mdoc == mSess().docId
+        && request.resource.data.photos is list
+        && request.resource.data.photos.size() >= 1 && request.resource.data.photos.size() <= 5;
+      allow update: if isAdmin();
+      allow delete: if isAdmin() || (isMember() && id.split('_')[0] == mSess().docId);
+    }
+    match /market_private/{id} {
+      allow read: if isAdmin() || isStaff();
+      allow create: if isMember() && id.split('_')[0] == mSess().docId
+        && request.resource.data.keys().hasOnly(['mdoc', 'licence', 'chassis'])
+        && request.resource.data.mdoc == mSess().docId
+        && request.resource.data.licence is string && request.resource.data.licence.size() < 400000
+        && request.resource.data.chassis is string && request.resource.data.chassis.matches('^[A-Z0-9]{4,6}$');
+      allow update: if isAdmin();
+      allow delete: if isAdmin() || (isMember() && id.split('_')[0] == mSess().docId);
     }
 
     match /ban_appeals/{pid} {

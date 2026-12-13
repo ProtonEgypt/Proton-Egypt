@@ -713,6 +713,51 @@ window._storeApi = {
     try { sendNotification('admin','💳 دفع طلب متجر', (m.id || '') + ' أرسل بيانات الدفع للطلب ' + id.slice(-6).toUpperCase() + ' — مرجع: ' + String(ref).slice(0,40), { type:'store_order', orderId: id }); } catch(_n) {}
   }
 };
+// ══ r21: سوق سيارات بروتون — واجهة Firestore للعضو والزائر (المرحلة 3أ: الإعلانات) ══
+// market_ads/{mdoc}_{n}: بطاقة عامة {mdoc, seller(الاسم الأول), model, year, gov, price, thumb, status, featured, createdAt, updatedAt, approvedAt, expiresAt}
+// market_details/{id}: التفاصيل (للأعضاء) · market_photos/{id}: الصور (للأعضاء) · market_private/{id}: الرخصة + آخر أرقام الشاسيه (للإدارة فقط)
+window._mktApi = {
+  features: async function() { try { await _authReady; const s = await getDoc(doc(db,'app_config','features')); return s.exists() ? s.data() : {}; } catch(e) { return {}; } },
+  cfg: async function() { try { await _authReady; const s = await getDoc(doc(db,'app_config','market')); return s.exists() ? s.data() : {}; } catch(e) { return {}; } },
+  list: async function() {
+    await _authReady;
+    const snap = await getDocs(query(collection(db,'market_ads'), where('status','==','active')));
+    const out = []; snap.forEach(function(d){ out.push(Object.assign({ id: d.id }, d.data())); }); return out;
+  },
+  mine: async function() {
+    const m = window._memberSession; if (!m || !m.docId) return [];
+    const snap = await getDocs(query(collection(db,'market_ads'), where('mdoc','==',m.docId)));
+    const out = []; snap.forEach(function(d){ out.push(Object.assign({ id: d.id }, d.data())); }); return out;
+  },
+  details: async function(id) { const s = await getDoc(doc(db,'market_details',id)); return s.exists() ? s.data() : null; },
+  photos: async function(id) { try { const s = await getDoc(doc(db,'market_photos',id)); return s.exists() ? (s.data().photos || []) : []; } catch(e) { return []; } },
+  post: async function(id, ad, det, photos, priv) {
+    const m = window._memberSession; if (!m || !m.docId) throw new Error('login');
+    const b = writeBatch(db);
+    b.set(doc(db,'market_ads',id), Object.assign({}, ad, { mdoc: m.docId, status: 'pending', featured: false, createdAt: serverTimestamp(), updatedAt: serverTimestamp() }));
+    b.set(doc(db,'market_details',id), Object.assign({}, det, { mdoc: m.docId, agreeAt: serverTimestamp() }));
+    b.set(doc(db,'market_photos',id), { mdoc: m.docId, photos: photos });
+    b.set(doc(db,'market_private',id), Object.assign({}, priv, { mdoc: m.docId }));
+    await b.commit();
+    try { sendNotification('admin','🚗 إعلان سيارة جديد للمراجعة', m.id + ' — ' + ad.model + ' ' + ad.year + ' — ' + ad.price + ' ج.م', { type:'market_ad', adId: id }); } catch(_n) {}
+  },
+  setStatus: async function(id, st) {
+    await updateDoc(doc(db,'market_ads',id), { status: st, updatedAt: serverTimestamp() });
+    if (st === 'pending') { const m = window._memberSession || {}; try { sendNotification('admin','🔄 طلب تجديد إعلان سيارة', (m.id || '') + ' — ' + id, { type:'market_ad', adId: id }); } catch(_n) {} }
+  },
+  setPrice: async function(id, p) { await updateDoc(doc(db,'market_ads',id), { price: p, updatedAt: serverTimestamp() }); },
+  remove: async function(id) {
+    const b = writeBatch(db);
+    ['market_photos','market_details','market_private','market_ads'].forEach(function(c){ b.delete(doc(db,c,id)); });
+    await b.commit();
+  },
+  report: async function(id, reason, details) {
+    const m = window._memberSession; if (!m) throw new Error('login');
+    await addDoc(collection(db,'reports'), { byKind:'member', byPid: m.id, byName: String(m.name || '').slice(0,80), targetKind:'ad', targetId: id,
+      reason: String(reason).slice(0,60), details: String(details || '').slice(0,600), status:'open', createdAt: serverTimestamp() });
+    try { sendNotification('admin','🚩 إبلاغ عن إعلان سيارة', m.id + ' — ' + id + ' — ' + reason, { type:'report' }); } catch(_n) {}
+  }
+};
 
 // r16: اعتراض الحساب المحظور (بدون جلسة — القواعد تتحقق من الحظر وكلمة المرور) + رقم واتساب الإدارة
 window._submitAppeal = async function(c, text, atype) {
@@ -765,6 +810,7 @@ window.openMemberDashboard = async function(fromLogin) {
   try { window._applyDeletionUI(); } catch(_du) {}
   try { window._loadMemberSub(); } catch(_ms) {}
   try { window._mstInitTab && window._mstInitTab(); } catch(_st) {}
+  try { window._mktInitTab && window._mktInitTab(); } catch(_mk) {}
   // load offers
   await window.loadMemberDashOffers();
   // load ratings state
@@ -785,6 +831,7 @@ window.switchMemberDash = function(sectionId, btn) {
   if (sectionId === 'mdash-calc') { window.calcInitV2 && window.calcInitV2(); }
   if (sectionId === 'mdash-card') { window.renderMemberCard && window.renderMemberCard(); }
   if (sectionId === 'mdash-store') { var _sd = document.getElementById('mdash-store-dot'); if (_sd) _sd.style.display = 'none'; window._mstLoad && window._mstLoad().then(function(){ if (window._mstPendingOrders) { window._mstPendingOrders = false; window._mstView('orders'); } }); }
+  if (sectionId === 'mdash-market') { window._mktLoad && window._mktLoad(false); }
   if (sectionId === 'mdash-orderstatus') {
     document.getElementById('mdash-os-input').value = '';
     document.getElementById('mdash-os-result').style.display = 'none';
@@ -1713,6 +1760,7 @@ body::before{content:'';position:fixed;inset:0;background-image:linear-gradient(
   <button class="tab-btn" onclick="switchTab('inquiry',this)"><span class="tb-ic">🔍</span><span class="tb-tx">استعلام طلب</span></button>
   <button class="tab-btn" onclick="switchTab('vendors-dir',this);loadVendorsDirectory()"><span class="tb-ic">🏪</span><span class="tb-tx">دليل التجار</span></button>
 </div>
+<button id="mkt-pub-btn" style="display:none" onclick="switchTab('market',null);window._mktLoad&&window._mktLoad(true)">🚗 سوق سيارات بروتون — تصفّح السيارات المعروضة</button>
 <!-- TAB: طلب عضوية -->
 <div class="tab-section active" id="tab-apply">
   <!-- Welcome Card -->
@@ -1899,6 +1947,7 @@ body::before{content:'';position:fixed;inset:0;background-image:linear-gradient(
       <button class="tab-btn" id="mdash-tab-ratings-btn" onclick="window.switchMemberDash('mdash-ratings',this)"><span class="tb-ic">⭐</span><span class="tb-tx">التقييم</span></button>
       <button class="tab-btn" id="mdash-tab-calc-btn" onclick="window.switchMemberDash('mdash-calc',this);window.calcCheckNotif()"><span class="tb-ic">🔧</span><span class="tb-tx">الصيانة</span></button>
       <button class="tab-btn" id="mdash-tab-store-btn" style="display:none" onclick="window.switchMemberDash('mdash-store',this)"><span class="tb-ic">🛒</span><span class="tb-tx">المتجر</span><span class="tb-dot" id="mdash-store-dot"></span></button>
+      <button class="tab-btn" id="mdash-tab-market-btn" style="display:none" onclick="window.switchMemberDash('mdash-market',this)"><span class="tb-ic">🚗</span><span class="tb-tx">السوق</span></button>
       <button class="tab-btn tab-span-2" id="mdash-tab-settings-btn" onclick="window.switchMemberDash('mdash-settings',this)"><span class="tb-ic">⚙️</span><span class="tb-tx">الإعدادات</span><span class="tb-dot" id="mdash-settings-dot"></span></button>
     </div>
     <!-- العروض -->
@@ -1914,6 +1963,8 @@ body::before{content:'';position:fixed;inset:0;background-image:linear-gradient(
     </div>
     <!-- r17: متجر قطع الغيار -->
     <div id="mdash-store" class="mdash-section" style="display:none"><div id="mst-root"></div></div>
+    <!-- r21: سوق سيارات بروتون -->
+    <div id="mdash-market" class="mdash-section" style="display:none"><div id="mkt-root"></div></div>
     <!-- حالة طلب الاستفادة -->
     <div id="mdash-orderstatus" class="mdash-section" style="display:none">
       <div class="card-box">
@@ -2226,6 +2277,7 @@ body::before{content:'';position:fixed;inset:0;background-image:linear-gradient(
   </div>
 </div>
 <!-- TAB: دليل التجار -->
+<div class="tab-section" id="tab-market"><div id="mkt-pub-root" style="padding:0 14px"></div></div>
 <div class="tab-section" id="tab-vendors-dir">
   <div style="padding:16px 0;">
 
@@ -3795,6 +3847,7 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
     var on = !!f.store;
     btn.style.display = on ? '' : 'none';
     if (set) set.classList.toggle('tab-span-2', !on);
+    window._mdashFix && window._mdashFix();
   };
 })();
 </script>
@@ -4270,5 +4323,265 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
   };
 })();
 </script>
+<script>
+// ══ r21: سوق سيارات بروتون — واجهة العضو والزائر (المرحلة 3أ) ══
+// الزائر: يرى الصورة الرئيسية + الموديل + السنة + المحافظة + السعر فقط. العضو: التفاصيل والصور والإبلاغ والإعلان عن سيارته.
+(function(){
+  var MODELS = [['Proton Wira',1993,2009],['Proton Waja',2000,2011],['Proton Gen-2',2006,2016],['Proton Persona',2007,2023],['Proton SAGA',1985,2026],['Proton Exora',2009,2023],['Proton Preve',2012,2019]];
+  var GOVS = ['القاهرة','الجيزة','الإسكندرية','القليوبية','الشرقية','الدقهلية','الغربية','المنوفية','البحيرة','كفر الشيخ','دمياط','بورسعيد','الإسماعيلية','السويس','الفيوم','بني سويف','المنيا','أسيوط','سوهاج','قنا','الأقصر','أسوان','البحر الأحمر','مطروح','الوادي الجديد','شمال سيناء','جنوب سيناء'];
+  var TRANS = { manual:'مانيوال', auto:'أوتوماتيك' };
+  var COND = { excellent:'ممتازة', good:'جيدة جداً', fair:'جيدة', needs_work:'تحتاج صيانة' };
+  var LIC = { valid:'سارية', expired:'منتهية', none:'بدون رخصة' };
+  var REPORT = ['بيانات غير صحيحة','صور غير حقيقية','السيارة ليست بروتون','إعلان مكرر','احتيال أو نصب','أخرى'];
+  var M = { ads: [], mine: [], cfg: {}, view: 'browse', flt: { model: '', gov: '', sort: 'new' }, pub: false };
+  function _e(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#x27;'}[c]; }); }
+  function $(id){ return document.getElementById(id); }
+  function toast(m, t){ try { window.showToast(m, t); } catch(e) {} }
+  function money(n){ return (Number(n) || 0).toLocaleString('ar-EG') + ' ج.م'; }
+  function ms(v){ if (!v) return 0; if (v.toMillis) return v.toMillis(); if (v.seconds) return v.seconds * 1000; var t = new Date(v).getTime(); return isNaN(t) ? 0 : t; }
+  function dstr(v){ var t = ms(v); return t ? new Date(t).toLocaleDateString('ar-EG') : ''; }
+  function slots(){ var m = window._memberSession || {}; return (parseInt(M.cfg.adSlots) >= 0 && M.cfg.adSlots !== undefined ? parseInt(M.cfg.adSlots) : 2) + (parseInt(m.adExtra) || 0); }
+  function days(){ return parseInt(M.cfg.adDays) || 30; }
+  function live(a){ return a.status === 'active' && ms(a.expiresAt) > Date.now(); }
+  function sheet(html){
+    var o = $('mkt-sheet');
+    if (!o) { o = document.createElement('div'); o.id = 'mkt-sheet'; o.className = 'modal-overlay'; o.style.cssText = 'padding:0;align-items:flex-end;z-index:9000';
+      o.addEventListener('click', function(e){ if (e.target === o) window._mktClose(); }); document.body.appendChild(o); }
+    o.innerHTML = '<div class="mst-sheet"><div class="mst-grab"></div><button class="mst-x" onclick="window._mktClose()">✕</button>' + html + '</div>';
+    o.style.display = 'flex';
+  }
+  window._mktClose = function(){ var o = $('mkt-sheet'); if (o) o.style.display = 'none'; };
+  function root(){ return M.pub ? $('mkt-pub-root') : $('mkt-root'); }
+
+  // ── التحميل ──
+  window._mktLoad = async function(pub){
+    M.pub = !!pub; var R = root(); if (!R) return;
+    R.innerHTML = '<div class="mst-empty">⏳ جارٍ التحميل…</div>';
+    try {
+      var r = await Promise.all([window._mktApi.list(), window._mktApi.cfg()]);
+      M.ads = r[0].filter(live); M.cfg = r[1] || {};
+      if (!M.pub) M.mine = await window._mktApi.mine();
+    } catch(e) { R.innerHTML = '<div class="mst-empty">تعذّر تحميل السوق — حاول لاحقاً</div>'; return; }
+    render();
+  };
+  window._mktView = function(v){ M.view = v; render(); };
+  function render(){
+    var R = root(); if (!R) return;
+    var seg = M.pub ? '' : '<div class="mkt-seg"><button class="' + (M.view === 'browse' ? 'on' : '') + '" onclick="window._mktView(\'browse\')">🚗 السيارات المعروضة</button><button class="' + (M.view === 'mine' ? 'on' : '') + '" onclick="window._mktView(\'mine\')">📋 إعلاناتي <i>' + M.mine.length + '</i></button></div>';
+    R.innerHTML = seg + (M.view === 'mine' && !M.pub ? mineHtml() : browseHtml());
+  }
+  function browseHtml(){
+    var f = M.flt;
+    var list = M.ads.filter(function(a){ return (!f.model || a.model === f.model) && (!f.gov || a.gov === f.gov); });
+    list.sort(function(a, b){
+      if (!!b.featured !== !!a.featured) return b.featured ? 1 : -1;
+      if (f.sort === 'low') return a.price - b.price; if (f.sort === 'high') return b.price - a.price;
+      return ms(b.approvedAt || b.createdAt) - ms(a.approvedAt || a.createdAt);
+    });
+    var h = (M.pub ? '<div class="mkt-pubnote">🔒 التفاصيل والصور والتفاوض متاحة للأعضاء المشتركين فقط — <a onclick="switchTab(\'member-login\',document.getElementById(\'member-login-tab-btn\'))">سجّل الدخول</a> أو <a onclick="switchTab(\'apply\',document.querySelector(\'.tabs-grid .tab-btn\'))">اطلب العضوية</a></div>'
+          : '<button class="submit-btn mkt-post" onclick="window._mktPostOpen()">➕ أعلن عن سيارتك</button>')
+      + '<div class="mst-cats"><button class="' + (!f.model ? 'on' : '') + '" onclick="window._mktF(\'model\',\'\')">الكل</button>' + MODELS.map(function(x){ return '<button class="' + (f.model === x[0] ? 'on' : '') + '" onclick="window._mktF(\'model\',\'' + x[0] + '\')">' + x[0].replace('Proton ', '') + '</button>'; }).join('') + '</div>'
+      + '<div class="mkt-tools"><select onchange="window._mktF(\'gov\',this.value)"><option value="">كل المحافظات</option>' + GOVS.map(function(g){ return '<option' + (f.gov === g ? ' selected' : '') + '>' + g + '</option>'; }).join('') + '</select>'
+      + '<select onchange="window._mktF(\'sort\',this.value)"><option value="new"' + (f.sort === 'new' ? ' selected' : '') + '>الأحدث</option><option value="low"' + (f.sort === 'low' ? ' selected' : '') + '>السعر: الأقل</option><option value="high"' + (f.sort === 'high' ? ' selected' : '') + '>السعر: الأعلى</option></select></div>';
+    if (!list.length) return h + '<div class="mst-empty">لا توجد سيارات معروضة' + (f.model || f.gov ? ' بهذا الاختيار' : ' حالياً') + '</div>';
+    return h + '<div class="mst-grid">' + list.map(function(a){
+      return '<div class="mst-card" onclick="window._mktOpen(\'' + _e(a.id) + '\')"><div class="mst-img">' + (a.thumb ? '<img src="' + _e(a.thumb) + '" alt="" loading="lazy">' : '<div class="mst-noimg">🚗</div>') + (a.featured ? '<span class="mkt-feat">⭐ مميز</span>' : '') + '</div>'
+        + '<div class="mst-cb"><div class="mst-cname">' + _e(a.model) + ' ' + _e(a.year) + '</div><div class="mkt-gov">📍 ' + _e(a.gov) + '</div><div class="mst-cprice">' + money(a.price) + '</div></div></div>';
+    }).join('') + '</div>';
+  }
+  window._mktF = function(k, v){ M.flt[k] = v; render(); };
+
+  // ── تفاصيل الإعلان ──
+  window._mktOpen = async function(id){
+    var a = M.ads.find(function(x){ return x.id === id; }) || M.mine.find(function(x){ return x.id === id; }); if (!a) return;
+    var head = '<div class="mst-dimg" id="mkt-gal">' + (a.thumb ? '<img src="' + _e(a.thumb) + '" alt="">' : '<div class="mst-noimg big">🚗</div>') + '</div>'
+      + '<div class="mst-dname">' + _e(a.model) + ' ' + _e(a.year) + '</div><div class="mst-dprice">' + money(a.price) + '</div><div class="mst-dmeta">📍 ' + _e(a.gov) + '</div>';
+    if (M.pub || !window._memberSession) {
+      sheet(head + '<div class="mkt-pubnote">🔒 لرؤية الصور والتفاصيل الكاملة والتفاوض على السعر يجب أن تكون <b>عضواً مشتركاً</b>.</div>'
+        + '<button class="submit-btn" onclick="window._mktClose();switchTab(\'member-login\',document.getElementById(\'member-login-tab-btn\'))">🔐 تسجيل الدخول</button>'
+        + '<button class="submit-btn mkt-sec" onclick="window._mktClose();switchTab(\'apply\',document.querySelector(\'.tabs-grid .tab-btn\'))">📝 طلب عضوية</button>');
+      return;
+    }
+    sheet(head + '<div class="mst-empty" id="mkt-det">⏳ جارٍ تحميل التفاصيل…</div>');
+    var d = null, ph = [];
+    try { var r = await Promise.all([window._mktApi.details(id), window._mktApi.photos(id)]); d = r[0]; ph = r[1]; } catch(e) {}
+    var own = a.mdoc === (window._memberSession || {}).docId;
+    var box = $('mkt-det'); if (!box) return;
+    if (!d) { box.textContent = 'تعذّر تحميل التفاصيل'; return; }
+    if (ph.length) $('mkt-gal').innerHTML = '<div class="mkt-gal">' + ph.map(function(p){ return '<img src="' + _e(p) + '" alt="">'; }).join('') + '</div>' + (ph.length > 1 ? '<div class="mkt-galn">↔ ' + ph.length + ' صور</div>' : '');
+    box.className = ''; box.innerHTML = '<div class="mkt-specs">'
+      + [['📅 سنة الصنع', a.year], ['🛣️ الكيلومترات', (Number(d.km) || 0).toLocaleString('ar-EG') + ' كم'], ['⚙️ ناقل الحركة', TRANS[d.trans] || ''], ['🎨 اللون', d.color], ['🔧 الحالة', COND[d.cond] || ''], ['📄 الرخصة', LIC[d.licence] || ''], ['📍 المحافظة', a.gov], ['👤 البائع', a.seller]]
+          .map(function(x){ return '<div><span>' + x[0] + '</span><b>' + _e(x[1]) + '</b></div>'; }).join('') + '</div>'
+      + (d.desc ? '<div class="mst-ddesc">' + _e(d.desc) + '</div>' : '')
+      + '<div class="mkt-warn">⚠️ التطبيق وسيط عرض فقط ولا يتحمل مسؤولية الاتفاق أو الدفع. عاين السيارة جيداً وتأكد من الأوراق الرسمية قبل أي دفع. إخفاء عيب جوهري أو أي مخالفة يُبلَّغ عنها = إيقاف نهائي للعضوية.</div>'
+      + '<div class="mst-dmeta">🕒 منشور ' + dstr(a.approvedAt) + ' · ينتهي ' + dstr(a.expiresAt) + '</div>'
+      + (own ? '<div class="mkt-pubnote">هذا إعلانك</div>'
+             : '<button class="submit-btn" disabled style="opacity:.55">💬 التفاوض على السعر — يُتاح في المرحلة القادمة</button>'
+               + '<button class="submit-btn mkt-sec" onclick="window._mktReport(\'' + _e(id) + '\')">🚩 إبلاغ عن الإعلان</button>');
+  };
+  window._mktReport = function(id){
+    sheet('<div class="mst-dname">🚩 إبلاغ عن إعلان</div><div class="mst-form"><label>السبب</label><select id="mkt-rr">' + REPORT.map(function(r){ return '<option>' + r + '</option>'; }).join('') + '</select>'
+      + '<label>التفاصيل</label><textarea id="mkt-rd" rows="3" maxlength="600" placeholder="اشرح المشكلة باختصار"></textarea>'
+      + '<button class="submit-btn" id="mkt-rs" onclick="window._mktReportSend(\'' + _e(id) + '\')">📨 إرسال البلاغ</button></div>');
+  };
+  window._mktReportSend = async function(id){
+    var b = $('mkt-rs'); b.disabled = true;
+    try { await window._mktApi.report(id, $('mkt-rr').value, $('mkt-rd').value.trim()); window._mktClose(); toast('✅ تم إرسال البلاغ للإدارة'); }
+    catch(e) { b.disabled = false; toast('⚠️ تعذّر إرسال البلاغ', 'error'); }
+  };
+
+  // ── إعلاناتي ──
+  var ST = { pending:['⏳ قيد المراجعة','#F5A623'], active:['✅ منشور','#2ecc71'], hidden:['🙈 مخفي','#aaa'], sold:['🤝 تم البيع','#64B4FF'], rejected:['⛔ مرفوض','#e57373'] };
+  function mineHtml(){
+    var n = slots(), used = M.mine.length;
+    var h = '<div class="mkt-slots">📋 إعلاناتك: <b>' + used + '</b> من <b>' + n + '</b> متاحة — مدة الإعلان ' + days() + ' يوماً بعد الموافقة. ' + (used >= n ? 'احذف إعلاناً منتهياً أو مُباعاً لإضافة جديد، أو تواصل مع الإدارة لإعلان إضافي.' : '') + '</div>';
+    if (used < n) h += '<button class="submit-btn mkt-post" onclick="window._mktPostOpen()">➕ أعلن عن سيارتك</button>';
+    if (!used) return h + '<div class="mst-empty">لم تنشر أي إعلان بعد</div>';
+    return h + M.mine.sort(function(a, b){ return ms(b.createdAt) - ms(a.createdAt); }).map(function(a){
+      var exp = a.status === 'active' || a.status === 'hidden' ? ms(a.expiresAt) : 0, expired = exp && exp <= Date.now(), soon = exp && exp - Date.now() < 3 * 86400000;
+      var st = expired ? ['⌛ انتهت مدة الإعلان','#e5a54b'] : (ST[a.status] || [a.status,'#ccc']), J = _e(a.id), acts = '';
+      if (a.status === 'active' && !expired) acts += '<button onclick="window._mktSt(\'' + J + '\',\'sold\')">🤝 تم البيع</button><button onclick="window._mktSt(\'' + J + '\',\'hidden\')">🙈 إخفاء</button>';
+      if (a.status === 'hidden' && !expired && !a.adminHidden) acts += '<button onclick="window._mktSt(\'' + J + '\',\'active\')">👁️ إظهار</button>';
+      if ((a.status === 'active' || a.status === 'hidden') && soon && !a.adminHidden) acts += '<button onclick="window._mktSt(\'' + J + '\',\'pending\')">🔄 تجديد</button>';
+      if (['pending','active','hidden'].indexOf(a.status) >= 0 && !expired) acts += '<button onclick="window._mktPrice(\'' + J + '\')">✏️ السعر</button>';
+      acts += '<button class="del" onclick="window._mktDel(\'' + J + '\')">🗑️ حذف</button>';
+      return '<div class="mkt-mine"><div class="mkt-mine-top">' + (a.thumb ? '<img src="' + _e(a.thumb) + '" alt="">' : '<div class="mst-noimg">🚗</div>')
+        + '<div><b>' + _e(a.model) + ' ' + _e(a.year) + '</b><div class="mst-cprice">' + money(a.price) + '</div><div style="color:' + st[1] + ';font-size:12.5px;font-weight:800">' + st[0] + '</div>'
+        + (a.status === 'active' && !expired ? '<small>حتى ' + dstr(a.expiresAt) + '</small>' : '') + (a.adminHidden ? '<small style="color:#e57373">أخفته الإدارة</small>' : '') + '</div></div>'
+        + (a.status === 'rejected' && a.rejectReason ? '<div class="mkt-warn" style="margin:8px 0 0">سبب الرفض: ' + _e(a.rejectReason) + '</div>' : '')
+        + '<div class="mkt-acts">' + acts + '</div></div>';
+    }).join('');
+  }
+  window._mktSt = async function(id, st){
+    var msg = { sold:'تأكيد بيع السيارة؟ سيُرفع الإعلان من السوق.', hidden:'إخفاء الإعلان مؤقتاً من السوق؟', active:'إظهار الإعلان مرة أخرى؟', pending:'إرسال طلب تجديد الإعلان للمراجعة؟' }[st];
+    if (!confirm(msg)) return;
+    try { await window._mktApi.setStatus(id, st); toast('✅ تم'); window._mktLoad(false); M.view = 'mine'; }
+    catch(e) { toast('⚠️ تعذّر التنفيذ', 'error'); }
+  };
+  window._mktPrice = async function(id){
+    var a = M.mine.find(function(x){ return x.id === id; }); if (!a) return;
+    var v = prompt('السعر الجديد بالجنيه:', a.price); if (v === null) return;
+    var p = parseInt(String(v).replace(/\D/g, '')); if (!(p >= 10000 && p <= 20000000)) { toast('⚠️ السعر بين 10,000 و 20,000,000 ج.م', 'error'); return; }
+    try { await window._mktApi.setPrice(id, p); toast('✅ تم تعديل السعر'); window._mktLoad(false); M.view = 'mine'; } catch(e) { toast('⚠️ تعذّر التعديل', 'error'); }
+  };
+  window._mktDel = async function(id){
+    if (!confirm('حذف الإعلان نهائياً مع صوره؟ لا يمكن التراجع.')) return;
+    try { await window._mktApi.remove(id); toast('🗑️ تم الحذف'); M.view = 'mine'; window._mktLoad(false); } catch(e) { toast('⚠️ تعذّر الحذف', 'error'); }
+  };
+
+  // ── نموذج الإعلان ──
+  var P = { photos: [], lic: '' };
+  window._mktPostOpen = function(){
+    var m = window._memberSession; if (!m) return;
+    if (window._memberSubExpired && window._memberSubExpired()) { toast('⛔ الإعلان متاح للأعضاء أصحاب الاشتراك الساري فقط — جدّد اشتراكك من الإعدادات', 'error'); return; }
+    var free = freeSlot(); if (!free) { toast('⚠️ وصلت للحد الأقصى من الإعلانات (' + slots() + ')', 'error'); return; }
+    P = { photos: [], lic: '' };
+    var y = new Date().getFullYear();
+    sheet('<div class="mst-dname">🚗 أعلن عن سيارتك</div><div class="mst-form">'
+      + '<label>الموديل *</label><select id="mkp-model" onchange="window._mktYears()"><option value="">— اختر —</option>' + MODELS.map(function(x){ return '<option>' + x[0] + '</option>'; }).join('') + '</select>'
+      + '<div class="mkt-two"><div><label>سنة الصنع *</label><select id="mkp-year"><option value="">—</option></select></div><div><label>الكيلومترات *</label><input id="mkp-km" type="number" inputmode="numeric" min="0" max="999999"></div></div>'
+      + '<div class="mkt-two"><div><label>ناقل الحركة *</label><select id="mkp-trans"><option value="manual">مانيوال</option><option value="auto">أوتوماتيك</option></select></div><div><label>اللون *</label><input id="mkp-color" maxlength="30"></div></div>'
+      + '<div class="mkt-two"><div><label>الحالة العامة *</label><select id="mkp-cond">' + Object.keys(COND).map(function(k){ return '<option value="' + k + '">' + COND[k] + '</option>'; }).join('') + '</select></div><div><label>الرخصة *</label><select id="mkp-lic">' + Object.keys(LIC).map(function(k){ return '<option value="' + k + '">' + LIC[k] + '</option>'; }).join('') + '</select></div></div>'
+      + '<div class="mkt-two"><div><label>المحافظة *</label><select id="mkp-gov"><option value="">—</option>' + GOVS.map(function(g){ return '<option>' + g + '</option>'; }).join('') + '</select></div><div><label>السعر (ج.م) *</label><input id="mkp-price" type="number" inputmode="numeric" min="10000"></div></div>'
+      + '<label>الوصف (العيوب والمميزات والصيانات) *</label><textarea id="mkp-desc" rows="4" maxlength="1500" placeholder="اذكر بصدق أي عيوب أو حوادث أو دهانات، وآخر صيانة"></textarea>'
+      + '<label>صور السيارة * (من 1 إلى 5 — الأولى هي الرئيسية)</label><div id="mkp-ph" class="mkt-ph"></div><label class="mkt-pick">📷 إضافة صور<input type="file" accept="image/*" multiple style="display:none" onchange="window._mktPick(this)"></label>'
+      + '<div class="mkt-priv"><b>🔒 للتحقق من الإدارة فقط (لا يظهر لأحد)</b><label>صورة رخصة السيارة *</label><div id="mkp-licprev" class="mkt-ph"></div><label class="mkt-pick">📄 صورة الرخصة<input type="file" accept="image/*" style="display:none" onchange="window._mktPickLic(this)"></label>'
+      + '<label>آخر 4 إلى 6 أرقام/حروف من رقم الشاسيه *</label><input id="mkp-chs" maxlength="6" dir="ltr" placeholder="مثال: 123456"></div>'
+      + '<div class="mkt-warn">⚠️ أتعهد بأن السيارة ملكي وأن البيانات والصور حقيقية وحديثة. <b>إخفاء أي عيب جوهري أو أي مخالفة يُبلَّغ عنها يؤدي إلى إيقاف العضوية نهائياً.</b> التطبيق وسيط عرض فقط.</div>'
+      + '<label class="mst-agree"><input type="checkbox" id="mkp-agree"> أوافق على القواعد والتعليمات والتعهد أعلاه</label>'
+      + '<div id="mkp-err" class="mst-err"></div><button class="submit-btn" id="mkp-send" onclick="window._mktPostSend()">📨 إرسال الإعلان للمراجعة</button></div>');
+  };
+  function freeSlot(){ var md = (window._memberSession || {}).docId, used = {}; M.mine.forEach(function(a){ used[a.id] = 1; }); for (var i = 1; i <= Math.min(9, slots()); i++) { if (!used[md + '_' + i]) return md + '_' + i; } return null; }
+  window._mktYears = function(){
+    var x = MODELS.filter(function(m){ return m[0] === $('mkp-model').value; })[0], s = $('mkp-year'); if (!x) { s.innerHTML = '<option value="">—</option>'; return; }
+    var o = '<option value="">—</option>'; for (var y = x[2]; y >= x[1]; y--) o += '<option>' + y + '</option>'; s.innerHTML = o;
+  };
+  function readF(f){ return new Promise(function(res, rej){ var r = new FileReader(); r.onload = function(){ res(r.result); }; r.onerror = rej; r.readAsDataURL(f); }); }
+  async function fit(b64, widths, max){ var out = ''; for (var i = 0; i < widths.length; i++) { out = await compressImage(b64, widths[i]); if (out.length < max) return out; } return out.length < max ? out : ''; }
+  window._mktPick = async function(inp){
+    var fs = Array.prototype.slice.call(inp.files || []).slice(0, 5 - P.photos.length);
+    for (var i = 0; i < fs.length; i++) { try { var p = await fit(await readF(fs[i]), [1000, 850, 700, 560], 170000); if (p) P.photos.push(p); } catch(e) {} }
+    inp.value = ''; drawPh();
+  };
+  window._mktDelPh = function(i){ P.photos.splice(i, 1); drawPh(); };
+  function drawPh(){ var b = $('mkp-ph'); if (b) b.innerHTML = P.photos.map(function(p, i){ return '<div><img src="' + p + '" alt="">' + (i === 0 ? '<i>الرئيسية</i>' : '') + '<button onclick="window._mktDelPh(' + i + ')">✕</button></div>'; }).join(''); }
+  window._mktPickLic = async function(inp){ var f = inp.files && inp.files[0]; if (!f) return; try { P.lic = await fit(await readF(f), [1100, 900, 700], 300000); } catch(e) {} inp.value = ''; var b = $('mkp-licprev'); if (b) b.innerHTML = P.lic ? '<div><img src="' + P.lic + '" alt=""></div>' : ''; };
+  window._mktPostSend = async function(){
+    var e = $('mkp-err'), say = function(m){ e.textContent = m; e.style.display = m ? 'block' : 'none'; };
+    var g = function(id){ return String(($(id) || {}).value || '').trim(); };
+    var model = g('mkp-model'), year = parseInt(g('mkp-year')), km = parseInt(g('mkp-km')), price = parseInt(g('mkp-price')), color = g('mkp-color'), desc = g('mkp-desc'), gov = g('mkp-gov'), chs = g('mkp-chs').toUpperCase();
+    if (!model || !year) return say('⚠️ اختر الموديل وسنة الصنع');
+    if (!(km >= 0 && km <= 999999)) return say('⚠️ اكتب الكيلومترات');
+    if (color.length < 2) return say('⚠️ اكتب اللون');
+    if (!gov) return say('⚠️ اختر المحافظة');
+    if (!(price >= 10000 && price <= 20000000)) return say('⚠️ السعر بين 10,000 و 20,000,000 ج.م');
+    if (desc.length < 20) return say('⚠️ اكتب وصفاً لا يقل عن 20 حرفاً (العيوب والمميزات)');
+    if (!P.photos.length) return say('⚠️ أضف صورة واحدة على الأقل للسيارة');
+    if (!P.lic) return say('⚠️ أضف صورة رخصة السيارة (للإدارة فقط)');
+    if (!/^[A-Z0-9]{4,6}$/.test(chs)) return say('⚠️ اكتب آخر 4 إلى 6 أرقام/حروف من الشاسيه');
+    if (!$('mkp-agree').checked) return say('⚠️ يجب الموافقة على القواعد والتعهد');
+    var id = freeSlot(); if (!id) return say('⚠️ وصلت للحد الأقصى من الإعلانات');
+    var b = $('mkp-send'); b.disabled = true; b.textContent = '⏳ جارٍ رفع الإعلان…'; say('');
+    try {
+      var thumb = await fit(P.photos[0], [360, 300, 240], 60000);
+      var m = window._memberSession;
+      await window._mktApi.post(id,
+        { seller: String(m.name || '').trim().split(/\s+/)[0].slice(0, 40), model: model, year: year, gov: gov, price: price, thumb: thumb },
+        { km: km, trans: g('mkp-trans'), color: color.slice(0, 30), cond: g('mkp-cond'), licence: g('mkp-lic'), desc: desc.slice(0, 1500), termsV: 1 },
+        P.photos, { licence: P.lic, chassis: chs });
+      window._mktClose(); toast('✅ تم إرسال إعلانك للمراجعة — سيُنشر بعد موافقة الإدارة'); M.view = 'mine'; window._mktLoad(false);
+    } catch(err) {
+      b.disabled = false; b.textContent = '📨 إرسال الإعلان للمراجعة';
+      say(/permission/i.test(String(err && (err.code || err.message))) ? '⛔ لا يمكن النشر — تأكد أن اشتراكك ساري وأن السوق مفعّل، أو أنك لم تتجاوز عدد الإعلانات' : '⚠️ تعذّر رفع الإعلان — قد تكون الصور كبيرة، جرّب صوراً أقل');
+    }
+  };
+
+  // ── إظهار التبويب حسب مفتاح التشغيل ──
+  window._mktInitTab = async function(){
+    var f = {}; try { f = await window._mktApi.features(); } catch(e) {}
+    var on = !!f.market, btn = $('mdash-tab-market-btn'), pb = $('mkt-pub-btn');
+    if (btn) btn.style.display = on ? '' : 'none';
+    if (pb) pb.style.display = on ? '' : 'none';
+    window._mdashFix && window._mdashFix();
+  };
+  // عمود زر الإعدادات يكمل صف التبويبات أياً كان عدد التبويبات الظاهرة
+  window._mdashFix = function(){
+    var set = $('mdash-tab-settings-btn'); if (!set) return;
+    var n = Array.prototype.slice.call(document.querySelectorAll('.mdash-tabs .tab-btn')).filter(function(b){ return b !== set && b.style.display !== 'none'; }).length;
+    set.classList.remove('tab-span-2'); var sp = 4 - (n % 4); set.style.gridColumn = 'span ' + sp;
+  };
+  try { document.addEventListener('DOMContentLoaded', function(){ setTimeout(function(){ window._mktInitTab(); }, 1500); }); } catch(e) {}
+})();
+</script>
+<style>
+.mkt-seg{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:12px}
+.mkt-seg button{padding:11px 4px;border-radius:13px;border:1px solid rgba(201,168,76,.2);background:rgba(201,168,76,.04);color:var(--text-muted);font-family:'Cairo',sans-serif;font-size:13px;font-weight:800;cursor:pointer}
+.mkt-seg button.on{background:rgba(201,168,76,.16);border-color:rgba(201,168,76,.5);color:#E2C472}.mkt-seg i{font-style:normal;opacity:.7}
+.mkt-post{margin:0 0 12px !important}.mkt-sec{background:transparent !important;border:1px solid rgba(201,168,76,.45) !important;color:#E2C472 !important;margin-top:8px !important}
+.mkt-tools{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+.mkt-tools select{padding:10px;border-radius:12px;border:1px solid rgba(201,168,76,.25);background:#0e0e12;color:#fff;font-family:'Cairo',sans-serif;font-size:12.5px}
+.mkt-gov{font-size:11.5px;color:#aaa}.mkt-feat{position:absolute;top:6px;right:6px;background:linear-gradient(135deg,#9A7A32,#C9A84C);color:#111;font-size:10.5px;font-weight:900;padding:3px 8px;border-radius:10px}
+.mkt-pubnote{background:rgba(100,180,255,.08);border:1px solid rgba(100,180,255,.3);color:#cfe6ff;border-radius:12px;padding:10px 12px;font-size:12.5px;line-height:1.8;margin-bottom:12px}
+.mkt-pubnote a{color:#E2C472;font-weight:800;cursor:pointer;text-decoration:underline}
+.mkt-warn{background:rgba(229,115,115,.08);border:1px solid rgba(229,115,115,.35);color:#ffb4a8;border-radius:12px;padding:10px 12px;font-size:12px;line-height:1.8;margin:10px 0}
+.mkt-specs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}.mkt-specs div{background:rgba(255,255,255,.04);border:1px solid rgba(201,168,76,.15);border-radius:10px;padding:7px 10px}
+.mkt-specs span{display:block;font-size:11px;color:#aaa}.mkt-specs b{font-size:13px;color:#fff}
+.mkt-gal{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:6px;scrollbar-width:none}.mkt-gal::-webkit-scrollbar{display:none}
+.mkt-gal img{flex:0 0 100%;width:100%;max-height:300px;object-fit:cover;scroll-snap-align:center;border-radius:12px}.mkt-galn{text-align:center;font-size:11px;color:#aaa;margin-top:4px}
+.mkt-slots{font-size:12.5px;color:#ddd;background:rgba(201,168,76,.06);border:1px solid rgba(201,168,76,.22);border-radius:12px;padding:10px 12px;line-height:1.8;margin-bottom:10px}
+.mkt-mine{background:linear-gradient(160deg,#171717,#0e0e0e);border:1px solid rgba(201,168,76,.16);border-radius:16px;padding:10px;margin-bottom:10px}
+.mkt-mine-top{display:flex;gap:10px;align-items:center}.mkt-mine-top img,.mkt-mine-top .mst-noimg{width:84px;height:84px;border-radius:12px;object-fit:cover;flex-shrink:0;display:flex;align-items:center;justify-content:center;background:#0b0b0b}
+.mkt-mine-top small{display:block;color:#aaa;font-size:11px}
+.mkt-acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.mkt-acts button{flex:1 1 90px;padding:9px 6px;border-radius:11px;border:1px solid rgba(201,168,76,.35);background:rgba(201,168,76,.08);color:#E2C472;font-family:'Cairo',sans-serif;font-size:12px;font-weight:800;cursor:pointer}
+.mkt-acts button.del{border-color:rgba(229,115,115,.4);background:rgba(229,115,115,.08);color:#ff9a8a}
+.mkt-two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.mkt-ph{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0}.mkt-ph div{position:relative;width:72px;height:72px}.mkt-ph img{width:100%;height:100%;object-fit:cover;border-radius:10px}
+.mkt-ph i{position:absolute;bottom:2px;right:2px;font-size:9px;font-style:normal;background:#C9A84C;color:#111;border-radius:6px;padding:0 4px}
+.mkt-ph button{position:absolute;top:-6px;left:-6px;width:22px;height:22px;border-radius:50%;border:none;background:#e57373;color:#fff;font-size:11px;cursor:pointer}
+.mkt-pick{display:block !important;text-align:center;padding:10px;border-radius:12px;border:1px dashed rgba(201,168,76,.5);color:#E2C472 !important;cursor:pointer;margin:4px 0 10px !important}
+.mkt-priv{background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.1);border-radius:12px;padding:10px;margin:6px 0 10px}.mkt-priv b{color:#E2C472;font-size:12.5px}
+#mkt-pub-btn{display:block;width:calc(100% - 28px);margin:0 14px 10px;padding:12px;border-radius:14px;border:1px solid rgba(201,168,76,.45);background:linear-gradient(135deg,rgba(201,168,76,.16),rgba(201,168,76,.04));color:#E2C472;font-family:'Cairo',sans-serif;font-size:14px;font-weight:900;cursor:pointer}
+</style>
+
 </body>
 </html>
