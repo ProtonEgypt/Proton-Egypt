@@ -5713,7 +5713,7 @@ nav{position:relative;z-index:100;background:linear-gradient(180deg,rgba(18,16,1
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r27 · 2026-12-14</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r27.2 · 2026-12-15</div>
         </div>
 
         <div class="dv-sec">
@@ -7314,7 +7314,7 @@ window.loadStatistics = async function() {
 const FIRESTORE_RULES_TEMPLATE = `rules_version = '2';
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r27, 2026-12-14)
+// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r27.2, 2026-12-15)
 // مجانية بالكامل (خطة Spark): لا Cloud Functions ولا أي خدمة مدفوعة.
 //
 // الفكرة:
@@ -7428,6 +7428,9 @@ service cloud.firestore {
     function vLinked(sellerDoc) {
       let p = /databases/$(database)/documents/market_vlink/$(sellerDoc + '__' + request.auth.uid);
       return exists(p) && get(p).data.st == 'approved';
+    }
+    function negFinal(st) {
+      return st in ['closed', 'ended', 'released', 'cancelled', 'sold'];
     }
     function visNameOk(n) {
       return n is string && n.size() >= 2 && n.size() <= 40;
@@ -8005,8 +8008,19 @@ service cloud.firestore {
                   && !('sellerPhone' in resource.data) && phoneOk(request.resource.data.sellerPhone))
                 || (resource.data.st in ['accepted', 'sold'] && onlyChanged(['rateBySeller', 'updatedAt'])
                   && !resource.data.get('vis', false) && !('rateBySeller' in resource.data) && rateOk(request.resource.data.rateBySeller)
-                  && ('buyerPhone' in resource.data) && ('sellerPhone' in resource.data))));
-      allow delete: if isAdmin();
+                  && ('buyerPhone' in resource.data) && ('sellerPhone' in resource.data))))
+        || (((isMember() && resource.data.buyerDoc == mSess().docId)
+              || (signedIn() && resource.data.buyerDoc == 'v_' + request.auth.uid))
+            && negFinal(resource.data.st) && onlyChanged(['hidB', 'updatedAt']) && request.resource.data.hidB == true)
+        || (isMember() && resource.data.sellerDoc == mSess().docId
+            && negFinal(resource.data.st) && onlyChanged(['hidS', 'updatedAt']) && request.resource.data.hidS == true);
+      allow delete: if isAdmin()
+        || (negFinal(resource.data.st)
+            && ((((isMember() && resource.data.buyerDoc == mSess().docId)
+                    || (signedIn() && resource.data.buyerDoc == 'v_' + request.auth.uid))
+                  && resource.data.get('hidS', false) == true)
+                || (isMember() && resource.data.sellerDoc == mSess().docId
+                  && resource.data.get('hidB', false) == true)));
     }
     match /market_pay/{id} {
       allow read: if isAdmin() || isStaff()
@@ -8083,9 +8097,10 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time;
       allow update: if isAdmin()
         || (isMember() && resource.data.sellerDoc == mSess().docId
-            && onlyChanged(['st', 'updatedAt']) && request.resource.data.updatedAt == request.time
-            && ((resource.data.st == 'pending' && request.resource.data.st in ['approved', 'rejected'])
-                || (resource.data.st == 'approved' && request.resource.data.st == 'rejected')));
+            && ((onlyChanged(['st', 'updatedAt']) && request.resource.data.updatedAt == request.time
+                && ((resource.data.st == 'pending' && request.resource.data.st in ['approved', 'rejected'])
+                    || (resource.data.st == 'approved' && request.resource.data.st == 'rejected')))
+              || (resource.data.st == 'rejected' && onlyChanged(['hidS', 'updatedAt']) && request.resource.data.hidS == true)));
       allow delete: if isAdmin();
     }
     match /market_trust/{md} {

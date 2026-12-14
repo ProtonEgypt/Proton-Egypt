@@ -666,3 +666,18 @@ Constraint unchanged: Firebase Spark only, no paid services, no Cloud Functions.
 - The seg count = buyer negs + seller negs, plus a red «n جديد» pill (`sellNew()`).
 - `#mkt-pub-btn` is hidden while a member is logged in. `_mktReset` re-runs `_mktInitTab` after 400 ms.
 - Push: on Spark there is no server push between users. Market notifications are stored and appear as an in-app banner (live when the app is open, or on the next login), plus a dot and badge on the market tab.
+
+### r27.2 (2026-12-15) — deleting finished negotiations + live-only offer counts
+- Final states (`FINAL`, rules `negFinal`): closed, ended, released, cancelled, sold. Live states: pending, unsuitable, accepted.
+- The «عروض الشراء (n)» button on an ad counts live offers only, not hidden ones. If none are live, the button is not shown.
+- «تفاوضاتي» has:
+  - A select bar: «☑️ تحديد كل المنتهية» and «🗑️ حذف المحدد».
+  - The seller's finished offers listed per negotiation in «📁 منتهية أو مغلقة», each with a checkbox.
+  - The buyer's finished negotiations with a checkbox, sorted last. The visitor view has the same.
+- `_mktApi.hideNeg(neg, role)` sets `hidS`/`hidB`. If the other side has already hidden it, the document is deleted for real. Rules allow the hide flag and the delete for finished states only.
+- Rejected visitor requests can be hidden by the seller (`vlink.hidS`, `hideVReq`). This does not let the visitor ask again.
+- Lifecycle fixes:
+  - Deleting an ad first closes its pending/unsuitable offers, and the buyers are notified.
+  - `reloadNegs` closes orphan pending offers whose ad was deleted.
+  - When the ad is gone, the buyer can still cancel a pending offer from `_mktOpenNeg`.
+- The badge ignores hidden items. Test: /tmp/vt/fin.py.
