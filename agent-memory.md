@@ -631,3 +631,28 @@ Constraint unchanged: Firebase Spark only, no paid services, no Cloud Functions.
 - Promo canvas (Design artifact WtXFonyGUhbAjQro6fapCd) now uses the official logo (asset extracted from index.html PAGES image, 1079×1079) on all 3 boards: Main / Market / Install. The store board was removed.
 - UI screenshots are made offline with Playwright, using mocked data and the fallback font because Cairo is blocked offline. Scripts: /tmp/vt/shot_member.py and /tmp/vt/shot_vendor.py.
 - The portals get their header logo only from the parent: index posts `SET_LOGO` → `#hero-logo`. Opened standalone, the logo shows as broken; this is expected and not a bug.
+
+### r27 (2026-12-14) — دخول الزائر لسوق السيارات
+- Switch `app_config/features.marketVisitors`, off by default. It is set in the admin market settings (`#mk-vis`) and saved with `_fsPatch`.
+- **Visitor:** uses the existing public market mode in apply.html (`#mkt-pub-btn` → `_mktLoad(true)`); `M.vis = pub && marketVisitors && !member`.
+  - Sees ad details and photos. No seller name and no seller rating are shown.
+  - Has one button, «طلب تواصل مع البائع» (name + phone).
+- **Data:**
+  - `market_visitors/{uid}` {name, phone, d, c≤3/day, blocked (admin only)}.
+  - `market_vlink/{sellerDoc}__{uid}` {uid, sellerDoc, name, phone, adId, adTitle, st: pending|approved|rejected}. Only one request per seller; a rejected visitor cannot ask that seller again.
+- **After the seller approves:** the visitor can filter that seller's ads (`M.flt.seller`) and negotiate.
+  - The negotiation uses `market_negs/{adId}__v_{uid}` with buyerDoc `'v_'+uid` and `vis:true`.
+  - The daily limit is tracked in `market_daily/v_{uid}`.
+  - There are no ratings either way: rules block rateByBuyer/rateBySeller when `vis`.
+- **API:**
+  - `_mktApi.bid()` returns member docId or 'v_'+uid. `vMe/vLinks/vRequest/vReqs/vDecide`.
+  - `listen()` covers both sides: the visitor gets 'buy' + 'vl', the member gets 'buy' + 'sell' + 'vreq'.
+  - `nt()` skips 'v_' targets, because visitors have no notifications. A visitor sees seller decisions live through a toast, or in «طلباتي وتفاوضاتي».
+- **Seller:** «إعلاناتي ← 👥 طلبات تواصل الزوار» lets him approve, decline, or revoke approval. The badge count includes pending requests, and the seller gets a notification on 'd:'+sellerDoc.
+- **Admin:** market tab «👥 الزوار» (`_mkRenderVis`) lists visitors with their requests, and `_mkVisBlock` blocks or unblocks a visitor.
+  - The weekly sweep deletes pending/rejected vlinks older than 30 days.
+  - Factory reset also clears market_vlink and market_visitors.
+- **Rules:** helper functions visOn/isVis/vLinked/visNameOk; `dailyBumped(md)` now takes a parameter.
+  - details/photos can be read by signedIn users when market and visitors are on.
+  - The negs create/update buyer branch was generalized to cover visitors.
+- terms.html §4 has a new visitor clause. Tests: /tmp/vt/vis.py, vis_seller.py, adm_vis.py. Rules are still not emulator-tested (no emulator offline).

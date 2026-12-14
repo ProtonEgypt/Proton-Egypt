@@ -1073,7 +1073,7 @@ async function executeFactoryReset() {
   const collections = ['notifications','sessions','offer_requests','offers','ratings','payment_proof_images','payment_proofs',
     'store_orders','reports','ban_appeals','banned_phones','card_tokens','public_cards','request_status','phone_index',
     'member_private','member_secrets','vendor_secrets','members','vendors','counters','fcm_tokens','activity_log','store_stock_moves',
-    'market_photos','market_details','market_private','market_negs','market_daily','market_trust','market_pay_img','market_pay','market_ads']
+    'market_photos','market_details','market_private','market_negs','market_daily','market_trust','market_pay_img','market_pay','market_vlink','market_visitors','market_ads']
     .concat(keepStore ? [] : ['store_item_images','store_item_costs','store_items']);
   const log = []; let total = 0, failed = 0;
   for(const col of collections) {
@@ -4228,6 +4228,8 @@ window.loadMarketPage = async function(){
   const ss = document.getElementById('mk-sys-state');
   if (ss) ss.innerHTML = f.market ? '<span style="color:#2ecc71">● السوق ظاهر للأعضاء والزوار</span>' : '<span style="color:#e5a54b">● السوق مخفي — يمكنك التجربة ثم تفعيله من «⚙️ الإعدادات» هنا</span>';
   const tg = document.getElementById('mk-toggle'); if (tg) tg.checked = !!f.market;
+  const tv = document.getElementById('mk-vis'); if (tv) tv.checked = !!f.marketVisitors;
+  if (ss && f.market) ss.innerHTML += f.marketVisitors ? '<br><span style="color:#64B4FF">● دخول الزوار مفعّل — يرون التفاصيل ويطلبون التواصل مع البائع</span>' : '<br><span style="color:#aaa">● دخول الزوار مغلق — الزائر يرى الصورة والسعر فقط</span>';
   document.querySelectorAll('#page-market .admin-only').forEach(function(el){ el.classList.toggle('role-hidden', window._currentRole !== 'admin'); });
   let _cfg = null; try { _cfg = await _fsGetDocRaw('app_config','market'); } catch(e) {}
   // r21.2: إنشاء الإعدادات الافتراضية تلقائياً إن لم تُحفظ بعد (عدد الإعلانات 2 · المدة 30 يوماً)
@@ -4247,6 +4249,8 @@ window._mkLoad = async function(){
   try { window._mkAds = await _fsGetCollection('market_ads', true); }
   catch(e) { window._mkAds = []; if (L) L.innerHTML = '<div class="st-empty">تعذّر تحميل الإعلانات — تأكد من نشر قواعد r21</div>'; }
   try { window._mkPays = await _fsGetCollection('market_pay', true); } catch(e) { window._mkPays = []; }
+  try { window._mkVl = await _fsGetCollection('market_vlink', true); } catch(e) { window._mkVl = []; }
+  try { window._mkVis = await _fsGetCollection('market_visitors', true); } catch(e) { window._mkVis = []; }
   window._mkBadge(); window._mkRender();
 };
 window._mkBadge = function(){
@@ -4264,10 +4268,12 @@ window._mkBadge = function(){
 window._mkShowTab = function(t){
   if (t === 'settings' && window._currentRole !== 'admin') t = 'review';
   window._mkTab = t;
-  ['review','all','pays','settings'].forEach(function(x){ const b = document.getElementById('mk-tab-' + x); if (b) b.classList.toggle('active', x === t); });
+  ['review','all','pays','vis','settings'].forEach(function(x){ const b = document.getElementById('mk-tab-' + x); if (b) b.classList.toggle('active', x === t); });
   const pl = document.getElementById('mk-pane-list'), ps = document.getElementById('mk-pane-settings'), fb = document.getElementById('mk-flt'), pp = document.getElementById('mk-pane-pays');
-  if (pl) pl.style.display = (t === 'settings' || t === 'pays') ? 'none' : 'block';
+  if (pl) pl.style.display = (t === 'settings' || t === 'pays' || t === 'vis') ? 'none' : 'block';
   if (pp) pp.style.display = t === 'pays' ? 'block' : 'none';
+  const pv = document.getElementById('mk-pane-vis'); if (pv) pv.style.display = t === 'vis' ? 'block' : 'none';
+  if (t === 'vis') window._mkRenderVis();
   if (t === 'pays') window._mkRenderPays();
   if (ps) ps.style.display = t === 'settings' ? 'block' : 'none';
   if (fb) fb.style.display = t === 'all' ? 'flex' : 'none';
@@ -4422,14 +4428,15 @@ window._mkSaveSettings = async function(){
   showLoading(true);
   try {
     const f = await window._getFeatures();
-    await _fsPatch('app_config','features', { market: on, updatedAt: new Date() });
+    const vis = !!(document.getElementById('mk-vis') || {}).checked;
+    await _fsPatch('app_config','features', { market: on, marketVisitors: vis, updatedAt: new Date() });
     const pr = {}; ['pExtra','pF7','pF15','pF30'].forEach(function(k){ pr[k] = Math.max(0, Math.min(100000, parseInt((document.getElementById('mk-' + k) || {}).value) || 0)); });
     const payInfo = String((document.getElementById('mk-payInfo') || {}).value || '').trim().slice(0, 400);
     const delDays = Math.max(3, Math.min(30, parseInt((document.getElementById('mk-delDays') || {}).value) || 7));
     const keep = {}; ['lastSweep','lastSweepDel'].forEach(function(k){ if (window._mkCfg && window._mkCfg[k] != null) keep[k] = window._mkCfg[k]; });
     await _fsSet('app_config','market', Object.assign({ adSlots: slots, adDays: days, payInfo: payInfo, delDays: delDays, updatedAt: new Date() }, pr, keep));
     window._mkCfg = Object.assign({ adSlots: slots, adDays: days, payInfo: payInfo, delDays: delDays }, pr, keep);
-    try { await logActivity('إعدادات سوق السيارات', 'market', (on ? 'ظاهر' : 'مخفي') + ' · ' + slots + ' إعلان · ' + days + ' يوم'); } catch(_l) {}
+    try { await logActivity('إعدادات سوق السيارات', 'market', (on ? 'ظاهر' : 'مخفي') + ' · الزوار ' + (vis ? 'مفعّل' : 'مغلق') + ' · ' + slots + ' إعلان · ' + days + ' يوم'); } catch(_l) {}
     showToast('✅ تم حفظ إعدادات السوق', 'success');
     await window.loadMarketPage();
   } catch(e) { showToast('خطأ: ' + e.message, 'error'); }
@@ -4549,6 +4556,11 @@ window._mkSweep = async function(manual){
         try { await _fsDelete('market_pay_img', p.docId); await _fsPatch('market_pay', p.docId, { imgDel: true }); res.img++; } catch(_i) {}
       }
     } catch(_ps) {}
+    // r27: طلبات تواصل الزوار المعلّقة أو المرفوضة منذ أكثر من 30 يوماً
+    try {
+      const vls = await _fsGetCollection('market_vlink', true);
+      for (const L of vls) { if (L.st === 'approved' || now - (_mkMs(L.updatedAt) || _mkMs(L.createdAt)) < 30 * 86400000) continue; try { await _fsDelete('market_vlink', L.docId); res.vl = (res.vl || 0) + 1; } catch(_v) {} }
+    } catch(_vs) {}
     const lst = { lastSweep: new Date(), lastSweepDel: res.del };
     try { await _fsPatch('app_config','market', lst); } catch(_c) {}
     window._mkCfg = Object.assign(window._mkCfg || {}, lst);
@@ -4563,6 +4575,35 @@ window._mkSweepNow = async function(){
   try { const r = await window._mkSweep(true); showToast(r ? '✅ حُذف ' + r.del + ' إعلان · نُبّه ' + r.warn + ' · صور إيصالات ' + r.img : 'التنظيف يعمل بالفعل', 'success'); }
   catch(e) { showToast('خطأ: ' + e.message, 'error'); }
   showLoading(false); await window.loadMarketPage();
+};
+
+// ══ r27: الزوار — طلبات التواصل مع البائعين + حظر الزائر (الجهاز) ══
+window._mkRenderVis = function(){
+  const L = document.getElementById('mk-vis-list'); if (!L) return;
+  const vs = window._mkVis || [], ls = (window._mkVl || []).slice().sort(function(a, b){ return _mkMs(b.createdAt) - _mkMs(a.createdAt); });
+  const VS = { pending: ['⏳ بانتظار البائع', '#F5A623'], approved: ['✅ وافق البائع', '#2ecc71'], rejected: ['⛔ اعتذر البائع', '#e57373'] };
+  const adm = window._currentRole === 'admin';
+  const seller = function(l){ const a = (window._mkAds || []).find(function(x){ return x.mdoc === l.sellerDoc; }); return a ? (a.seller || '') : ''; };
+  const byU = {}; ls.forEach(function(l){ (byU[l.uid] = byU[l.uid] || []).push(l); });
+  const rows = vs.slice().sort(function(a, b){ return _mkMs(b.updatedAt) - _mkMs(a.updatedAt); }).map(function(v){
+    const mine = byU[v.docId] || [], J = jsq(v.docId);
+    return '<div class="st-card"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><b>🧑 ' + esc(v.name || '') + (v.blocked ? ' <span style="color:#e57373">⛔ محظور</span>' : '') + '</b><span dir="ltr" style="color:var(--gold)">' + esc(v.phone || '') + '</span></div>'
+      + '<div class="st-mute">أول طلب: ' + _mkDate(v.createdAt) + ' · ' + mine.length + ' طلب تواصل</div>'
+      + mine.map(function(l){ const st = VS[l.st] || [l.st, '#ccc']; return '<div class="st-mute" style="margin-top:4px">🚗 ' + esc(l.adTitle || '') + ' — البائع: ' + esc(seller(l) || l.sellerDoc) + ' · <b style="color:' + st[1] + '">' + st[0] + '</b> · ' + _mkDate(l.createdAt) + '</div>'; }).join('')
+      + (adm ? '<div class="st-acts"><button class="btn ' + (v.blocked ? 'btn-approve' : 'btn-reject') + '" onclick="window._mkVisBlock(\'' + J + '\',' + (v.blocked ? 'false' : 'true') + ')">' + (v.blocked ? '✅ إلغاء الحظر' : '⛔ حظر هذا الزائر') + '</button></div>' : '') + '</div>';
+  });
+  const pend = ls.filter(function(l){ return l.st === 'pending'; }).length, ok = ls.filter(function(l){ return l.st === 'approved'; }).length;
+  L.innerHTML = '<div class="sx-kpis st-k4" style="margin-bottom:10px"><div class="sx-kpi"><b>' + vs.length + '</b><span>زائر</span></div><div class="sx-kpi k-warn"><b>' + pend + '</b><span>بانتظار البائع</span></div><div class="sx-kpi k-ok"><b>' + ok + '</b><span>وافق البائع</span></div><div class="sx-kpi"><b>' + vs.filter(function(v){ return v.blocked; }).length + '</b><span>محظور</span></div></div>'
+    + (rows.length ? rows.join('') : '<div class="st-empty">لا يوجد زوار طلبوا التواصل بعد</div>');
+};
+window._mkVisBlock = async function(id, on){
+  if (window._currentRole !== 'admin') { showToast('⛔ للأدمن فقط', 'error'); return; }
+  if (!confirm(on ? 'حظر هذا الزائر؟ لن يستطيع إرسال طلبات تواصل أو عروض جديدة من هذا الجهاز.' : 'إلغاء حظر هذا الزائر؟')) return;
+  showLoading(true);
+  try { await _fsPatch('market_visitors', id, { blocked: !!on }); const v = (window._mkVis || []).find(function(x){ return x.docId === id; }); if (v) v.blocked = !!on;
+    try { await logActivity(on ? 'حظر زائر السوق' : 'إلغاء حظر زائر السوق', 'market', id); } catch(_l) {}
+    showToast('✅ تم', 'success'); } catch(e) { showToast('خطأ: ' + e.message, 'error'); }
+  showLoading(false); window._mkRenderVis();
 };
 
 // ══ r15: البلاغات + الحظر النهائي (قرار الأدمن فقط) ══
@@ -5672,7 +5713,7 @@ nav{position:relative;z-index:100;background:linear-gradient(180deg,rgba(18,16,1
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r26 · 2026-12-14</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r27 · 2026-12-14</div>
         </div>
 
         <div class="dv-sec">
@@ -6359,10 +6400,11 @@ select.dv-input{background:#17121f;}
     <div class="page" id="page-market">
       <div class="page-header"><div class="badge">MARKET</div><h1>🚗 سوق سيارات بروتون</h1><p id="mk-sys-state" class="sx-sys"></p></div>
       <div class="sx-kpis st-k4" id="mk-kpis"></div>
-      <div class="sx-tabs" style="grid-template-columns:repeat(4,minmax(0,1fr))">
+      <div class="sx-tabs" style="grid-template-columns:repeat(5,minmax(0,1fr))">
         <button class="sx-tab active" id="mk-tab-review" onclick="window._mkShowTab('review')">⏳ المراجعة</button>
         <button class="sx-tab" id="mk-tab-all" onclick="window._mkShowTab('all')">📋 كل الإعلانات</button>
         <button class="sx-tab" id="mk-tab-pays" onclick="window._mkShowTab('pays')" style="position:relative">💎 الباقات <i id="mk-pays-n" class="notif-badge" style="display:none;position:absolute;top:4px;left:6px"></i></button>
+        <button class="sx-tab" id="mk-tab-vis" onclick="window._mkShowTab('vis')">👥 الزوار</button>
         <button class="sx-tab admin-only" id="mk-tab-settings" onclick="window._mkShowTab('settings')">⚙️ الإعدادات</button>
       </div>
       <div class="sx-pane" id="mk-pane-list">
@@ -6377,10 +6419,15 @@ select.dv-input{background:#17121f;}
         <div class="st-mute" style="margin:0 2px 10px;line-height:1.8">طلبات الأعضاء للإعلان الإضافي والإعلان المميز. راجع الإيصال ثم اضغط «قبول»: الإعلان الإضافي يُضاف فوراً لعدد إعلانات العضو، والمميز يُضاف كرصيد يستخدمه العضو عند نشر إعلانه المميز (يبدأ التمييز من تاريخ موافقتك على الإعلان).</div>
         <div id="mk-pays-list"><div class="loading-spinner">⏳ جارٍ التحميل…</div></div>
       </div>
+      <div class="sx-pane" id="mk-pane-vis" style="display:none">
+        <div class="st-mute" style="margin:0 2px 10px;line-height:1.8">الزوار غير المسجّلين الذين طلبوا التواصل مع بائعين. كل زائر يطلب التواصل من كل بائع على حدة (حتى 3 طلبات يومياً)، والبائع وحده يوافق أو يعتذر. الحظر يمنع الجهاز من أي طلب أو عرض جديد.</div>
+        <div id="mk-vis-list"><div class="loading-spinner">⏳ جارٍ التحميل…</div></div>
+      </div>
       <div class="sx-pane admin-only" id="mk-pane-settings" style="display:none">
         <div class="plc">
-          <div class="plc-head"><div class="plc-ic">🚗</div><div><div class="plc-t">إعدادات سوق السيارات</div><div class="plc-s">الزائر يرى الصورة والموديل والسنة والمحافظة والسعر فقط — التفاصيل والصور للأعضاء</div></div></div>
+          <div class="plc-head"><div class="plc-ic">🚗</div><div><div class="plc-t">إعدادات سوق السيارات</div><div class="plc-s">بدون دخول الزوار: الزائر يرى الصورة والموديل والسنة والمحافظة والسعر فقط</div></div></div>
           <label class="ft-row"><input type="checkbox" id="mk-toggle"><span><b>السوق ظاهر للأعضاء والزوار</b><small>عند الإخفاء لا يظهر تبويب السوق ولا يمكن نشر إعلانات (محمي بالقواعد)</small></span></label>
+          <label class="ft-row"><input type="checkbox" id="mk-vis"><span><b>👥 دخول الزوار للسوق</b><small>الزائر يرى تفاصيل السيارة وصورها بدون أي بيانات للبائع، ويطلب التواصل باسمه ورقمه. بعد موافقة البائع فقط يتصفح باقي إعلاناته ويتفاوض معه (بدون تقييمات)</small></span></label>
           <div class="st-ed">
             <div class="plc-row"><div><label>عدد الإعلانات لكل عضو (في نفس الوقت)</label><input id="mk-slots" class="pl-pay" type="number" min="1" max="5" inputmode="numeric"></div><div><label>مدة الإعلان (يوم)</label><input id="mk-days" class="pl-pay" type="number" min="7" max="90" inputmode="numeric"></div></div>
             <div class="plc-t" style="margin:14px 2px 6px;font-size:14px">💎 أسعار الباقات المدفوعة (ج.م — اتركها 0 لإخفاء الباقة)</div>
@@ -7267,7 +7314,7 @@ window.loadStatistics = async function() {
 const FIRESTORE_RULES_TEMPLATE = `rules_version = '2';
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r26, 2026-12-14)
+// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r27, 2026-12-14)
 // مجانية بالكامل (خطة Spark): لا Cloud Functions ولا أي خدمة مدفوعة.
 //
 // الفكرة:
@@ -7367,6 +7414,24 @@ service cloud.firestore {
     function marketOn() {
       return get(/databases/$(database)/documents/app_config/features).data.get('market', false) == true;
     }
+    // r27: دخول الزائر للسوق — مفتاح مستقل من الأدمن (غياب المفتاح = مغلق)
+    function visOn() {
+      return get(/databases/$(database)/documents/app_config/features).data.get('marketVisitors', false) == true;
+    }
+    function visPath() {
+      return /databases/$(database)/documents/market_visitors/$(request.auth.uid);
+    }
+    function isVis() {
+      return signedIn() && marketOn() && visOn() && exists(visPath())
+        && !get(visPath()).data.get('blocked', false);
+    }
+    function vLinked(sellerDoc) {
+      let p = /databases/$(database)/documents/market_vlink/$(sellerDoc + '__' + request.auth.uid);
+      return exists(p) && get(p).data.st == 'approved';
+    }
+    function visNameOk(n) {
+      return n is string && n.size() >= 2 && n.size() <= 40;
+    }
     function adPriceOk(p) {
       return p is int && p >= 10000 && p <= 20000000;
     }
@@ -7404,8 +7469,8 @@ service cloud.firestore {
       return amt is int && amt * 2 >= ad.price && amt <= ad.price
         && ad.status == 'active' && ad.expiresAt > request.time;
     }
-    function dailyBumped() {
-      let p = /databases/$(database)/documents/market_daily/$(mSess().docId);
+    function dailyBumped(md) {
+      let p = /databases/$(database)/documents/market_daily/$(md);
       return getAfter(p).data.d == dayNo()
         && getAfter(p).data.c == ((exists(p) && get(p).data.d == dayNo()) ? get(p).data.c + 1 : 1);
     }
@@ -7798,7 +7863,9 @@ service cloud.firestore {
         || (signedIn() && marketOn() && resource.data.status in ['active', 'reserved'])
         || (isMember() && resource.data.mdoc == mSess().docId)
         || (isMember() && resource.data.status == 'sold'
-            && exists(/databases/$(database)/documents/market_negs/$(id + '__' + mSess().docId)));
+            && exists(/databases/$(database)/documents/market_negs/$(id + '__' + mSess().docId)))
+        || (signedIn() && resource.data.status == 'sold'
+            && exists(/databases/$(database)/documents/market_negs/$(id + '__v_' + request.auth.uid)));
       allow create: if isMember() && mSubOk() && marketOn() && adSlotOk(id)
         && request.resource.data.keys().hasOnly(['mdoc', 'seller', 'model', 'year', 'gov', 'price', 'thumb', 'status', 'featured', 'createdAt', 'updatedAt'])
         && request.resource.data.mdoc == mSess().docId
@@ -7836,7 +7903,9 @@ service cloud.firestore {
     match /market_details/{id} {
       allow read: if isAdmin() || isStaff()
         || (isMember() && (adOwnId(id)
-            || (marketOn() && get(/databases/$(database)/documents/market_ads/$(id)).data.status in ['active', 'reserved'])));
+            || (marketOn() && get(/databases/$(database)/documents/market_ads/$(id)).data.status in ['active', 'reserved'])))
+        || (signedIn() && marketOn() && visOn()
+            && get(/databases/$(database)/documents/market_ads/$(id)).data.status in ['active', 'reserved']);
       allow create: if isMember() && adOwnId(id)
         && request.resource.data.keys().hasOnly(['mdoc', 'km', 'trans', 'color', 'cond', 'licence', 'desc', 'termsV', 'agreeAt'])
         && request.resource.data.mdoc == mSess().docId
@@ -7853,7 +7922,9 @@ service cloud.firestore {
     match /market_photos/{id} {
       allow read: if isAdmin() || isStaff()
         || (isMember() && (adOwnId(id)
-            || (marketOn() && get(/databases/$(database)/documents/market_ads/$(id)).data.status in ['active', 'reserved'])));
+            || (marketOn() && get(/databases/$(database)/documents/market_ads/$(id)).data.status in ['active', 'reserved'])))
+        || (signedIn() && marketOn() && visOn()
+            && get(/databases/$(database)/documents/market_ads/$(id)).data.status in ['active', 'reserved']);
       allow create: if isMember() && adOwnId(id)
         && request.resource.data.keys().hasOnly(['mdoc', 'photos'])
         && request.resource.data.mdoc == mSess().docId
@@ -7875,13 +7946,19 @@ service cloud.firestore {
 
     match /market_negs/{nid} {
       allow read: if isAdmin() || isStaff()
-        || (isMember() && (resource.data.buyerDoc == mSess().docId || resource.data.sellerDoc == mSess().docId));
-      allow create: if isMember() && mSubOk() && marketOn()
-        && request.resource.data.keys().hasOnly(['adId', 'buyerDoc', 'sellerDoc', 'buyerName', 'adTitle', 'askPrice', 'amt', 'n', 'hist', 'st', 'createdAt', 'updatedAt'])
-        && nid == request.resource.data.adId + '__' + mSess().docId
-        && request.resource.data.buyerDoc == mSess().docId
+        || (isMember() && (resource.data.buyerDoc == mSess().docId || resource.data.sellerDoc == mSess().docId))
+        || (signedIn() && resource.data.buyerDoc == 'v_' + request.auth.uid);
+      allow create: if ((isMember() && mSubOk() && marketOn()
+            && request.resource.data.keys().hasOnly(['adId', 'buyerDoc', 'sellerDoc', 'buyerName', 'adTitle', 'askPrice', 'amt', 'n', 'hist', 'st', 'createdAt', 'updatedAt'])
+            && request.resource.data.buyerDoc == mSess().docId
+            && request.resource.data.sellerDoc != mSess().docId)
+          || (isVis()
+            && request.resource.data.keys().hasOnly(['adId', 'buyerDoc', 'sellerDoc', 'buyerName', 'adTitle', 'askPrice', 'amt', 'n', 'hist', 'st', 'createdAt', 'updatedAt', 'vis'])
+            && request.resource.data.buyerDoc == 'v_' + request.auth.uid
+            && request.resource.data.vis == true
+            && vLinked(request.resource.data.sellerDoc)))
+        && nid == request.resource.data.adId + '__' + request.resource.data.buyerDoc
         && request.resource.data.sellerDoc == adDoc(request.resource.data.adId).mdoc
-        && request.resource.data.sellerDoc != mSess().docId
         && request.resource.data.askPrice == adDoc(request.resource.data.adId).price
         && request.resource.data.n == 1 && request.resource.data.st == 'pending'
         && negOfferOk(request.resource.data.adId, request.resource.data.amt)
@@ -7889,10 +7966,12 @@ service cloud.firestore {
         && request.resource.data.buyerName is string && request.resource.data.buyerName.size() <= 40
         && request.resource.data.adTitle is string && request.resource.data.adTitle.size() <= 60
         && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time
-        && dailyBumped();
+        && dailyBumped(request.resource.data.buyerDoc);
       allow update: if isAdmin()
-        || (isMember() && resource.data.buyerDoc == mSess().docId
-            && ((resource.data.st == 'unsuitable' && resource.data.n < 3 && mSubOk()
+        || (((isMember() && resource.data.buyerDoc == mSess().docId)
+              || (signedIn() && resource.data.buyerDoc == 'v_' + request.auth.uid))
+            && ((resource.data.st == 'unsuitable' && resource.data.n < 3
+                  && ((isMember() && mSubOk()) || (isVis() && vLinked(resource.data.sellerDoc)))
                   && onlyChanged(['amt', 'n', 'hist', 'st', 'updatedAt'])
                   && request.resource.data.n == resource.data.n + 1
                   && request.resource.data.st == 'pending'
@@ -7904,7 +7983,7 @@ service cloud.firestore {
                 || (resource.data.st in ['accepted', 'sold'] && onlyChanged(['buyerPhone', 'updatedAt'])
                   && !('buyerPhone' in resource.data) && phoneOk(request.resource.data.buyerPhone))
                 || (resource.data.st in ['accepted', 'sold'] && onlyChanged(['rateByBuyer', 'updatedAt'])
-                  && !('rateByBuyer' in resource.data) && rateOk(request.resource.data.rateByBuyer)
+                  && !resource.data.get('vis', false) && !('rateByBuyer' in resource.data) && rateOk(request.resource.data.rateByBuyer)
                   && ('buyerPhone' in resource.data) && ('sellerPhone' in resource.data))))
         || (isMember() && resource.data.sellerDoc == mSess().docId
             && ((resource.data.st == 'pending' && onlyChanged(['st', 'updatedAt'])
@@ -7925,7 +8004,7 @@ service cloud.firestore {
                 || (resource.data.st in ['accepted', 'sold'] && onlyChanged(['sellerPhone', 'updatedAt'])
                   && !('sellerPhone' in resource.data) && phoneOk(request.resource.data.sellerPhone))
                 || (resource.data.st in ['accepted', 'sold'] && onlyChanged(['rateBySeller', 'updatedAt'])
-                  && !('rateBySeller' in resource.data) && rateOk(request.resource.data.rateBySeller)
+                  && !resource.data.get('vis', false) && !('rateBySeller' in resource.data) && rateOk(request.resource.data.rateBySeller)
                   && ('buyerPhone' in resource.data) && ('sellerPhone' in resource.data))));
       allow delete: if isAdmin();
     }
@@ -7957,12 +8036,56 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
     match /market_daily/{md} {
-      allow read: if isAdmin() || (isMember() && md == mSess().docId);
-      allow create, update: if isMember() && md == mSess().docId
+      allow read: if isAdmin() || (isMember() && md == mSess().docId) || (signedIn() && md == 'v_' + request.auth.uid);
+      allow create, update: if ((isMember() && md == mSess().docId) || (isVis() && md == 'v_' + request.auth.uid))
         && request.resource.data.keys().hasOnly(['d', 'c'])
         && request.resource.data.d == dayNo()
         && request.resource.data.c == ((resource == null || resource.data.d != dayNo()) ? 1 : resource.data.c + 1)
         && request.resource.data.c <= 5;
+      allow delete: if isAdmin();
+    }
+    // r27: الزائر — ملفه (الاسم + الرقم + عدّاد طلبات التواصل اليومي: 3) · الحظر للأدمن فقط
+    match /market_visitors/{u} {
+      allow read: if isAdmin() || isStaff() || (signedIn() && u == request.auth.uid);
+      allow create: if signedIn() && u == request.auth.uid && marketOn() && visOn()
+        && request.resource.data.keys().hasOnly(['name', 'phone', 'd', 'c', 'createdAt', 'updatedAt'])
+        && visNameOk(request.resource.data.name) && phoneOk(request.resource.data.phone)
+        && request.resource.data.d == dayNo() && request.resource.data.c == 1
+        && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time;
+      allow update: if isAdmin()
+        || (signedIn() && u == request.auth.uid && marketOn() && visOn()
+            && !resource.data.get('blocked', false)
+            && onlyChanged(['name', 'phone', 'd', 'c', 'updatedAt'])
+            && visNameOk(request.resource.data.name) && phoneOk(request.resource.data.phone)
+            && request.resource.data.d == dayNo()
+            && request.resource.data.c == (resource.data.d == dayNo() ? resource.data.c + 1 : 1)
+            && request.resource.data.c <= 3
+            && request.resource.data.updatedAt == request.time);
+      allow delete: if isAdmin();
+    }
+    // r27: طلب تواصل زائر مع بائع — مستند واحد لكل (بائع، زائر) · الموافقة أو الرفض للبائع فقط
+    match /market_vlink/{lid} {
+      allow read: if isAdmin() || isStaff()
+        || (signedIn() && resource.data.uid == request.auth.uid)
+        || (isMember() && resource.data.sellerDoc == mSess().docId);
+      allow create: if signedIn() && marketOn() && visOn()
+        && request.resource.data.keys().hasOnly(['uid', 'sellerDoc', 'name', 'phone', 'adId', 'adTitle', 'st', 'createdAt', 'updatedAt'])
+        && request.resource.data.uid == request.auth.uid
+        && lid == request.resource.data.sellerDoc + '__' + request.auth.uid
+        && request.resource.data.st == 'pending'
+        && adDoc(request.resource.data.adId).mdoc == request.resource.data.sellerDoc
+        && adDoc(request.resource.data.adId).status == 'active'
+        && getAfter(visPath()).data.updatedAt == request.time
+        && !getAfter(visPath()).data.get('blocked', false)
+        && request.resource.data.name == getAfter(visPath()).data.name
+        && request.resource.data.phone == getAfter(visPath()).data.phone
+        && request.resource.data.adTitle is string && request.resource.data.adTitle.size() <= 60
+        && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time;
+      allow update: if isAdmin()
+        || (isMember() && resource.data.sellerDoc == mSess().docId
+            && onlyChanged(['st', 'updatedAt']) && request.resource.data.updatedAt == request.time
+            && ((resource.data.st == 'pending' && request.resource.data.st in ['approved', 'rejected'])
+                || (resource.data.st == 'approved' && request.resource.data.st == 'rejected')));
       allow delete: if isAdmin();
     }
     match /market_trust/{md} {
