@@ -623,3 +623,6 @@ Constraint unchanged: Firebase Spark only, no paid services, no Cloud Functions.
   - Guide doc 8bfdf6ee… (https://claude.ai/artifact/JHdr4Htn8ATDmdy5SDFwdU): store section, store tab row and store mentions removed.
   - Announcement post rewritten without the store (in chat).
 - Tests: /tmp/vt/terms_t.py (5 states), store_closed.py, store3.py (regression), adm_open.py; store 77/77; check.py 0; refs audit clean.
+
+### r26.1 (2026-12-14) — wording
+- Owner: the store sells several kinds of Proton parts, not only original. Removed «الأصلية» from «متجر قطع الغيار الأصلية» (terms.html store notice + the apply «قيد التجهيز» banner). «بحالته الأصلية» (return condition) stays.

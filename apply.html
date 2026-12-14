@@ -3648,7 +3648,7 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
   // ── تحميل ──
   // r26: المتجر ظاهر لكن «قيد التجهيز» (storeOpen = false) → تصفح فقط بدون طلبات
   var CLOSED_HTML = '<div class="mst-closed"><div class="mst-closed-h">🛠️ المتجر قيد التجهيز</div>'
-    + '<p>نعمل حالياً على تجهيز متجر قطع الغيار الأصلية لتقديمه لكم بأعلى معايير الجودة والخدمة. يمكنك تصفح المنتجات الآن، وسيتاح استقبال الطلبات قريباً، وسنُعلمك فور الافتتاح.</p></div>';
+    + '<p>نعمل حالياً على تجهيز متجر قطع الغيار لتقديمه لكم بأعلى معايير الجودة والخدمة. يمكنك تصفح المنتجات الآن، وسيتاح استقبال الطلبات قريباً، وسنُعلمك فور الافتتاح.</p></div>';
   window._mstLoad = async function(){
     try { var _f = await window._storeApi.features(); S.open = _f.storeOpen !== false; try { localStorage.setItem('pe_store_live', (_f.store && S.open) ? '1' : '0'); } catch(_l) {} } catch(_fe) {}
     shell(); loadCart();
