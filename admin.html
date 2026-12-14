@@ -1491,6 +1491,8 @@ async function loadAll() {
       renderPendingVendors(); renderActiveVendors(); renderResetRequests(); renderMemberResetRequests(); renderMemberDataChanges();
       renderPendingOffers();
       updateStats();
+      // r25: التنظيف الأسبوعي للسوق (في الخلفية — يتحقق بنفسه من مرور أسبوع)
+      if (window._currentRole === 'admin' && !window._mkSweepTried) { window._mkSweepTried = true; setTimeout(function(){ try { window._mkSweep && window._mkSweep(false).then(function(r){ if (r && (r.del || r.warn)) showToast('🧹 تنظيف السوق: حُذف ' + r.del + ' إعلان منتهٍ · نُبّه ' + r.warn, 'success'); }).catch(function(){}); } catch(_sw) {} }, 6000); }
     } catch(e) { showToast(t('error')+': '+e.message,'error'); }
     clearTimeout(_safeTimer);
     showLoading(false);
@@ -4217,6 +4219,8 @@ window.loadMarketPage = async function(){
   if (s1) s1.value = c.adSlots != null ? c.adSlots : 2; if (s2) s2.value = c.adDays || 30;
   ['pExtra','pF7','pF15','pF30'].forEach(function(k){ const el = document.getElementById('mk-' + k); if (el) el.value = c[k] || ''; });
   const pi = document.getElementById('mk-payInfo'); if (pi) pi.value = c.payInfo || '';
+  const dd = document.getElementById('mk-delDays'); if (dd) dd.value = c.delDays || 7;
+  const ls = document.getElementById('mk-sweep-info'); if (ls) ls.textContent = c.lastSweep ? 'آخر تنظيف: ' + _mkDate(c.lastSweep) + ' — حُذف ' + (c.lastSweepDel || 0) + ' إعلان' : 'لم يتم التنظيف بعد';
   await window._mkLoad();
   window._mkShowTab(window._mkTab);
 };
@@ -4323,7 +4327,7 @@ window._mkApprove = async function(id){
   showLoading(true);
   try {
     if (fd) days = Math.max(days, fd);
-    const upd = { status: 'active', approvedAt: new Date(), expiresAt: new Date(Date.now() + days * 86400000), adminHidden: false, rejectReason: '', updatedAt: new Date() };
+    const upd = { status: 'active', approvedAt: new Date(), expiresAt: new Date(Date.now() + days * 86400000), adminHidden: false, rejectReason: '', delWarn: false, updatedAt: new Date() };
     if (fd) { upd.featured = true; upd.featUntil = new Date(Date.now() + fd * 86400000); upd.featDays = fd; }
     await _fsPatch('market_ads', id, upd); Object.assign(a, upd);
     if (fd) { try { await _fsPatch('members', a.mdoc, { featQ: (mem.featQ || []).slice(1) }); } catch(_q) {} }
@@ -4403,8 +4407,10 @@ window._mkSaveSettings = async function(){
     await _fsSet('app_config','features', { subscriptions: !!f.subscriptions, store: !!f.store, market: on, updatedAt: new Date() });
     const pr = {}; ['pExtra','pF7','pF15','pF30'].forEach(function(k){ pr[k] = Math.max(0, Math.min(100000, parseInt((document.getElementById('mk-' + k) || {}).value) || 0)); });
     const payInfo = String((document.getElementById('mk-payInfo') || {}).value || '').trim().slice(0, 400);
-    await _fsSet('app_config','market', Object.assign({ adSlots: slots, adDays: days, payInfo: payInfo, updatedAt: new Date() }, pr));
-    window._mkCfg = Object.assign({ adSlots: slots, adDays: days, payInfo: payInfo }, pr);
+    const delDays = Math.max(3, Math.min(30, parseInt((document.getElementById('mk-delDays') || {}).value) || 7));
+    const keep = {}; ['lastSweep','lastSweepDel'].forEach(function(k){ if (window._mkCfg && window._mkCfg[k] != null) keep[k] = window._mkCfg[k]; });
+    await _fsSet('app_config','market', Object.assign({ adSlots: slots, adDays: days, payInfo: payInfo, delDays: delDays, updatedAt: new Date() }, pr, keep));
+    window._mkCfg = Object.assign({ adSlots: slots, adDays: days, payInfo: payInfo, delDays: delDays }, pr, keep);
     try { await logActivity('إعدادات سوق السيارات', 'market', (on ? 'ظاهر' : 'مخفي') + ' · ' + slots + ' إعلان · ' + days + ' يوم'); } catch(_l) {}
     showToast('✅ تم حفظ إعدادات السوق', 'success');
     await window.loadMarketPage();
@@ -4477,6 +4483,68 @@ window._mkPayNo = async function(id){
     showToast('تم الرفض وإبلاغ العضو', 'success');
   } catch(e) { showToast('خطأ: ' + e.message, 'error'); }
   showLoading(false); window._mkBadge(); window._mkRenderPays();
+};
+
+// ══ r25: التنظيف الأسبوعي التلقائي — حذف الإعلانات المنتهية / المُباعة / المرفوضة بعد مهلة (delDays، افتراضي 7) ══
+// بدون Cloud Functions: يعمل تلقائياً عند فتح الأدمن للوحة إذا مر أسبوع على آخر تنظيف (+ زر «تنظيف الآن»)
+// قبل الحذف: إشعار واحد للبائع (رقم عضويته) ولكل مشترٍ تفاوض على الإعلان ('d:'+docId) ثم delWarn = true
+window._mkEndAt = function(a){
+  if (a.status === 'sold' || a.status === 'rejected') return _mkMs(a.updatedAt) || _mkMs(a.createdAt);
+  if ((a.status === 'active' || a.status === 'hidden') && _mkMs(a.expiresAt) && _mkMs(a.expiresAt) <= Date.now()) return _mkMs(a.expiresAt);
+  return 0;
+};
+window._mkSweep = async function(manual){
+  if (window._currentRole !== 'admin' || window._mkSweeping) return null;
+  window._mkSweeping = true;
+  const res = { del: 0, warn: 0, img: 0 };
+  try {
+    const cfg = (await _fsGetDocRaw('app_config','market')) || {};
+    const now = Date.now(), grace = Math.max(3, Math.min(30, parseInt(cfg.delDays) || 7)) * 86400000;
+    if (!manual && cfg.lastSweep && now - _mkMs(cfg.lastSweep) < 7 * 86400000) return null;
+    const ads = await _fsGetCollection('market_ads', true);
+    let negs = []; try { negs = await _fsGetCollection('market_negs', true); } catch(_n) {}
+    const NS = { sold: 'تم بيعه', rejected: 'مرفوض', active: 'انتهت مدته', hidden: 'انتهت مدته' };
+    for (const a of ads) {
+      const end = window._mkEndAt(a); if (!end) continue;
+      const an = negs.filter(function(n){ return n.adId === a.docId; });
+      const title = (a.model || '') + ' ' + (a.year || '');
+      if (now - end >= grace) {
+        const id = a.docId;
+        try {
+          for (const c of ['market_details','market_photos','market_private']) { try { await _fsDelete(c, id); } catch(_d) {} }
+          for (const n of an) { try { await _fsDelete('market_negs', n.docId); } catch(_d2) {} }
+          await _fsDelete('market_ads', id); res.del++;
+        } catch(_x) {}
+      } else if (!a.delWarn) {
+        const when = new Date(end + grace).toLocaleDateString('ar-EG');
+        const m = await _mkMember(a);
+        try { if (m.id) await _fsCreate('notifications', { target: m.id, title: '🗑️ سيُحذف إعلانك تلقائياً', body: title + ' (' + (NS[a.status] || '') + ') — يُحذف مع صوره وتفاوضاته اعتباراً من ' + when + '. جدّده قبلها إن أردت إبقاءه.', type: 'market_ad', read: false, createdAt: new Date() }); } catch(_w) {}
+        for (const n of an) { if (['cancelled'].indexOf(n.st) >= 0) continue; try { await _fsCreate('notifications', { target: 'd:' + n.buyerDoc, title: '🗑️ إعلان تفاوضت عليه سيُحذف', body: title + ' — يُحذف الإعلان وسجل التفاوض تلقائياً اعتباراً من ' + when, type: 'market_neg', read: false, createdAt: new Date() }); } catch(_w2) {} }
+        try { await _fsPatch('market_ads', a.docId, { delWarn: true }); res.warn++; } catch(_p) {}
+      }
+    }
+    // صور إيصالات الباقات التي رُوجعت منذ أكثر من 30 يوماً (السجل نفسه يبقى)
+    try {
+      const pays = await _fsGetCollection('market_pay', true);
+      for (const p of pays) {
+        if (p.status === 'pending' || p.imgDel || !_mkMs(p.reviewedAt) || now - _mkMs(p.reviewedAt) < 30 * 86400000) continue;
+        try { await _fsDelete('market_pay_img', p.docId); await _fsPatch('market_pay', p.docId, { imgDel: true }); res.img++; } catch(_i) {}
+      }
+    } catch(_ps) {}
+    const lst = { lastSweep: new Date(), lastSweepDel: res.del };
+    try { await _fsPatch('app_config','market', lst); } catch(_c) {}
+    window._mkCfg = Object.assign(window._mkCfg || {}, lst);
+    try { if (res.del || res.warn) await logActivity('تنظيف السوق', 'market', 'حذف ' + res.del + ' · تنبيه ' + res.warn + ' · إيصالات ' + res.img); } catch(_l) {}
+    return res;
+  } finally { window._mkSweeping = false; }
+};
+window._mkSweepNow = async function(){
+  if (window._currentRole !== 'admin') { showToast('⛔ للأدمن فقط', 'error'); return; }
+  if (!confirm('تنظيف السوق الآن؟\n• حذف الإعلانات المنتهية / المُباعة / المرفوضة التي مر عليها أكثر من مهلة الحذف (مع صورها وتفاوضاتها)\n• تنبيه أصحاب الإعلانات المنتهية حديثاً والمشترين بموعد الحذف')) return;
+  showLoading(true);
+  try { const r = await window._mkSweep(true); showToast(r ? '✅ حُذف ' + r.del + ' إعلان · نُبّه ' + r.warn + ' · صور إيصالات ' + r.img : 'التنظيف يعمل بالفعل', 'success'); }
+  catch(e) { showToast('خطأ: ' + e.message, 'error'); }
+  showLoading(false); await window.loadMarketPage();
 };
 
 // ══ r15: البلاغات + الحظر النهائي (قرار الأدمن فقط) ══
@@ -5586,7 +5654,7 @@ nav{position:relative;z-index:100;background:linear-gradient(180deg,rgba(18,16,1
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r24 · 2026-12-14</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r25 · 2026-12-14</div>
         </div>
 
         <div class="dv-sec">
@@ -6302,6 +6370,10 @@ select.dv-input{background:#17121f;}
             <div class="plc-row"><div><label>⭐ مميز — 15 يوماً</label><input id="mk-pF15" class="pl-pay" type="number" min="0" inputmode="numeric"></div><div><label>⭐ مميز — شهر</label><input id="mk-pF30" class="pl-pay" type="number" min="0" inputmode="numeric"></div></div>
             <label style="display:block;margin:8px 2px 4px">بيانات الدفع التي تظهر للعضو (أرقام إنستاباي / فودافون كاش)</label>
             <textarea id="mk-payInfo" class="pl-pay" rows="3" maxlength="400" placeholder="مثال: إنستاباي: name@instapay — فودافون كاش: 010xxxxxxxx"></textarea>
+            <div class="plc-t" style="margin:14px 2px 6px;font-size:14px">🧹 التنظيف التلقائي الأسبوعي</div>
+            <div class="plc-row"><div><label>حذف الإعلان المنتهي / المُباع / المرفوض بعد (أيام)</label><input id="mk-delDays" class="pl-pay" type="number" min="3" max="30" inputmode="numeric"></div><div style="display:flex;align-items:flex-end"><button class="btn btn-view" style="width:100%" onclick="window._mkSweepNow()">🧹 تنظيف الآن</button></div></div>
+            <div class="st-mute" id="mk-sweep-info" style="margin:4px 2px"></div>
+            <div class="st-mute" style="margin:4px 2px 10px;line-height:1.8">يعمل تلقائياً مرة كل أسبوع عند فتحك للوحة التحكم. يُنبَّه البائع والمشترون بموعد الحذف أولاً، ثم يُحذف الإعلان مع صوره وتفاوضاته بعد المهلة، وتُحذف صور إيصالات الباقات بعد 30 يوماً من مراجعتها (السجل يبقى). تقييمات الأعضاء لا تُحذف.</div>
             <div class="st-mute" style="margin:6px 2px;line-height:1.8">الإعلان المميز إعلان مستقل لا يُحسب من عدد الإعلانات المتاحة للعضو، ويظهر أولاً في السوق طوال مدة الباقة. «⭐ تمييز» اليدوي و«➕ إعلان إضافي للعضو» ما زالا متاحين على كل إعلان.</div>
             <button class="btn btn-approve" style="width:100%;margin-top:10px;min-height:44px" onclick="window._mkSaveSettings()">💾 حفظ إعدادات السوق</button>
           </div>

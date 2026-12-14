@@ -591,3 +591,13 @@ Constraint unchanged: Firebase Spark only, no paid services, no Cloud Functions.
   - Admin-created notifications now use a real timestamp (`new Date()`) instead of an ISO string, because the vendor list orders by createdAt and showed no time for string dates.
 - **Audit**: /home/claude/scripts/audit/refs.py (inline handlers + getElementById ids) is clean. The 2 apply hits (ratings-*-box) are legacy and guarded. Tests: neg3, pk, mka2, notif_test.js (notification targets), store 77/77, check.py 0.
 - Rules stamp build r24.
+
+### r25 (2026-12-14) — Weekly automatic market cleanup (owner request; Spark only, no paid plan)
+- No Cloud Functions → `window._mkSweep(manual)` runs from the ADMIN panel. It auto-starts 6 s after `loadAll` (admin role, once per page load: `_mkSweepTried`). It does nothing if `app_config/market.lastSweep` is less than 7 days old. Button «🧹 تنظيف الآن» = `_mkSweepNow()` (manual, ignores the week).
+- `_mkEndAt(a)`: sold / rejected → updatedAt · active / hidden with expiresAt ≤ now → expiresAt · pending / reserved → 0 (never touched).
+- After end + delDays (default 7, setting `mk-delDays` 3–30): delete market_details / photos / private, the ad's market_negs and the ad. market_trust (ratings) is kept.
+- Before that (once, flag `delWarn`): notification to the seller (pid) and to every non-cancelled buyer ('d:'+buyerDoc) with the deletion date. `_mkApprove` resets `delWarn: false` (a renewed ad can be warned again).
+- market_pay_img of reviewed requests older than 30 days are deleted (`imgDel: true`; the record stays).
+- Config keeps `lastSweep` and `lastSweepDel`. `_mkSaveSettings` now writes delDays and carries lastSweep over (it uses _fsSet, which overwrites the doc).
+- Member UI: `delNote(a)` on ended cards in «إعلاناتي», a note in the slots box, and a note at the top of «تفاوضاتي».
+- No rules change (admin already may delete / patch these). Test: /tmp/vt/sweep_test.js.
