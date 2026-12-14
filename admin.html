@@ -5510,7 +5510,7 @@ nav{position:relative;z-index:100;background:linear-gradient(180deg,rgba(18,16,1
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r22.1 · 2026-12-14</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r22.2 · 2026-12-14</div>
         </div>
 
         <div class="dv-sec">
@@ -7088,7 +7088,7 @@ window.loadStatistics = async function() {
 const FIRESTORE_RULES_TEMPLATE = `rules_version = '2';
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r22.1, 2026-12-14)
+// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r22.2, 2026-12-14)
 // مجانية بالكامل (خطة Spark): لا Cloud Functions ولا أي خدمة مدفوعة.
 //
 // الفكرة:
@@ -7607,7 +7607,9 @@ service cloud.firestore {
     match /market_ads/{id} {
       allow read: if isAdmin() || isStaff()
         || (signedIn() && marketOn() && resource.data.status in ['active', 'reserved'])
-        || (isMember() && resource.data.mdoc == mSess().docId);
+        || (isMember() && resource.data.mdoc == mSess().docId)
+        || (isMember() && resource.data.status == 'sold'
+            && exists(/databases/$(database)/documents/market_negs/$(id + '__' + mSess().docId)));
       allow create: if isMember() && mSubOk() && marketOn() && adSlotOk(id)
         && request.resource.data.keys().hasOnly(['mdoc', 'seller', 'model', 'year', 'gov', 'price', 'thumb', 'status', 'featured', 'createdAt', 'updatedAt'])
         && request.resource.data.mdoc == mSess().docId

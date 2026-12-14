@@ -94,7 +94,7 @@ function _rulesV2(){
   if(!_rulesV2Promise){
     _rulesV2Promise = (async function(){
       await _authReady;
-      try { await getDoc(doc(db,'sessions',_auth.currentUser.uid+'_m')); return true; }
+      try { window._mSessSnap = await getDoc(doc(db,'sessions',_auth.currentUser.uid+'_m')); return true; }
       catch(e){ if(!_isPermErr(e)) _rulesV2Promise = null; return false; }
     })();
   }
@@ -798,6 +798,7 @@ Object.assign(window._mktApi, {
     await b.commit();
     await window._mktApi.tidy(ad.id, negs || []);
   },
+  adState: async function(id){ try { const s = await getDoc(doc(db,'market_ads',id)); return s.exists() ? (s.data().status || '') : 'gone'; } catch(e) { return ''; } },
   tidy: async function(adId, negs){
     for (const n of negs) {
       if (n.adId !== adId) continue;
@@ -1454,15 +1455,22 @@ window.checkRatingsEnabled = checkRatingsEnabled;
 window._bioApplyCompleteLogin = async function(pegId){
   try{
     await _authReady;
-    if (await _rulesV2()) {
+    // r22.2: الفحصان بالتوازي + إعادة استخدام قراءة الجلسة (رحلتان للخادم بدل خمس) لتسريع الاستعادة
+    const _vv = await Promise.all([_rulesV2(), _rulesV3()]);
+    let _s = null;
+    if (_vv[0]) {
       try {
-        const _s = await getDoc(doc(db,'sessions',_auth.currentUser.uid+'_m'));
-        if (!_s.exists() || _s.data().pid !== pegId) return {ok:false, reason:'not_found'};
+        _s = window._mSessSnap || await getDoc(doc(db,'sessions',_auth.currentUser.uid+'_m'));
+        window._mSessSnap = null;
+        if (!_s.exists() || _s.data().pid !== pegId) {
+          _s = await getDoc(doc(db,'sessions',_auth.currentUser.uid+'_m'));
+          if (!_s.exists() || _s.data().pid !== pegId) return {ok:false, reason:'not_found'};
+        }
       } catch(_se) { return {ok:false, reason:'not_found'}; }
     }
     var snap;
-    if (await _rulesV3()) {
-      const _s2 = await getDoc(doc(db,'sessions',_auth.currentUser.uid+'_m'));
+    if (_vv[1]) {
+      const _s2 = _s || await getDoc(doc(db,'sessions',_auth.currentUser.uid+'_m'));
       const _md2 = await getDoc(doc(db,'members',_s2.data().docId));
       snap = { docs: _md2.exists() ? [_md2] : [] };
     } else {
@@ -4772,13 +4780,22 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
     var n = M.negB[adId]; if (!n) return;
     sheet('<div class="mst-dname">🚗 ' + _e(n.adTitle) + '</div><div class="mst-dmeta">الإعلان لم يعد معروضاً (بيع أو انتهى أو أخفاه صاحبه).</div><div class="mkt-negst">' + (NST[n.st] || [n.st])[0] + ' — عرضك ' + money(n.amt) + '</div>' + (n.st === 'accepted' || n.st === 'sold' ? contactBlock(n, 'buyer') : ''));
   };
+  // r22.2: المشتري يرى «تم البيع» حتى لو لم يفتح البائع التطبيق بعد (يقرأ حالة الإعلان نفسه)
+  async function fixBuy(list){
+    for (var i = 0; i < list.length; i++) {
+      var n = list[i];
+      if (n.st !== 'accepted' || M.ads.some(function(a){ return a.id === n.adId && a.status !== 'sold'; })) continue;
+      if ((await window._mktApi.adState(n.adId)) === 'sold') n.st = 'sold';
+    }
+    return list;
+  }
   async function reloadNegs(){
     try {
       var r = await Promise.all([window._mktApi.negsBuy(), window._mktApi.negsSell()]);
       // r22.1: إعلان بيع وما زال تفاوضه «تم الاتفاق» أو مفتوحاً → تحديثه (يصلح الحالات القديمة)
       var soldIds = M.mine.filter(function(a){ return a.status === 'sold'; }).map(function(a){ return a.id; });
       for (var i = 0; i < soldIds.length; i++) await window._mktApi.tidy(soldIds[i], r[1]);
-      setNegs('buy', r[0]); setNegs('sell', r[1]);
+      setNegs('buy', await fixBuy(r[0])); setNegs('sell', r[1]);
     } catch(e) {}
   }
   var _seen = null;
@@ -4807,7 +4824,7 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
   }
   window._mktListen = function(){
     if (M.unlisten) { try { M.unlisten(); } catch(e) {} }
-    _seen = null; M.unlisten = window._mktApi.listen(setNegs);
+    _seen = null; M.unlisten = window._mktApi.listen(function(kind, list){ if (kind === 'buy') fixBuy(list).then(function(l){ setNegs('buy', l); }); else setNegs(kind, list); });
   };
   // r21.3: مسح حالة السوق عند الخروج أو تبديل الحساب على نفس الجهاز (لا تظهر إعلانات عضو لعضو آخر)
   window._mktReset = function(){

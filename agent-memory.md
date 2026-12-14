@@ -558,3 +558,8 @@ Constraint unchanged: Firebase Spark only, no paid services, no Cloud Functions.
 - Self-repair: `reloadNegs()` runs `tidy` for every seller ad already `sold`, which fixes negotiations sold before r22.1 the next time the seller opens the market.
 - Rules (build r22.1): seller may set neg accepted → sold only when getAfter(ad).status == 'sold'; phones and ratings allowed in st ['accepted','sold'].
 - UI: NST.sold «🤝 تم البيع», buyer sees «🤝 تم البيع لك بمبلغ…» + contact/rating block, badge counts sold; admin log label sold. Test /tmp/vt/neg2.py.
+
+### r22.2 (2026-12-14) — buyer still saw «تم الاتفاق» + slow session restore
+- Buyer side: r22.1 fixed the neg only when the SELLER opened the market (tidy). Now the buyer derives it too: `fixBuy(list)` reads `market_ads/{adId}` (`_mktApi.adState`) for every `accepted` neg whose ad is not in the live list; `sold` → shows «🤝 تم البيع» (local only, the doc is fixed later by the seller's tidy). Used in reloadNegs and the live listener ('buy').
+- Rules (build r22.2): market_ads read adds `isMember() && status == 'sold' && exists(market_negs/{id}__{myDoc})` (only a buyer who negotiated can read a sold ad).
+- Member restore speed: `_bioApplyCompleteLogin` ran 5 serial Firestore reads (probe V2 = session, session again, probe V3, session again, member). Now `_rulesV2()` keeps its snapshot in `window._mSessSnap`, both probes run in parallel and the snapshot is reused (re-read only if pid mismatch) → 2 round trips (parallel probes, then member doc). The overlay still hides when the dashboard opens; 25 s safety timeout unchanged.
