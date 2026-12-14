@@ -626,3 +626,8 @@ Constraint unchanged: Firebase Spark only, no paid services, no Cloud Functions.
 
 ### r26.1 (2026-12-14) — wording
 - Owner: the store sells several kinds of Proton parts, not only original. Removed «الأصلية» from «متجر قطع الغيار الأصلية» (terms.html store notice + the apply «قيد التجهيز» banner). «بحالته الأصلية» (return condition) stays.
+
+### Marketing assets (2026-12-14) — no app-code change
+- Promo canvas (Design artifact WtXFonyGUhbAjQro6fapCd) now uses the official logo (asset extracted from index.html PAGES image, 1079×1079) on all 3 boards: Main / Market / Install. The store board was removed.
+- UI screenshots are made offline with Playwright, using mocked data and the fallback font because Cairo is blocked offline. Scripts: /tmp/vt/shot_member.py and /tmp/vt/shot_vendor.py.
+- The portals get their header logo only from the parent: index posts `SET_LOGO` → `#hero-logo`. Opened standalone, the logo shows as broken; this is expected and not a bug.
