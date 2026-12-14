@@ -610,3 +610,16 @@ Constraint unchanged: Firebase Spark only, no paid services, no Cloud Functions.
 - `doBackup` covers data collections but not images (store_item_images, market_photos, payment_proof_images, market_pay_img), by design for size.
 - Firebase Authentication users (admin email login) are not touched.
 - Test: /tmp/vt/reset_test.js (full / keep-store / no-read cases).
+
+### r26 (2026-12-14) — Store «under preparation» mode + policy notice (owner: launch without the parts store for now)
+- New switch `app_config/features.storeOpen` (missing = open, for backward compatibility). Store is LIVE only when `store == true && storeOpen != false`.
+  - Admin: «🛒 المتجر ← الإعدادات» has a new switch `#st-open` (`_stSaveOpen`, confirm + log) with a status line `#st-open-state` (hidden / browse-only / working). Mirror `#ft-storeOpen` in «مفاتيح التشغيل».
+  - EVERY features write is now a merge (`_fsPatch`): saveFeatures, `_stSaveToggle`, `_mkSaveSettings` (also in scripts/market/a_market.js), so no switch wipes another. Factory reset sets `storeOpen: false`.
+- Member store (apply): `_mstInitTab` / `_mstLoad` read features → `S.open`. When closed: a professional banner `.mst-closed` «🛠️ المتجر قيد التجهيز» above the products (browse only); the cart sheet shows the notice instead of checkout (cart kept); `_mstSubmit` is guarded. Both write `localStorage pe_store_live` ('1' / '0').
+- Policy page (terms.html §5): the old `.note` is replaced by a `.soon#store-soon` notice «المتجر قيد الإعداد حالياً…». A script hides it when live. It shows the cached `pe_store_live` instantly, then fetches `app_config/features` via public REST (API key, no auth) and updates the cache. Offline or unknown → the notice stays (safe default).
+- Rules (build r26): `app_config` adds `allow get: if docId == 'features';` (booleans only, needed by the policy page for guests). New `storeOpenOk()` = features.storeOpen != false, required in store_orders create (`storeOn() && storeOpenOk()`), so closed means no orders server-side too.
+- Marketing (no parts store for now):
+  - Design canvas f20a9951… (https://claude.ai/artifact/WtXFonyGUhbAjQro6fapCd): Store artboard removed; the main post's store card is now «تذكير بمواعيد الصيانة»; Market at x=1160, Install at x=2320.
+  - Guide doc 8bfdf6ee… (https://claude.ai/artifact/JHdr4Htn8ATDmdy5SDFwdU): store section, store tab row and store mentions removed.
+  - Announcement post rewritten without the store (in chat).
+- Tests: /tmp/vt/terms_t.py (5 states), store_closed.py, store3.py (regression), adm_open.py; store 77/77; check.py 0; refs audit clean.

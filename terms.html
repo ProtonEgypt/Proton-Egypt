@@ -25,6 +25,11 @@ ol,ul{padding-right:20px}
 li{font-size:13.5px;margin-bottom:6px}
 li::marker{color:var(--gold)}
 .warn{margin:8px 0 6px;padding:10px 12px;border-radius:12px;background:rgba(231,76,60,.1);border:1px solid rgba(231,76,60,.35);color:#ffb4a8;font-size:13px;font-weight:700}
+.soon{margin:10px 0 12px;padding:14px 16px;border-radius:14px;background:linear-gradient(180deg,rgba(201,168,76,.12),rgba(201,168,76,.04));border:1px solid rgba(201,168,76,.45)}
+.soon-h{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:900;color:#E2C472;margin-bottom:6px}
+.soon-ic{font-size:18px}
+.soon p{margin:0 0 6px;font-size:13px;line-height:1.9;color:var(--text)}
+.soon .soon-s{margin:0;font-size:12px;color:#bdb4a0}
 .note{margin:8px 0 6px;padding:10px 12px;border-radius:12px;background:rgba(201,168,76,.07);border:1px dashed rgba(201,168,76,.35);font-size:12.5px;color:var(--text)}
 .foot{text-align:center;font-size:11px;color:var(--muted);margin-top:18px}
 </style>
@@ -101,7 +106,11 @@ li::marker{color:var(--gold)}
 
 <section id="s5">
   <h2><span class="n">5</span>متجر قطع الغيار</h2>
-  <div class="note">تُطبق هذه البنود عند تفعيل المتجر من الإدارة.</div>
+  <div class="soon" id="store-soon">
+    <div class="soon-h"><span class="soon-ic" aria-hidden="true">🛠️</span>المتجر قيد الإعداد حالياً</div>
+    <p>يعمل فريق الإدارة على تجهيز متجر قطع الغيار الأصلية لتقديمه بأعلى معايير الجودة والخدمة. لا يستقبل المتجر طلبات في الوقت الحالي، وسيتم إعلام جميع الأعضاء فور افتتاحه رسمياً.</p>
+    <p class="soon-s">البنود التالية توضّح سياسة المتجر، وتسري اعتباراً من تاريخ الافتتاح.</p>
+  </div>
   <ol>
     <li>متجر قطع الغيار تابع لإدارة التطبيق مباشرة، والأسعار والكميات المعروضة قابلة للتغيير.</li>
     <li>الطلب يُعد مؤكداً بعد تواصل الإدارة وتأكيد السعر وطريقة الدفع والاستلام.</li>
@@ -147,6 +156,23 @@ li::marker{color:var(--gold)}
 <script>
 // رقم الإصدار يُمرّر من الصفحة المضيفة عبر الرابط: #v=2
 try { var m = location.hash.match(/v=(\d+)/); if (m) document.getElementById('terms-ver').textContent = 'الإصدار ' + m[1] + ' · ' + new Date().getFullYear(); } catch(e) {}
+// r26: رسالة «المتجر قيد الإعداد» تختفي تلقائياً عندما يفعّل الأدمن المتجر ويفتح استقبال الطلبات
+// (app_config/features: store == true && storeOpen != false) — قراءة عامة لمستند المفاتيح فقط، مع ذاكرة محلية للعرض الفوري
+(function(){
+  var box = document.getElementById('store-soon'); if (!box) return;
+  function apply(live){ box.style.display = live ? 'none' : 'block'; }
+  try { var c = localStorage.getItem('pe_store_live'); if (c === '1' || c === '0') apply(c === '1'); } catch(e) {}
+  try {
+    fetch('https://firestore.googleapis.com/v1/projects/proton-egypt-official/databases/(default)/documents/app_config/features?key=AIzaSyAxc-i2-VmE14fhFCdf-vGi2GaRzg1VqoQ', { cache: 'no-store' })
+      .then(function(r){ return r.ok ? r.json() : null; })
+      .then(function(d){
+        if (!d || !d.fields) return;
+        var f = d.fields, st = f.store && f.store.booleanValue === true, op = !(f.storeOpen && f.storeOpen.booleanValue === false);
+        var live = !!(st && op); apply(live);
+        try { localStorage.setItem('pe_store_live', live ? '1' : '0'); } catch(e) {}
+      }).catch(function(){});
+  } catch(e) {}
+})();
 document.querySelectorAll('.toc a').forEach(function(a){ a.addEventListener('click', function(e){ e.preventDefault(); var t = document.querySelector(a.getAttribute('href')); if (t) t.scrollIntoView({behavior:'smooth'}); }); });
 </script>
 </body>

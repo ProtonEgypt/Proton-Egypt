@@ -1093,7 +1093,7 @@ async function executeFactoryReset() {
     msg.textContent = log.slice(-6).join('\n');
   }
   // إيقاف المراحل بعد الريسيت (الاشتراكات/المتجر/السوق) لتبدأ من جديد بأمان
-  try { await _fsSet('app_config','features', { subscriptions:false, store:false, market:false, updatedAt:new Date() }); } catch(_f) {}
+  try { await _fsSet('app_config','features', { subscriptions:false, store:false, storeOpen:false, market:false, updatedAt:new Date() }); } catch(_f) {}
   try { await logActivity('إعادة ضبط المصنع', 'factory-reset', 'حُذف ' + total + ' مستند' + (failed ? ' — فشل ' + failed : '') + (keepStore ? ' — مع الإبقاء على منتجات المتجر' : '')); } catch(_l) {}
   msg.style.whiteSpace = 'pre-line';
   msg.textContent = (failed ? '⚠️ اكتمل مع ' + failed + ' خطأ — أعد المحاولة لحذف المتبقي\n' : '✅ تم الريسيت الكامل — حُذف ' + total + ' مستند\n') + log.join('\n');
@@ -2882,7 +2882,7 @@ window.loadSubscriptionsPage = async function() {
   const isAdm = window._currentRole === 'admin';
   const [f, p] = await Promise.all([window._getFeatures(), window._getPlans()]);
   const set = function(id, v){ const el = document.getElementById(id); if(!el) return; if(el.type === 'checkbox') el.checked = !!v; else el.value = (v == null ? '' : v); };
-  set('ft-subscriptions', f.subscriptions); set('ft-store', f.store); set('ft-market', f.market);
+  set('ft-subscriptions', f.subscriptions); set('ft-store', f.store); set('ft-storeOpen', f.storeOpen !== false); set('ft-market', f.market);
   Object.keys(_PLAN_DEFAULTS).forEach(function(k){ set('pl-' + k, p[k]); });
   try {
     const [cm, cv] = await Promise.all([_fsGetDocRaw('counters','members').catch(function(){return null;}), _fsGetDocRaw('counters','vendors').catch(function(){return null;})]);
@@ -2901,8 +2901,9 @@ window.saveFeatures = async function() {
   if (window._currentRole !== 'admin') { showToast('⛔ للأدمن فقط','error'); return; }
   const data = { subscriptions: document.getElementById('ft-subscriptions').checked,
                  store: document.getElementById('ft-store').checked,
+                 storeOpen: !!(document.getElementById('ft-storeOpen') || {}).checked,
                  market: document.getElementById('ft-market').checked, updatedAt: new Date() };
-  try { await _fsSet('app_config','features', data); await logActivity('تعديل مفاتيح التشغيل', 'features', JSON.stringify({s:data.subscriptions,st:data.store,m:data.market})); showToast('✅ تم حفظ مفاتيح التشغيل','success'); }
+  try { await _fsPatch('app_config','features', data); await logActivity('تعديل مفاتيح التشغيل', 'features', JSON.stringify({s:data.subscriptions,st:data.store,m:data.market})); showToast('✅ تم حفظ مفاتيح التشغيل','success'); }
   catch(e) { showToast('خطأ: ' + e.message,'error'); }
 };
 window.savePlans = async function() {
@@ -3462,6 +3463,10 @@ window.loadStorePage = async function(){
   const ss = document.getElementById('st-sys-state');
   if (ss) ss.innerHTML = f.store ? '<span style="color:#2ecc71">● المتجر ظاهر للأعضاء</span>' : '<span style="color:#e5a54b">● المتجر مخفي عن الأعضاء' + (window._currentRole === 'admin' ? ' — يمكنك تجهيز المنتجات الآن ثم تفعيله من «⚙️ الإعدادات» هنا' : '') + '</span>';
   const tg = document.getElementById('st-toggle'); if (tg) tg.checked = !!f.store;
+  const tgo = document.getElementById('st-open'); if (tgo) tgo.checked = f.storeOpen !== false;
+  const so = document.getElementById('st-open-state');
+  if (so) so.innerHTML = !f.store ? '<span style="color:#aaa">● المتجر مخفي — الأعضاء لا يرونه، ورسالة «قيد الإعداد» ظاهرة في القواعد</span>'
+    : (f.storeOpen !== false ? '<span style="color:#2ecc71">● المتجر يعمل: ظاهر ويستقبل الطلبات</span>' : '<span style="color:#e5a54b">● المتجر ظاهر للتصفح فقط — استقبال الطلبات متوقف</span>');
   document.querySelectorAll('#page-store .admin-only').forEach(function(el){ el.classList.toggle('role-hidden', window._currentRole !== 'admin'); });
   await Promise.all([window._stLoadOrders(), window._currentRole === 'admin' ? window._stLoadItems() : Promise.resolve(), window._stLoadStoreInfo()]);
   try { window._stFillStoreInfo(); } catch(_fi) {}
@@ -3477,13 +3482,26 @@ window._stShowTab = function(tab){
     if (b) b.classList.toggle('active', t === tab);
   });
 };
+// r26: مفتاح «استقبال الطلبات» مستقل عن الإظهار — المتجر قد يكون ظاهراً للتصفح بدون طلبات
+window._stSaveOpen = async function(){
+  if (window._currentRole !== 'admin') { showToast('⛔ للأدمن فقط','error'); return; }
+  const el = document.getElementById('st-open'), on = !!el.checked;
+  if (!confirm(on ? 'فتح المتجر لاستقبال طلبات الأعضاء الآن؟' : 'إيقاف استقبال الطلبات؟ يبقى المتجر ظاهراً للتصفح فقط مع رسالة «قيد التجهيز».')) { el.checked = !on; return; }
+  try {
+    await _fsPatch('app_config','features', { storeOpen: on, updatedAt: new Date() });
+    const ft = document.getElementById('ft-storeOpen'); if (ft) ft.checked = on;
+    await logActivity(on ? 'فتح استقبال طلبات المتجر' : 'إيقاف استقبال طلبات المتجر', 'features', '');
+    showToast(on ? '✅ المتجر يستقبل الطلبات الآن' : '⏸️ تم إيقاف استقبال الطلبات — المتجر للتصفح فقط', 'success');
+    window.loadStorePage();
+  } catch(e) { el.checked = !on; showToast('خطأ: ' + e.message, 'error'); }
+};
 window._stSaveToggle = async function(){
   if (window._currentRole !== 'admin') { showToast('⛔ للأدمن فقط','error'); return; }
   const on = document.getElementById('st-toggle').checked;
   if (on && !(window._stItems || []).some(function(x){ return x.active; }) && !confirm('لا توجد منتجات مفعّلة بعد — تفعيل المتجر للأعضاء على أي حال؟')) { document.getElementById('st-toggle').checked = false; return; }
   try {
     const f = await window._getFeatures();
-    await _fsSet('app_config','features', { subscriptions: !!f.subscriptions, store: on, market: !!f.market, updatedAt: new Date() });
+    await _fsPatch('app_config','features', { store: on, updatedAt: new Date() });
     const ft = document.getElementById('ft-store'); if (ft) ft.checked = on;
     await logActivity(on ? 'تفعيل المتجر' : 'إخفاء المتجر', 'features', '');
     showToast(on ? '✅ المتجر ظاهر الآن للأعضاء' : '🙈 تم إخفاء المتجر', 'success');
@@ -4404,7 +4422,7 @@ window._mkSaveSettings = async function(){
   showLoading(true);
   try {
     const f = await window._getFeatures();
-    await _fsSet('app_config','features', { subscriptions: !!f.subscriptions, store: !!f.store, market: on, updatedAt: new Date() });
+    await _fsPatch('app_config','features', { market: on, updatedAt: new Date() });
     const pr = {}; ['pExtra','pF7','pF15','pF30'].forEach(function(k){ pr[k] = Math.max(0, Math.min(100000, parseInt((document.getElementById('mk-' + k) || {}).value) || 0)); });
     const payInfo = String((document.getElementById('mk-payInfo') || {}).value || '').trim().slice(0, 400);
     const delDays = Math.max(3, Math.min(30, parseInt((document.getElementById('mk-delDays') || {}).value) || 7));
@@ -5654,7 +5672,7 @@ nav{position:relative;z-index:100;background:linear-gradient(180deg,rgba(18,16,1
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r25.1 · 2026-12-14</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r26 · 2026-12-14</div>
         </div>
 
         <div class="dv-sec">
@@ -6427,6 +6445,8 @@ select.dv-input{background:#17121f;}
         <div class="plc">
           <div class="plc-head"><div class="plc-ic">🛒</div><div><div class="plc-t">إظهار المتجر للأعضاء</div><div class="plc-s">عند الإخفاء لا يستطيع أحد غير الإدارة قراءة المنتجات (محمي بالقواعد)</div></div></div>
           <label class="ft-row"><input type="checkbox" id="st-toggle" onchange="window._stSaveToggle()"><span><b>المتجر ظاهر للأعضاء</b><small>يظهر تبويب «🛒 المتجر» في بوابة الأعضاء — الطلب للأعضاء ذوي الاشتراك الساري فقط</small></span></label>
+          <label class="ft-row"><input type="checkbox" id="st-open" onchange="window._stSaveOpen()"><span><b>المتجر يعمل ويستقبل الطلبات</b><small>أطفئه لعرض المنتجات للتصفح فقط أثناء التجهيز: تظهر للأعضاء رسالة «المتجر قيد التجهيز» ويتوقف إرسال الطلبات (محمي بالقواعد). رسالة «قيد الإعداد» في القواعد والتعليمات تختفي تلقائياً عند تشغيل المفتاحين معاً</small></span></label>
+          <div class="st-mute" id="st-open-state" style="margin:6px 2px 0"></div>
         </div>
         <div class="plc">
           <div class="plc-head"><div class="plc-ic">🏪</div><div><div class="plc-t">بيانات المتجر على المستندات</div><div class="plc-s">تظهر في رأس بيان السعر وكل المستندات</div></div></div>
@@ -6489,6 +6509,7 @@ select.dv-input{background:#17121f;}
           <div class="section-title">🔌 مفاتيح التشغيل (منفصلة)</div>
           <label class="ft-row"><input type="checkbox" id="ft-subscriptions"><span><b>نظام الاشتراكات</b><small>الأعضاء والتجار الجدد يحصلون على تاريخ انتهاء، وتظهر لهم صفحة الاشتراك ورفع مستند الدفع. الحسابات التجريبية لا تتأثر.</small></span></label>
           <label class="ft-row"><input type="checkbox" id="ft-store"><span><b>متجر قطع الغيار</b><small>المرحلة 2 — يظهر للأعضاء عند التفعيل (يُدار من صفحة 🛒 المتجر)</small></span></label>
+          <label class="ft-row"><input type="checkbox" id="ft-storeOpen"><span><b>المتجر يستقبل الطلبات</b><small>عند الإيقاف يبقى المتجر ظاهراً للتصفح فقط مع رسالة «المتجر قيد التجهيز»، ولا يمكن إرسال طلبات (محمي بالقواعد). رسالة «قيد الإعداد» في القواعد والتعليمات تختفي فقط عند تفعيل المفتاحين معاً</small></span></label>
           <label class="ft-row"><input type="checkbox" id="ft-market"><span><b>سوق السيارات</b><small>المرحلة 3 — قيد التجربة (الإعدادات من صفحة 🚗 السوق)</small></span></label>
           <button class="btn btn-approve sx-save" onclick="window.saveFeatures()">💾 حفظ مفاتيح التشغيل</button>
         </div>
@@ -7246,7 +7267,7 @@ window.loadStatistics = async function() {
 const FIRESTORE_RULES_TEMPLATE = `rules_version = '2';
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r25, 2026-12-14)
+// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r26, 2026-12-14)
 // مجانية بالكامل (خطة Spark): لا Cloud Functions ولا أي خدمة مدفوعة.
 //
 // الفكرة:
@@ -7340,6 +7361,9 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/app_config/features).data.get('store', false) == true;
     }
 
+    function storeOpenOk() {
+      return get(/databases/$(database)/documents/app_config/features).data.get('storeOpen', true) != false;
+    }
     function marketOn() {
       return get(/databases/$(database)/documents/app_config/features).data.get('market', false) == true;
     }
@@ -7459,6 +7483,7 @@ service cloud.firestore {
     match /app_config/{docId} {
       allow read: if isAdmin()
         || (signedIn() && docId in ['ratingsEnabled', 'fcm', 'adminAuth', 'features', 'plans', 'terms', 'store', 'market']);
+      allow get: if docId == 'features';
       allow write: if isAdmin();
     }
 
@@ -7713,7 +7738,7 @@ service cloud.firestore {
     match /store_orders/{id} {
       allow read: if isAdmin() || isStaff()
         || (isMember() && resource.data.mdoc == mSess().docId);
-      allow create: if isMember() && mSubOk() && storeOn()
+      allow create: if isMember() && mSubOk() && storeOn() && storeOpenOk()
         && request.resource.data.keys().hasOnly(['mdoc', 'pid', 'name', 'items', 'total', 'payMethod', 'phone', 'gov', 'address', 'notes', 'status', 'createdAt', 'updatedAt'])
         && request.resource.data.mdoc == mSess().docId
         && request.resource.data.pid == mSess().pid

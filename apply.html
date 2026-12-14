@@ -3605,6 +3605,7 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
       + '<div class="mst-seg"><button id="mst-tab-shop" class="on" onclick="window._mstView(\'shop\')">🛒 المنتجات</button><button id="mst-tab-orders" onclick="window._mstView(\'orders\')">📦 طلباتي من المتجر</button></div>'
       + '<button class="mst-polbtn" onclick="window._mstPolicy()">📋 سياسة الشحن والإرجاع</button>'
       + '</div>'
+ + '<div id="mst-closed-box"></div>'
       + '<div id="mst-shop">'
       + '<input id="mst-q" class="mst-search" placeholder="🔍 ابحث باسم القطعة أو رقمها…" oninput="window._mstSearch(this.value)">'
       + '<div class="mst-cats" id="mst-cats"></div>'
@@ -3645,8 +3646,13 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
   }
 
   // ── تحميل ──
+  // r26: المتجر ظاهر لكن «قيد التجهيز» (storeOpen = false) → تصفح فقط بدون طلبات
+  var CLOSED_HTML = '<div class="mst-closed"><div class="mst-closed-h">🛠️ المتجر قيد التجهيز</div>'
+    + '<p>نعمل حالياً على تجهيز متجر قطع الغيار الأصلية لتقديمه لكم بأعلى معايير الجودة والخدمة. يمكنك تصفح المنتجات الآن، وسيتاح استقبال الطلبات قريباً، وسنُعلمك فور الافتتاح.</p></div>';
   window._mstLoad = async function(){
+    try { var _f = await window._storeApi.features(); S.open = _f.storeOpen !== false; try { localStorage.setItem('pe_store_live', (_f.store && S.open) ? '1' : '0'); } catch(_l) {} } catch(_fe) {}
     shell(); loadCart();
+    var _cb = $('mst-closed-box'); if (_cb) _cb.innerHTML = S.open === false ? CLOSED_HTML : '';
     try {
       S.items = await window._storeApi.items();
       S.loaded = true;
@@ -3712,6 +3718,7 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
   window._mstOpenCart = function(){
     var lines = cartLines();
     if (!lines.length) { toast('السلة فارغة'); return; }
+    if (S.open === false) { sheet(CLOSED_HTML + '<div class="mst-note" style="margin-top:10px">منتجاتك محفوظة في السلة، ويمكنك إرسال الطلب فور افتتاح المتجر.</div><button class="submit-btn" onclick="window._mstClose()">حسناً</button>'); return; }
     var m = window._memberSession || {};
     var ph = String(m.phone || '').replace(/\D/g, ''); if (/^20/.test(ph)) ph = '0' + ph.slice(2);
     sheet('<div class="mst-dname">🛒 سلة المشتريات</div>'
@@ -3750,6 +3757,7 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
   window._mstSubmit = async function(){
     var err = function(m){ var e = $('mst-err'); e.textContent = m; e.style.display = m ? 'block' : 'none'; };
     if (typeof window._memberSubExpired === 'function' && window._memberSubExpired()) { err(window._memberSubBlockMsg ? window._memberSubBlockMsg() : '⛔ اشتراكك غير ساري'); return; }
+    if (S.open === false) { err('🛠️ المتجر قيد التجهيز — استقبال الطلبات متوقف مؤقتاً'); return; }
     var lines = cartLines(); if (!lines.length) { err('السلة فارغة'); return; }
     var phone = String($('mst-phone').value || '').replace(/\D/g, '');
     var gov = $('mst-gov').value, addr = String($('mst-addr').value || '').trim(), notes = String($('mst-notes').value || '').trim();
@@ -3993,6 +4001,8 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
     var btn = $('mdash-tab-store-btn'), set = $('mdash-tab-settings-btn'); if (!btn) return;
     var f = {}; try { f = await window._storeApi.features(); } catch(e) {}
     var on = !!f.store;
+    S.open = f.storeOpen !== false;
+    try { localStorage.setItem('pe_store_live', (on && S.open) ? '1' : '0'); } catch(_ls) {}
     btn.style.display = on ? '' : 'none';
     if (set) set.classList.toggle('tab-span-2', !on);
     window._mdashFix && window._mdashFix();
@@ -4003,6 +4013,9 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
 #mdash-store .mst-seg{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:12px}
 #mdash-store .mst-seg button{padding:11px 4px;border-radius:13px;border:1px solid rgba(201,168,76,.2);background:rgba(201,168,76,.04);color:var(--text-muted);font-family:'Cairo',sans-serif;font-size:13px;font-weight:800;cursor:pointer}
 #mdash-store .mst-seg button.on{background:rgba(201,168,76,.16);border-color:rgba(201,168,76,.5);color:#E2C472}
+.mst-closed{margin:0 0 12px;padding:14px 16px;border-radius:14px;background:linear-gradient(180deg,rgba(201,168,76,.13),rgba(201,168,76,.04));border:1px solid rgba(201,168,76,.45)}
+.mst-closed-h{font-size:15px;font-weight:900;color:#E2C472;margin-bottom:6px}
+.mst-closed p{margin:0;font-size:13px;line-height:1.9;color:#ddd}
 .mst-search{width:100%;box-sizing:border-box;padding:12px 14px;border-radius:14px;border:1px solid rgba(201,168,76,.25);background:#0e0e12;color:#fff;font-family:'Cairo',sans-serif;font-size:14px;margin-bottom:10px;outline:none}
 .mst-cats{display:flex;gap:6px;overflow-x:auto;padding-bottom:6px;margin-bottom:10px;scrollbar-width:none}
 .mst-cats::-webkit-scrollbar{display:none}
