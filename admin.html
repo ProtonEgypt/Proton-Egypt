@@ -1073,7 +1073,7 @@ async function executeFactoryReset() {
   const collections = ['notifications','sessions','offer_requests','offers','ratings','payment_proof_images','payment_proofs',
     'store_orders','reports','ban_appeals','banned_phones','card_tokens','public_cards','request_status','phone_index',
     'member_private','member_secrets','vendor_secrets','members','vendors','counters','fcm_tokens','activity_log','store_stock_moves',
-    'market_photos','market_details','market_private','market_negs','market_daily','market_trust','market_ads']
+    'market_photos','market_details','market_private','market_negs','market_daily','market_trust','market_pay_img','market_pay','market_ads']
     .concat(keepStore ? [] : ['store_item_images','store_item_costs','store_items']);
   const log = []; let total = 0, failed = 0;
   for(const col of collections) {
@@ -1108,7 +1108,7 @@ window.doBackup = async function() {
   try {
     showToast('جارٍ تحضير النسخة الاحتياطية...', 'info');
     const cols = ['members','vendors','offers','offer_requests','activity_log','ratings','settings','notifications','member_secrets','vendor_secrets','member_private','public_cards','request_status','phone_index',
-      'payment_proofs','counters','card_tokens','reports','banned_phones','ban_appeals','store_items','store_item_costs','store_orders','store_stock_moves','market_ads','market_details','market_private','market_negs','market_trust','app_config'];
+      'payment_proofs','counters','card_tokens','reports','banned_phones','ban_appeals','store_items','store_item_costs','store_orders','store_stock_moves','market_ads','market_details','market_private','market_negs','market_trust','market_pay','app_config'];
     const backup = { version: 1, date: new Date().toISOString(), data: {} };
     for (const col of cols) {
       backup.data[col] = [];
@@ -4198,7 +4198,7 @@ window._stPrintStock = async function(){
 // market_ads/{mdoc}_{n} · market_details · market_photos · market_private (رخصة + شاسيه — للإدارة) · app_config/market {adSlots, adDays}
 const _MK_ST = { reserved:['🤝 قيد البيع','#64B4FF'], pending:['⏳ بانتظار المراجعة','#F5A623'], active:['✅ منشور','#2ecc71'], hidden:['🙈 مخفي','#aaa'], sold:['🤝 تم البيع','#64B4FF'], rejected:['⛔ مرفوض','#e57373'] };
 const _MK_TRANS = { manual:'مانيوال', auto:'أوتوماتيك' }, _MK_COND = { excellent:'ممتازة', good:'جيدة جداً', fair:'جيدة', needs_work:'تحتاج صيانة' }, _MK_LIC = { valid:'سارية', expired:'منتهية', none:'بدون رخصة' };
-window._mkAds = []; window._mkTab = window._mkTab || 'review'; window._mkFlt = window._mkFlt || 'all'; window._mkCfg = {};
+window._mkAds = []; window._mkPays = []; window._mkTab = window._mkTab || 'review'; window._mkFlt = window._mkFlt || 'all'; window._mkCfg = {};
 const _mkMs = function(v){ const d = window._tsDate ? window._tsDate(v) : null; return d ? d.getTime() : 0; };
 const _mkDate = function(v){ const t = _mkMs(v); return t ? new Date(t).toLocaleDateString('ar-EG') : '—'; };
 const _mkExpired = function(a){ return (a.status === 'active' || a.status === 'hidden') && _mkMs(a.expiresAt) && _mkMs(a.expiresAt) <= Date.now(); };
@@ -4214,6 +4214,8 @@ window.loadMarketPage = async function(){
   window._mkCfg = _cfg || {};
   const c = window._mkCfg; const s1 = document.getElementById('mk-slots'), s2 = document.getElementById('mk-days');
   if (s1) s1.value = c.adSlots != null ? c.adSlots : 2; if (s2) s2.value = c.adDays || 30;
+  ['pExtra','pF7','pF15','pF30'].forEach(function(k){ const el = document.getElementById('mk-' + k); if (el) el.value = c[k] || ''; });
+  const pi = document.getElementById('mk-payInfo'); if (pi) pi.value = c.payInfo || '';
   await window._mkLoad();
   window._mkShowTab(window._mkTab);
 };
@@ -4221,11 +4223,14 @@ window._mkLoad = async function(){
   const L = document.getElementById('mk-list'); if (L) L.innerHTML = '<div class="loading-spinner">⏳ جارٍ التحميل…</div>';
   try { window._mkAds = await _fsGetCollection('market_ads', true); }
   catch(e) { window._mkAds = []; if (L) L.innerHTML = '<div class="st-empty">تعذّر تحميل الإعلانات — تأكد من نشر قواعد r21</div>'; }
+  try { window._mkPays = await _fsGetCollection('market_pay', true); } catch(e) { window._mkPays = []; }
   window._mkBadge(); window._mkRender();
 };
 window._mkBadge = function(){
   const n = (window._mkAds || []).filter(function(a){ return a.status === 'pending'; }).length;
-  try { window._setNavBadge('market-badge', n); } catch(e) { const b = document.getElementById('market-badge'); if (b) { b.textContent = n; b.style.display = n ? 'inline-flex' : 'none'; } }
+  const np = (window._mkPays || []).filter(function(p){ return p.status === 'pending'; }).length;
+  const pb = document.getElementById('mk-pays-n'); if (pb) { pb.textContent = np; pb.style.display = np ? 'inline-flex' : 'none'; }
+  try { window._setNavBadge('market-badge', n + np); } catch(e) { const b = document.getElementById('market-badge'); if (b) { b.textContent = n; b.style.display = n ? 'inline-flex' : 'none'; } }
   const k = document.getElementById('mk-kpis'); if (!k) return;
   const as = window._mkAds || [], c = function(fn){ return as.filter(fn).length; };
   k.innerHTML = '<div class="sx-kpi k-warn" onclick="window._mkShowTab(\'review\')"><b>' + n + '</b><span>بانتظار المراجعة</span></div>'
@@ -4236,9 +4241,11 @@ window._mkBadge = function(){
 window._mkShowTab = function(t){
   if (t === 'settings' && window._currentRole !== 'admin') t = 'review';
   window._mkTab = t;
-  ['review','all','settings'].forEach(function(x){ const b = document.getElementById('mk-tab-' + x); if (b) b.classList.toggle('active', x === t); });
-  const pl = document.getElementById('mk-pane-list'), ps = document.getElementById('mk-pane-settings'), fb = document.getElementById('mk-flt');
-  if (pl) pl.style.display = t === 'settings' ? 'none' : 'block';
+  ['review','all','pays','settings'].forEach(function(x){ const b = document.getElementById('mk-tab-' + x); if (b) b.classList.toggle('active', x === t); });
+  const pl = document.getElementById('mk-pane-list'), ps = document.getElementById('mk-pane-settings'), fb = document.getElementById('mk-flt'), pp = document.getElementById('mk-pane-pays');
+  if (pl) pl.style.display = (t === 'settings' || t === 'pays') ? 'none' : 'block';
+  if (pp) pp.style.display = t === 'pays' ? 'block' : 'none';
+  if (t === 'pays') window._mkRenderPays();
   if (ps) ps.style.display = t === 'settings' ? 'block' : 'none';
   if (fb) fb.style.display = t === 'all' ? 'flex' : 'none';
   window._mkRender();
@@ -4265,7 +4272,7 @@ window._mkRender = function(){
     if (adm) acts += '<button class="btn btn-view" onclick="window._mkExtra(\'' + J + '\')">➕ إعلان إضافي للعضو</button><button class="btn btn-reject" onclick="window._mkDel(\'' + J + '\')">🗑️ حذف</button>';
     return '<div class="st-ord"><div class="mk-row">' + (a.thumb ? '<img src="' + esc(a.thumb) + '" alt="">' : '<div class="st-noimg">🚗</div>')
       + '<div><div class="st-ord-top"><b>' + esc(a.model) + ' ' + esc(a.year) + '</b><span style="color:' + st[1] + '">' + st[0] + '</span></div>'
-      + '<div class="st-line"><b style="color:#E2C472">' + _stMoney(a.price) + '</b> · 📍 ' + esc(a.gov) + ' · 👤 ' + esc(a.seller || '') + (a.featured ? ' · ⭐ مميز' : '') + '</div>'
+      + '<div class="st-line"><b style="color:#E2C472">' + _stMoney(a.price) + '</b> · 📍 ' + esc(a.gov) + ' · 👤 ' + esc(a.seller || '') + (a.featured ? ' · ⭐ مميز' + (a.featUntil ? (_mkMs(a.featUntil) > Date.now() ? ' حتى ' + _mkDate(a.featUntil) : ' (انتهى)') : '') : (/_9$/.test(a.docId || '') ? ' · ⭐ خانة مميزة' : '')) + '</div>'
       + '<div class="st-line st-mute">🕒 أُرسل ' + _mkDate(a.createdAt) + (a.expiresAt ? ' · ينتهي ' + _mkDate(a.expiresAt) : '') + ' · <span dir="ltr">' + esc(a.docId) + '</span></div>'
       + (a.rejectReason ? '<div class="st-line st-mute">سبب الرفض: ' + esc(a.rejectReason) + '</div>' : '') + '</div></div>'
       + '<div class="st-acts">' + acts + '</div></div>';
@@ -4307,13 +4314,19 @@ window._mkOpen = async function(id){
 };
 window._mkApprove = async function(id){
   const a = (window._mkAds || []).find(function(x){ return x.docId === id; }); if (!a) return;
-  const days = parseInt(window._mkCfg.adDays) || 30;
-  if (!confirm('نشر الإعلان لمدة ' + days + ' يوماً؟')) return;
+  let days = parseInt(window._mkCfg.adDays) || 30;
+  // r23: الخانة المميزة _9 تستهلك أول رصيد تمييز مدفوع للعضو
+  let fd = 0, mem = null;
+  if (/_9$/.test(id)) { mem = await _mkMember(a); fd = parseInt((mem.featQ || [])[0]) || 0; }
+  if (!confirm(fd ? 'نشر الإعلان المميز: ⭐ تمييز ' + fd + ' يوماً — مدة الإعلان ' + Math.max(days, fd) + ' يوماً؟' : 'نشر الإعلان لمدة ' + days + ' يوماً؟' + (/_9$/.test(id) ? '\n(لا يوجد رصيد تمييز للعضو — سيُنشر بدون تمييز)' : ''))) return;
   showLoading(true);
   try {
+    if (fd) days = Math.max(days, fd);
     const upd = { status: 'active', approvedAt: new Date(), expiresAt: new Date(Date.now() + days * 86400000), adminHidden: false, rejectReason: '', updatedAt: new Date() };
+    if (fd) { upd.featured = true; upd.featUntil = new Date(Date.now() + fd * 86400000); upd.featDays = fd; }
     await _fsPatch('market_ads', id, upd); Object.assign(a, upd);
-    await _mkNotify(a, '✅ تم نشر إعلان سيارتك', a.model + ' ' + a.year + ' — منشور في سوق السيارات لمدة ' + days + ' يوماً');
+    if (fd) { try { await _fsPatch('members', a.mdoc, { featQ: (mem.featQ || []).slice(1) }); } catch(_q) {} }
+    await _mkNotify(a, '✅ تم نشر إعلان سيارتك', a.model + ' ' + a.year + ' — منشور في سوق السيارات لمدة ' + days + ' يوماً' + (fd ? ' · ⭐ مميز لمدة ' + fd + ' يوماً' : ''));
     try { await logActivity('نشر إعلان سيارة', id, a.model + ' ' + a.price); } catch(_l) {}
     closeModal('mk-rev-modal'); showToast('✅ تم النشر', 'success');
   } catch(e) { showToast('خطأ: ' + e.message, 'error'); }
@@ -4387,8 +4400,10 @@ window._mkSaveSettings = async function(){
   try {
     const f = await window._getFeatures();
     await _fsSet('app_config','features', { subscriptions: !!f.subscriptions, store: !!f.store, market: on, updatedAt: new Date() });
-    await _fsSet('app_config','market', { adSlots: slots, adDays: days, updatedAt: new Date() });
-    window._mkCfg = { adSlots: slots, adDays: days };
+    const pr = {}; ['pExtra','pF7','pF15','pF30'].forEach(function(k){ pr[k] = Math.max(0, Math.min(100000, parseInt((document.getElementById('mk-' + k) || {}).value) || 0)); });
+    const payInfo = String((document.getElementById('mk-payInfo') || {}).value || '').trim().slice(0, 400);
+    await _fsSet('app_config','market', Object.assign({ adSlots: slots, adDays: days, payInfo: payInfo, updatedAt: new Date() }, pr));
+    window._mkCfg = Object.assign({ adSlots: slots, adDays: days, payInfo: payInfo }, pr);
     try { await logActivity('إعدادات سوق السيارات', 'market', (on ? 'ظاهر' : 'مخفي') + ' · ' + slots + ' إعلان · ' + days + ' يوم'); } catch(_l) {}
     showToast('✅ تم حفظ إعدادات السوق', 'success');
     await window.loadMarketPage();
@@ -4401,6 +4416,66 @@ window._rptHideAd = async function(rid, adId){
   await window._mkHide(adId, true);
   try { await window._rptClose(rid, 'hide_ad'); } catch(_c) {}
   try { _renderReports(); } catch(_r) {}
+};
+
+// ══ r23: طلبات الباقات المدفوعة (إعلان إضافي / إعلان مميز) ══
+const _MK_ITEMS = { extra: ['➕ إعلان إضافي', 0], f7: ['⭐ مميز — أسبوع', 7], f15: ['⭐ مميز — 15 يوماً', 15], f30: ['⭐ مميز — شهر', 30] };
+const _MK_PAY = { instapay: 'إنستاباي', vodafone: 'فودافون كاش' };
+window._mkRenderPays = function(){
+  const L = document.getElementById('mk-pays-list'); if (!L) return;
+  const ps = (window._mkPays || []).slice().sort(function(a, b){ return (a.status === 'pending' ? 0 : 1) - (b.status === 'pending' ? 0 : 1) || _mkMs(b.createdAt) - _mkMs(a.createdAt); });
+  if (!ps.length) { L.innerHTML = '<div class="st-empty">لا توجد طلبات باقات بعد</div>'; return; }
+  const adm = window._currentRole === 'admin';
+  L.innerHTML = ps.map(function(p){
+    const J = esc(p.docId), st = p.status === 'pending' ? ['⏳ قيد المراجعة','#F5A623'] : (p.status === 'approved' ? ['✅ مقبول','#2ecc71'] : ['❌ مرفوض','#e57373']);
+    return '<div class="st-card"><div class="st-body"><div class="st-top"><b>' + (_MK_ITEMS[p.item] || [esc(p.item)])[0] + '</b><span style="color:' + st[1] + ';font-weight:800;font-size:12.5px">' + st[0] + '</span></div>'
+      + '<div class="st-line">👤 ' + esc(p.pid || '') + ' · ' + esc(p.name || '') + '</div>'
+      + '<div class="st-line"><b style="color:#E2C472">' + _stMoney(p.amount) + '</b> · ' + (_MK_PAY[p.method] || esc(p.method)) + (p.ref ? ' · مرجع <span dir="ltr">' + esc(p.ref) + '</span>' : '') + ' · ' + _mkDate(p.createdAt) + '</div>'
+      + (p.status === 'rejected' && p.reason ? '<div class="st-mute">السبب: ' + esc(p.reason) + '</div>' : '') + (p.reviewer ? '<div class="st-mute">راجعه: ' + esc(p.reviewer) + '</div>' : '')
+      + '<div class="st-acts"><button class="btn btn-view" onclick="window._mkPayImg(\'' + J + '\')">🖼️ الإيصال</button>'
+      + (p.status === 'pending' && adm ? '<button class="btn btn-approve" onclick="window._mkPayOk(\'' + J + '\')">✅ قبول</button><button class="btn btn-reject" onclick="window._mkPayNo(\'' + J + '\')">❌ رفض</button>' : '') + '</div></div></div>';
+  }).join('');
+};
+window._mkPayImg = async function(id){
+  showLoading(true);
+  try {
+    const d = await _fsGetDocRaw('market_pay_img', id); showLoading(false);
+    if (!d || !/^data:image\//.test(d.image || '')) { showToast('⚠️ صورة الإيصال غير موجودة — ارفض الطلب واطلب إعادة الرفع', 'error'); return; }
+    document.getElementById('pp-img').src = d.image; document.getElementById('pp-img-modal').classList.add('active');
+  } catch(e) { showLoading(false); showToast('خطأ: ' + e.message, 'error'); }
+};
+window._mkPayOk = async function(id){
+  if (window._currentRole !== 'admin') { showToast('⛔ للأدمن فقط', 'error'); return; }
+  const p = (window._mkPays || []).find(function(x){ return x.docId === id; }); if (!p || p.status !== 'pending') return;
+  const it = _MK_ITEMS[p.item]; if (!it) return;
+  let m = {}; try { m = (await _fsGetDocRaw('members', p.mdoc)) || {}; } catch(_m) {}
+  if (!m.id) { showToast('العضو غير موجود', 'error'); return; }
+  const upd = p.item === 'extra' ? { adExtra: Math.min(7, (parseInt(m.adExtra) || 0) + 1) } : { featQ: (m.featQ || []).concat([it[1]]) };
+  if (!confirm('قبول ' + it[0] + ' للعضو ' + m.id + ' (' + _stMoney(p.amount) + ')؟\n' + (p.item === 'extra' ? 'سيصبح له ' + upd.adExtra + ' إعلان إضافي.' : 'يُضاف له رصيد إعلان مميز ' + it[1] + ' يوماً — يبدأ التمييز من تاريخ نشر إعلانه المميز.'))) return;
+  showLoading(true);
+  try {
+    await _fsPatch('members', p.mdoc, upd);
+    const pu = { status: 'approved', reviewer: window._currentLabel || '', reviewedAt: new Date() };
+    await _fsPatch('market_pay', id, pu); Object.assign(p, pu);
+    try { await _fsCreate('notifications', { target: m.id, title: '✅ تم تفعيل ' + it[0], body: p.item === 'extra' ? 'أصبح لديك إعلان إضافي في سوق السيارات — من «إعلاناتي»' : 'لديك رصيد إعلان مميز ' + it[1] + ' يوماً — انشره من «السوق ← إعلاناتي»', type: 'market_pay', read: false, createdAt: new Date().toISOString() }); } catch(_n) {}
+    try { await logActivity('قبول باقة سوق', m.id, it[0] + ' — ' + p.amount + ' ج'); } catch(_l) {}
+    showToast('✅ تم التفعيل للعضو', 'success');
+  } catch(e) { showToast('خطأ: ' + e.message, 'error'); }
+  showLoading(false); window._mkBadge(); window._mkRenderPays();
+};
+window._mkPayNo = async function(id){
+  if (window._currentRole !== 'admin') { showToast('⛔ للأدمن فقط', 'error'); return; }
+  const p = (window._mkPays || []).find(function(x){ return x.docId === id; }); if (!p || p.status !== 'pending') return;
+  const r = prompt('سبب الرفض (يظهر للعضو):', 'المبلغ غير مطابق أو الإيصال غير واضح'); if (r === null) return;
+  showLoading(true);
+  try {
+    const pu = { status: 'rejected', reason: String(r).slice(0, 200), reviewer: window._currentLabel || '', reviewedAt: new Date() };
+    await _fsPatch('market_pay', id, pu); Object.assign(p, pu);
+    try { await _fsCreate('notifications', { target: p.pid, title: '❌ لم يتم قبول طلب الباقة', body: String(r).slice(0, 150) + ' — يمكنك إرسال طلب جديد', type: 'market_pay', read: false, createdAt: new Date().toISOString() }); } catch(_n) {}
+    try { await logActivity('رفض باقة سوق', p.pid || '', String(r).slice(0, 100)); } catch(_l) {}
+    showToast('تم الرفض وإبلاغ العضو', 'success');
+  } catch(e) { showToast('خطأ: ' + e.message, 'error'); }
+  showLoading(false); window._mkBadge(); window._mkRenderPays();
 };
 
 // ══ r15: البلاغات + الحظر النهائي (قرار الأدمن فقط) ══
@@ -5510,7 +5585,7 @@ nav{position:relative;z-index:100;background:linear-gradient(180deg,rgba(18,16,1
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r22.2 · 2026-12-14</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r23 · 2026-12-14</div>
         </div>
 
         <div class="dv-sec">
@@ -6197,9 +6272,10 @@ select.dv-input{background:#17121f;}
     <div class="page" id="page-market">
       <div class="page-header"><div class="badge">MARKET</div><h1>🚗 سوق سيارات بروتون</h1><p id="mk-sys-state" class="sx-sys"></p></div>
       <div class="sx-kpis st-k4" id="mk-kpis"></div>
-      <div class="sx-tabs" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+      <div class="sx-tabs" style="grid-template-columns:repeat(4,minmax(0,1fr))">
         <button class="sx-tab active" id="mk-tab-review" onclick="window._mkShowTab('review')">⏳ المراجعة</button>
         <button class="sx-tab" id="mk-tab-all" onclick="window._mkShowTab('all')">📋 كل الإعلانات</button>
+        <button class="sx-tab" id="mk-tab-pays" onclick="window._mkShowTab('pays')" style="position:relative">💎 الباقات <i id="mk-pays-n" class="notif-badge" style="display:none;position:absolute;top:4px;left:6px"></i></button>
         <button class="sx-tab admin-only" id="mk-tab-settings" onclick="window._mkShowTab('settings')">⚙️ الإعدادات</button>
       </div>
       <div class="sx-pane" id="mk-pane-list">
@@ -6210,13 +6286,22 @@ select.dv-input{background:#17121f;}
         </div>
         <div id="mk-list"><div class="loading-spinner">⏳ جارٍ التحميل…</div></div>
       </div>
+      <div class="sx-pane" id="mk-pane-pays" style="display:none">
+        <div class="st-mute" style="margin:0 2px 10px;line-height:1.8">طلبات الأعضاء للإعلان الإضافي والإعلان المميز. راجع الإيصال ثم اضغط «قبول»: الإعلان الإضافي يُضاف فوراً لعدد إعلانات العضو، والمميز يُضاف كرصيد يستخدمه العضو عند نشر إعلانه المميز (يبدأ التمييز من تاريخ موافقتك على الإعلان).</div>
+        <div id="mk-pays-list"><div class="loading-spinner">⏳ جارٍ التحميل…</div></div>
+      </div>
       <div class="sx-pane admin-only" id="mk-pane-settings" style="display:none">
         <div class="plc">
           <div class="plc-head"><div class="plc-ic">🚗</div><div><div class="plc-t">إعدادات سوق السيارات</div><div class="plc-s">الزائر يرى الصورة والموديل والسنة والمحافظة والسعر فقط — التفاصيل والصور للأعضاء</div></div></div>
           <label class="ft-row"><input type="checkbox" id="mk-toggle"><span><b>السوق ظاهر للأعضاء والزوار</b><small>عند الإخفاء لا يظهر تبويب السوق ولا يمكن نشر إعلانات (محمي بالقواعد)</small></span></label>
           <div class="st-ed">
             <div class="plc-row"><div><label>عدد الإعلانات لكل عضو (في نفس الوقت)</label><input id="mk-slots" class="pl-pay" type="number" min="1" max="5" inputmode="numeric"></div><div><label>مدة الإعلان (يوم)</label><input id="mk-days" class="pl-pay" type="number" min="7" max="90" inputmode="numeric"></div></div>
-            <div class="st-mute" style="margin:6px 2px;line-height:1.8">الإعلان الإضافي المدفوع: بعد استلام رسومه اضغط «➕ إعلان إضافي للعضو» على أي إعلان له. «⭐ تمييز» يُظهر الإعلان أولاً (جاهز للإعلان المميز المدفوع لاحقاً).</div>
+            <div class="plc-t" style="margin:14px 2px 6px;font-size:14px">💎 أسعار الباقات المدفوعة (ج.م — اتركها 0 لإخفاء الباقة)</div>
+            <div class="plc-row"><div><label>➕ إعلان إضافي</label><input id="mk-pExtra" class="pl-pay" type="number" min="0" inputmode="numeric"></div><div><label>⭐ مميز — أسبوع</label><input id="mk-pF7" class="pl-pay" type="number" min="0" inputmode="numeric"></div></div>
+            <div class="plc-row"><div><label>⭐ مميز — 15 يوماً</label><input id="mk-pF15" class="pl-pay" type="number" min="0" inputmode="numeric"></div><div><label>⭐ مميز — شهر</label><input id="mk-pF30" class="pl-pay" type="number" min="0" inputmode="numeric"></div></div>
+            <label style="display:block;margin:8px 2px 4px">بيانات الدفع التي تظهر للعضو (أرقام إنستاباي / فودافون كاش)</label>
+            <textarea id="mk-payInfo" class="pl-pay" rows="3" maxlength="400" placeholder="مثال: إنستاباي: name@instapay — فودافون كاش: 010xxxxxxxx"></textarea>
+            <div class="st-mute" style="margin:6px 2px;line-height:1.8">الإعلان المميز إعلان مستقل لا يُحسب من عدد الإعلانات المتاحة للعضو، ويظهر أولاً في السوق طوال مدة الباقة. «⭐ تمييز» اليدوي و«➕ إعلان إضافي للعضو» ما زالا متاحين على كل إعلان.</div>
             <button class="btn btn-approve" style="width:100%;margin-top:10px;min-height:44px" onclick="window._mkSaveSettings()">💾 حفظ إعدادات السوق</button>
           </div>
         </div>
@@ -7088,7 +7173,7 @@ window.loadStatistics = async function() {
 const FIRESTORE_RULES_TEMPLATE = `rules_version = '2';
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r22.2, 2026-12-14)
+// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r23, 2026-12-14)
 // مجانية بالكامل (خطة Spark): لا Cloud Functions ولا أي خدمة مدفوعة.
 //
 // الفكرة:
@@ -7201,9 +7286,14 @@ service cloud.firestore {
         && id == mSess().docId + '_' + adSlotNo(id);
     }
     function adSlotOk(id) {
+      let m = get(/databases/$(database)/documents/members/$(mSess().docId)).data;
       return adOwnId(id)
-        && int(adSlotNo(id)) <= mktCfg().get('adSlots', 2)
-             + get(/databases/$(database)/documents/members/$(mSess().docId)).data.get('adExtra', 0);
+        && ((int(adSlotNo(id)) <= 8
+              && int(adSlotNo(id)) <= mktCfg().get('adSlots', 2) + m.get('adExtra', 0))
+            || (adSlotNo(id) == '9' && m.get('featQ', []).size() > 0));
+    }
+    function mktPrice(item) {
+      return mktCfg().get(item == 'extra' ? 'pExtra' : (item == 'f7' ? 'pF7' : (item == 'f15' ? 'pF15' : 'pF30')), 0);
     }
 
     function dayNo() {
@@ -7738,6 +7828,33 @@ service cloud.firestore {
                 || (resource.data.st in ['accepted', 'sold'] && onlyChanged(['rateBySeller', 'updatedAt'])
                   && !('rateBySeller' in resource.data) && rateOk(request.resource.data.rateBySeller)
                   && ('buyerPhone' in resource.data) && ('sellerPhone' in resource.data))));
+      allow delete: if isAdmin();
+    }
+    match /market_pay/{id} {
+      allow read: if isAdmin() || isStaff()
+        || (isMember() && resource.data.mdoc == mSess().docId);
+      allow create: if isMember() && mSubOk() && marketOn()
+        && request.resource.data.keys().hasOnly(['mdoc', 'pid', 'name', 'item', 'amount', 'method', 'ref', 'status', 'createdAt'])
+        && request.resource.data.mdoc == mSess().docId
+        && request.resource.data.pid == mSess().pid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.item in ['extra', 'f7', 'f15', 'f30']
+        && request.resource.data.amount is int && request.resource.data.amount > 0
+        && request.resource.data.amount == mktPrice(request.resource.data.item)
+        && request.resource.data.method in ['instapay', 'vodafone']
+        && request.resource.data.ref is string && request.resource.data.ref.size() <= 60
+        && request.resource.data.name is string && request.resource.data.name.size() <= 80;
+      allow update, delete: if isAdmin();
+    }
+    match /market_pay_img/{id} {
+      allow read: if isAdmin() || isStaff();
+      allow create: if isMember()
+        && request.resource.data.keys().hasOnly(['image'])
+        && request.resource.data.image is string
+        && request.resource.data.image.size() < 700000
+        && getAfter(/databases/$(database)/documents/market_pay/$(id)).data.status == 'pending'
+        && getAfter(/databases/$(database)/documents/market_pay/$(id)).data.mdoc == mSess().docId;
       allow delete: if isAdmin();
     }
     match /market_daily/{md} {
