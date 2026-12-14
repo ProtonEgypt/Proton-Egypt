@@ -656,3 +656,13 @@ Constraint unchanged: Firebase Spark only, no paid services, no Cloud Functions.
   - details/photos can be read by signedIn users when market and visitors are on.
   - The negs create/update buyer branch was generalized to cover visitors.
 - terms.html §4 has a new visitor clause. Tests: /tmp/vt/vis.py, vis_seller.py, adm_vis.py. Rules are still not emulator-tested (no emulator offline).
+
+### r27.1 (2026-12-14) — the seller's «تفاوضاتي» tab
+- Owner report: the seller found «تفاوضاتي» empty after a visitor started negotiating. That tab showed only the member's own offers as a buyer; incoming offers were only under «إعلاناتي ← عروض الشراء».
+- Fix: «تفاوضاتي» is now `allNegsHtml()`:
+  - 📥 Incoming offers, grouped per ad. A row opens `_mktOffers`, is highlighted `.mkt-hot` when pending, and shows the «(زائر)» label for visitors.
+  - The visitor-requests button.
+  - 🛒 The member's own buyer offers.
+- The seg count = buyer negs + seller negs, plus a red «n جديد» pill (`sellNew()`).
+- `#mkt-pub-btn` is hidden while a member is logged in. `_mktReset` re-runs `_mktInitTab` after 400 ms.
+- Push: on Spark there is no server push between users. Market notifications are stored and appear as an in-app banner (live when the app is open, or on the next login), plus a dot and badge on the market tab.
