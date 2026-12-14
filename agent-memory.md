@@ -551,3 +551,10 @@ Constraint unchanged: Firebase Spark only, no paid services, no Cloud Functions.
 - **Admin**: `_MK_ST.reserved`, filter «قيد البيع» + KPI, review modal shows the negotiation log (`_fsQuery('market_negs',[['adId',id]],50)` — offers, status, ratings, phones). Factory reset + backup include market_negs / market_daily / market_trust.
 - Tests: /tmp/vt/neg.py (full buyer↔seller flow with mocked API, 0 page errors), mka.py, test_store 77/77, check.py 0. Rules NOT emulator-tested — owner must publish the r22 rules before testing.
 - Next: paid extra/featured ads flow (structure exists: members.adExtra, featured).
+
+### r22.1 (2026-12-14) — «تم البيع» now reaches the negotiation (owner: some places still showed «تم الاتفاق»)
+- Cause: marking the ad sold changed only `market_ads.status`; the winning `market_negs` doc stayed `accepted`, so the buyer's «تفاوضاتي» and the seller's offers sheet still said «تم الاتفاق».
+- New neg state **`sold`**. `_mktApi.sold(ad, negs)` = batch (ad → sold + reservedNeg neg → sold), then `tidy(adId, negs)`: accepted → sold, pending/unsuitable → closed (best-effort, one by one). `_mktSt(id,'sold')` uses it.
+- Self-repair: `reloadNegs()` runs `tidy` for every seller ad already `sold`, which fixes negotiations sold before r22.1 the next time the seller opens the market.
+- Rules (build r22.1): seller may set neg accepted → sold only when getAfter(ad).status == 'sold'; phones and ratings allowed in st ['accepted','sold'].
+- UI: NST.sold «🤝 تم البيع», buyer sees «🤝 تم البيع لك بمبلغ…» + contact/rating block, badge counts sold; admin log label sold. Test /tmp/vt/neg2.py.

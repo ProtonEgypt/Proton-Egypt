@@ -4300,7 +4300,7 @@ window._mkOpen = async function(id){
   // r22: سجل التفاوض (للمتابعة وحل الخلافات) — المبالغ والحالة وأرقام التواصل بعد الاتفاق
   try {
     const ns = await window._fsQuery('market_negs', [['adId', id]], 50), box = document.getElementById('mk-negs');
-    const NS = { pending:'⏳ بانتظار البائع', unsuitable:'🙅 غير مناسب', accepted:'✅ تم الاتفاق', closed:'⛔ أغلقه البائع', ended:'⌛ انتهت المحاولات', released:'🔓 أُعيد فتح الإعلان', cancelled:'↩️ ألغاه المشتري' };
+    const NS = { sold:'🤝 تم البيع', pending:'⏳ بانتظار البائع', unsuitable:'🙅 غير مناسب', accepted:'✅ تم الاتفاق', closed:'⛔ أغلقه البائع', ended:'⌛ انتهت المحاولات', released:'🔓 أُعيد فتح الإعلان', cancelled:'↩️ ألغاه المشتري' };
     if (box) box.innerHTML = !ns.length ? 'لا توجد عروض' : '<table class="st-rep-tbl"><thead><tr><th>المشتري</th><th>العروض</th><th>الحالة</th><th>التواصل</th></tr></thead><tbody>'
       + ns.map(function(n){ return '<tr><td>' + esc(n.buyerName || '') + '</td><td dir="ltr" style="font-size:11px">' + (n.hist || []).join(' → ') + '</td><td>' + (NS[n.st] || esc(n.st)) + (n.rateByBuyer ? '<br><small>تقييم المشتري ' + n.rateByBuyer + '★</small>' : '') + (n.rateBySeller ? '<br><small>تقييم البائع ' + n.rateBySeller + '★</small>' : '') + '</td><td dir="ltr" style="font-size:11px">' + esc(n.buyerPhone || '—') + '<br>' + esc(n.sellerPhone || '—') + '</td></tr>'; }).join('') + '</tbody></table>';
   } catch(_n) { const box = document.getElementById('mk-negs'); if (box) box.textContent = 'تعذّر تحميل التفاوض'; }
@@ -5510,7 +5510,7 @@ nav{position:relative;z-index:100;background:linear-gradient(180deg,rgba(18,16,1
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r22 · 2026-12-14</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r22.1 · 2026-12-14</div>
         </div>
 
         <div class="dv-sec">
@@ -7088,7 +7088,7 @@ window.loadStatistics = async function() {
 const FIRESTORE_RULES_TEMPLATE = `rules_version = '2';
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r22, 2026-12-14)
+// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r22.1, 2026-12-14)
 // مجانية بالكامل (خطة Spark): لا Cloud Functions ولا أي خدمة مدفوعة.
 //
 // الفكرة:
@@ -7710,9 +7710,9 @@ service cloud.firestore {
                   && request.resource.data.updatedAt == request.time)
                 || (resource.data.st in ['pending', 'unsuitable'] && onlyChanged(['st', 'updatedAt'])
                   && request.resource.data.st == 'cancelled')
-                || (resource.data.st == 'accepted' && onlyChanged(['buyerPhone', 'updatedAt'])
+                || (resource.data.st in ['accepted', 'sold'] && onlyChanged(['buyerPhone', 'updatedAt'])
                   && !('buyerPhone' in resource.data) && phoneOk(request.resource.data.buyerPhone))
-                || (resource.data.st == 'accepted' && onlyChanged(['rateByBuyer', 'updatedAt'])
+                || (resource.data.st in ['accepted', 'sold'] && onlyChanged(['rateByBuyer', 'updatedAt'])
                   && !('rateByBuyer' in resource.data) && rateOk(request.resource.data.rateByBuyer)
                   && ('buyerPhone' in resource.data) && ('sellerPhone' in resource.data))))
         || (isMember() && resource.data.sellerDoc == mSess().docId
@@ -7728,9 +7728,12 @@ service cloud.firestore {
                 || (resource.data.st == 'accepted' && onlyChanged(['st', 'updatedAt'])
                   && request.resource.data.st == 'released'
                   && getAfter(/databases/$(database)/documents/market_ads/$(resource.data.adId)).data.status == 'active')
-                || (resource.data.st == 'accepted' && onlyChanged(['sellerPhone', 'updatedAt'])
+                || (resource.data.st == 'accepted' && onlyChanged(['st', 'updatedAt'])
+                  && request.resource.data.st == 'sold'
+                  && getAfter(/databases/$(database)/documents/market_ads/$(resource.data.adId)).data.status == 'sold')
+                || (resource.data.st in ['accepted', 'sold'] && onlyChanged(['sellerPhone', 'updatedAt'])
                   && !('sellerPhone' in resource.data) && phoneOk(request.resource.data.sellerPhone))
-                || (resource.data.st == 'accepted' && onlyChanged(['rateBySeller', 'updatedAt'])
+                || (resource.data.st in ['accepted', 'sold'] && onlyChanged(['rateBySeller', 'updatedAt'])
                   && !('rateBySeller' in resource.data) && rateOk(request.resource.data.rateBySeller)
                   && ('buyerPhone' in resource.data) && ('sellerPhone' in resource.data))));
       allow delete: if isAdmin();

@@ -790,6 +790,21 @@ Object.assign(window._mktApi, {
     b.update(doc(db,'market_ads',neg.adId), { status: 'reserved', reservedNeg: neg.id, updatedAt: serverTimestamp() });
     await b.commit();
   },
+  sold: async function(ad, negs){
+    const b = writeBatch(db);
+    b.update(doc(db,'market_ads',ad.id), { status: 'sold', updatedAt: serverTimestamp() });
+    const won = ad.status === 'reserved' && ad.reservedNeg ? ad.reservedNeg : '';
+    if (won) b.update(doc(db,'market_negs',won), { st: 'sold', updatedAt: serverTimestamp() });
+    await b.commit();
+    await window._mktApi.tidy(ad.id, negs || []);
+  },
+  tidy: async function(adId, negs){
+    for (const n of negs) {
+      if (n.adId !== adId) continue;
+      const st = n.st === 'accepted' ? 'sold' : (n.st === 'pending' || n.st === 'unsuitable') ? 'closed' : '';
+      if (st) { try { await updateDoc(doc(db,'market_negs',n.id), { st: st, updatedAt: serverTimestamp() }); n.st = st; } catch(e) {} }
+    }
+  },
   release: async function(neg){
     const b = writeBatch(db);
     b.update(doc(db,'market_negs',neg.id), { st: 'released', updatedAt: serverTimestamp() });
@@ -4529,7 +4544,11 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
   window._mktSt = async function(id, st){
     var msg = { sold:'تأكيد بيع السيارة؟ سيُرفع الإعلان من السوق.', hidden:'إخفاء الإعلان مؤقتاً من السوق؟', active:'إظهار الإعلان مرة أخرى؟', pending:'إرسال طلب تجديد الإعلان للمراجعة؟' }[st];
     if (!confirm(msg)) return;
-    try { await window._mktApi.setStatus(id, st); toast('✅ تم'); window._mktLoad(false); M.view = 'mine'; }
+    try {
+      var ad = M.mine.find(function(x){ return x.id === id; });
+      if (st === 'sold' && ad) await window._mktApi.sold(ad, M.negS); else await window._mktApi.setStatus(id, st);
+      toast('✅ تم'); window._mktClose && window._mktClose(); M.view = 'mine'; window._mktLoad(false);
+    }
     catch(e) { toast('⚠️ تعذّر التنفيذ', 'error'); }
   };
   window._mktPrice = async function(id){
@@ -4626,6 +4645,7 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
     pending:   ['⏳ بانتظار رد البائع', '#F5A623'],
     unsuitable:['🙅 غير مناسب للبائع', '#e5a54b'],
     accepted:  ['✅ تم الاتفاق', '#2ecc71'],
+    sold:      ['🤝 تم البيع', '#64B4FF'],
     closed:    ['⛔ أغلق البائع التفاوض', '#e57373'],
     ended:     ['⌛ انتهت المحاولات الثلاث', '#aaa'],
     released:  ['🔓 أعاد البائع فتح الإعلان', '#aaa'],
@@ -4657,7 +4677,7 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
   // صندوق التفاوض داخل صفحة الإعلان (للمشتري)
   function negBox(a){
     var n = M.negB[a.id], min = Math.ceil(a.price / 2);
-    if (n && n.st === 'accepted') return '<div class="mkt-negst ok">✅ وافق البائع على عرضك <b>' + money(n.amt) + '</b></div>' + contactBlock(n, 'buyer');
+    if (n && (n.st === 'accepted' || n.st === 'sold')) return '<div class="mkt-negst ok">' + (n.st === 'sold' ? '🤝 تم البيع لك بمبلغ' : '✅ وافق البائع على عرضك') + ' <b>' + money(n.amt) + '</b></div>' + contactBlock(n, 'buyer');
     if (a.status === 'reserved') return '<div class="mkt-negst">🤝 تم الاتفاق مع مشترٍ آخر — الإعلان <b>قيد البيع</b>. إذا أعاد البائع فتحه يمكنك التفاوض.</div>' + (n ? '<div class="mkt-hist">' + hist(n) + '</div>' : '');
     if (n) {
       var st = NST[n.st] || [n.st, '#ccc'], left = 3 - n.n;
@@ -4719,7 +4739,7 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
         + '<div class="mkt-negamt">' + money(n.amt) + ' <small>(المحاولة ' + n.n + ' من 3 · ' + Math.round(n.amt / a.price * 100) + '% من السعر)</small></div>'
         + '<div style="color:' + st[1] + ';font-weight:800;font-size:12.5px">' + st[0] + '</div><div class="mkt-hist">' + hist(n) + '</div>'
         + (acts ? '<div class="mkt-acts">' + acts + '</div>' : '')
-        + (n.st === 'accepted' ? contactBlock(n, 'seller') + (a.status === 'reserved' ? '<div class="mkt-acts"><button onclick="window._mktRelease(\'' + J + '\')">🔓 إعادة فتح الإعلان للمشترين</button><button class="ok" onclick="window._mktSt(\'' + _e(a.id) + '\',\'sold\')">🤝 تم البيع</button></div>' : '') : '')
+        + (n.st === 'accepted' || n.st === 'sold' ? contactBlock(n, 'seller') + (a.status === 'reserved' ? '<div class="mkt-acts"><button onclick="window._mktRelease(\'' + J + '\')">🔓 إعادة فتح الإعلان للمشترين</button><button class="ok" onclick="window._mktSt(\'' + _e(a.id) + '\',\'sold\')">🤝 تم البيع</button></div>' : '') : '')
         + '</div>');
     }
     sheet('<div class="mst-dname">💬 عروض الشراء — ' + _e(a.model) + ' ' + _e(a.year) + '</div><div class="mst-dmeta">سعرك المطلوب: <b style="color:#E2C472">' + money(a.price) + '</b>' + (a.status === 'reserved' ? ' · <b style="color:#64B4FF">🤝 قيد البيع</b>' : '') + '</div>'
@@ -4744,16 +4764,22 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
     return list.map(function(n){
       var st = NST[n.st] || [n.st, '#ccc'];
       return '<div class="mkt-negrow" onclick="window._mktOpenNeg(\'' + _e(n.adId) + '\')" style="cursor:pointer"><div class="mkt-negtop"><b>🚗 ' + _e(n.adTitle || '') + '</b><small>السعر ' + money(n.askPrice) + '</small></div>'
-        + '<div class="mkt-negamt">عرضك ' + money(n.amt) + ' <small>(المحاولة ' + n.n + ' من 3)</small></div><div style="color:' + st[1] + ';font-weight:800;font-size:12.5px">' + st[0] + (n.st === 'accepted' && !n.sellerPhone ? ' — بانتظار رقم البائع' : '') + '</div></div>';
+        + '<div class="mkt-negamt">عرضك ' + money(n.amt) + ' <small>(المحاولة ' + n.n + ' من 3)</small></div><div style="color:' + st[1] + ';font-weight:800;font-size:12.5px">' + st[0] + ((n.st === 'accepted' || n.st === 'sold') && !n.sellerPhone ? ' — بانتظار رقم البائع' : '') + '</div></div>';
     }).join('');
   }
   window._mktOpenNeg = function(adId){
     if (M.ads.some(function(a){ return a.id === adId; })) return window._mktOpen(adId);
     var n = M.negB[adId]; if (!n) return;
-    sheet('<div class="mst-dname">🚗 ' + _e(n.adTitle) + '</div><div class="mst-dmeta">الإعلان لم يعد معروضاً (بيع أو انتهى أو أخفاه صاحبه).</div><div class="mkt-negst">' + (NST[n.st] || [n.st])[0] + ' — عرضك ' + money(n.amt) + '</div>' + (n.st === 'accepted' ? contactBlock(n, 'buyer') : ''));
+    sheet('<div class="mst-dname">🚗 ' + _e(n.adTitle) + '</div><div class="mst-dmeta">الإعلان لم يعد معروضاً (بيع أو انتهى أو أخفاه صاحبه).</div><div class="mkt-negst">' + (NST[n.st] || [n.st])[0] + ' — عرضك ' + money(n.amt) + '</div>' + (n.st === 'accepted' || n.st === 'sold' ? contactBlock(n, 'buyer') : ''));
   };
   async function reloadNegs(){
-    try { var r = await Promise.all([window._mktApi.negsBuy(), window._mktApi.negsSell()]); setNegs('buy', r[0]); setNegs('sell', r[1]); } catch(e) {}
+    try {
+      var r = await Promise.all([window._mktApi.negsBuy(), window._mktApi.negsSell()]);
+      // r22.1: إعلان بيع وما زال تفاوضه «تم الاتفاق» أو مفتوحاً → تحديثه (يصلح الحالات القديمة)
+      var soldIds = M.mine.filter(function(a){ return a.status === 'sold'; }).map(function(a){ return a.id; });
+      for (var i = 0; i < soldIds.length; i++) await window._mktApi.tidy(soldIds[i], r[1]);
+      setNegs('buy', r[0]); setNegs('sell', r[1]);
+    } catch(e) {}
   }
   var _seen = null;
   function setNegs(kind, list){
@@ -4765,6 +4791,7 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
       if (kind === 'sell' && n.st === 'pending') toast('💬 عرض ' + (first ? 'جديد' : 'محدّث') + ' على ' + (n.adTitle || 'إعلانك') + ': ' + money(n.amt));
       else if (kind === 'sell' && n.st === 'accepted' && n.buyerPhone && !n.sellerPhone) toast('📞 المشتري أرسل رقمه — أرسل رقمك من «عروض الشراء»');
       else if (kind === 'buy' && n.st !== 'pending' && n.st !== 'cancelled') toast('💬 ' + (n.adTitle || '') + ': ' + (NST[n.st] || [n.st])[0] + (n.st === 'accepted' && n.sellerPhone ? ' — رقم البائع متاح' : ''));
+      else if (kind === 'sell' && n.st === 'accepted' && n.rateByBuyer && !n.rateBySeller) toast('⭐ المشتري قيّمك — قيّمه أنت أيضاً من «عروض الشراء»');
     });
     else { _seen = {}; }
     list.forEach(function(n){ _seen[kind + n.id] = key(n); });
@@ -4772,8 +4799,8 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
     if (M.view === 'negs') render();
   }
   function badge(){
-    var c = M.negS.filter(function(n){ return n.st === 'pending' || (n.st === 'accepted' && !n.sellerPhone); }).length
-      + Object.keys(M.negB).filter(function(k){ var n = M.negB[k]; return n.st === 'accepted' && !n.buyerPhone; }).length;
+    var c = M.negS.filter(function(n){ return n.st === 'pending' || ((n.st === 'accepted' || n.st === 'sold') && !n.sellerPhone); }).length
+      + Object.keys(M.negB).filter(function(k){ var n = M.negB[k]; return (n.st === 'accepted' || n.st === 'sold') && !n.buyerPhone; }).length;
     var b = $('mdash-tab-market-btn'); if (!b) return;
     var i = b.querySelector('.mkt-bdg'); if (!i) { i = document.createElement('i'); i.className = 'mkt-bdg'; b.appendChild(i); }
     i.textContent = c; i.style.display = c ? 'flex' : 'none';
