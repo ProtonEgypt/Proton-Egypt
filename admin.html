@@ -1482,14 +1482,7 @@ async function loadAll() {
         _fsGetCollection('vendors'),
         _fsGetCollection('offers')
       ]);
-      try {
-        if (await _rulesV2()) {
-          const _priv = await _fsGetCollection('member_private');
-          const _pm = {};
-          _priv.forEach(function(p){ if(p.licenseData) _pm[p.docId] = p.licenseData; });
-          members.forEach(function(m){ if(!m.licenseData && _pm[m.docId]) m.licenseData = _pm[m.docId]; });
-        }
-      } catch(_pv) {}
+      // r24: صور الرخص (حتى ~900KB لكل عضو) لم تعد تُحمَّل كلها عند فتح اللوحة — تُجلب عند فتح العضو فقط (_lazyLic)
       window._members = members;
       setTimeout(function(){ try { _syncPublicData(false).catch(function(){}); } catch(_sy) {} }, 50);
       window._vendors  = vendors;
@@ -1502,6 +1495,11 @@ async function loadAll() {
     clearTimeout(_safeTimer);
     showLoading(false);
   }
+
+  window._lazyLic = function(m, redo){
+    if (!m || m.licenseData || m._licT || !m.docId) return; m._licT = 1;
+    _fsGetDocRaw('member_private', m.docId).then(function(p){ if (p && p.licenseData) { m.licenseData = p.licenseData; try { redo(); } catch(_r) {} } }).catch(function(){ m._licT = 0; });
+  };
 
 // ── STATS ────────────────────────────────────────────────────
 function updateStats() {
@@ -2103,7 +2101,7 @@ window.approveMemberDataChange = async function(docId) {
         await _fsCreate('notifications',{
           target:mData.id, title:'✅ تم قبول طلب تعديل بياناتك',
           body:'تم تطبيق التغييرات: '+details,
-          type:'data_change_approved', read:false, createdAt:new Date().toISOString()
+          type:'data_change_approved', read:false, createdAt:new Date()
         });
       }catch(_ne){}
       showToast('✅ تم قبول تعديل بيانات العضو ' + mData.id, 'success');
@@ -2124,7 +2122,7 @@ window.rejectMemberDataChange = async function(docId) {
         await _fsCreate('notifications',{
           target:mData.id, title:'❌ تم رفض طلب تعديل بياناتك',
           body:'تم رفض طلب تعديل البيانات — بياناتك القديمة تبقى. تواصل مع الأدمن للاستفسار.',
-          type:'data_change_rejected', read:false, createdAt:new Date().toISOString()
+          type:'data_change_rejected', read:false, createdAt:new Date()
         });
       }catch(_ne){}
       showToast('تم رفض طلب التعديل — البيانات القديمة تبقى', 'success');
@@ -2139,6 +2137,7 @@ window.rejectMemberDataChange = async function(docId) {
 // ── عرض تفاصيل طلب العضوية ──────────────────────────────────
 window.viewRequest = function(docId) {
   const m = window._members.find(x=>x.docId===docId); if(!m) return;
+  window._lazyLic(m, function(){ window.viewRequest(docId); });
   document.getElementById('req-name').textContent  = m.name;
   document.getElementById('req-phone').textContent = m.phone;
   document.getElementById('req-model').textContent = m.model;
@@ -2494,7 +2493,7 @@ window.viewRequest = function(docId) {
       await _fsCreate('notifications',{
         target:newId, title:'🎉 تم قبول عضويتك',
         body:'رقم عضويتك: '+newId+' | كلمة المرور أُرسلت على واتساب.',
-        type:'member_approved', read:false, createdAt:new Date().toISOString()
+        type:'member_approved', read:false, createdAt:new Date()
       });
     }catch(_ne){}
     await loadAll();
@@ -2552,6 +2551,7 @@ function getSelected() {
 // ── تفاصيل عضو ──────────────────────────────────────────────
 window.viewMemberDetails = function(docId) {
   const m = window._members.find(x=>x.docId===docId); if(!m) return;
+  window._lazyLic(m, function(){ window.viewMemberDetails(docId); });
   document.getElementById('detail-name').textContent  = m.name;
   document.getElementById('detail-id').textContent    = m.id||'—';
   document.getElementById('detail-phone').textContent = m.phone;
@@ -2575,6 +2575,7 @@ window.viewCard = function(docId) {
   showPage('card-preview'); (document.querySelector('.nav-tab[data-page="card-preview"]')||{classList:{add(){}}}).classList.add('active');
 };
 function setCardData(m) {
+  window._lazyLic(m, function(){ setCardData(m); });
   document.getElementById('card-name-display').textContent  = m.name;
   document.getElementById('card-id-display').textContent    = m.id||'معلّق';
   document.getElementById('card-model-display').textContent = m.model;
@@ -3095,7 +3096,7 @@ window.approvePaymentProof = async function(id) {
     const upd = { subEnd: newEnd, plan: 'paid', rem14: false, rem3: false }; if (!cur || cur <= now) upd.subStart = now;
     await _fsPatch(col, acc.docId, upd);
     await _fsPatch('payment_proofs', id, { status:'approved', reviewer: window._currentLabel || '', reviewedAt: now, newEnd: newEnd });
-    try { await _fsCreate('notifications', { target: acc.id, title:'✅ تم تجديد اشتراكك', body:'تم قبول مستند الدفع — اشتراكك ساري حتى ' + newEnd.toLocaleDateString('ar-EG'), type:'sub_renewed', read:false, createdAt:new Date().toISOString() }); } catch(_n) {}
+    try { await _fsCreate('notifications', { target: acc.id, title:'✅ تم تجديد اشتراكك', body:'تم قبول مستند الدفع — اشتراكك ساري حتى ' + newEnd.toLocaleDateString('ar-EG'), type:'sub_renewed', read:false, createdAt:new Date() }); } catch(_n) {}
     await logActivity('قبول دفع اشتراك', acc.id||'', x.amount + ' ج — حتى ' + newEnd.toLocaleDateString('ar-EG'));
     showToast('✅ تم التجديد حتى ' + newEnd.toLocaleDateString('ar-EG'),'success');
     await loadAll(); await window.loadPaymentProofs();
@@ -3110,7 +3111,7 @@ window.rejectPaymentProof = async function(id) {
   showLoading(true);
   try {
     await _fsPatch('payment_proofs', id, { status:'rejected', reason: String(reason).slice(0,200), reviewer: window._currentLabel || '', reviewedAt: new Date() });
-    try { await _fsCreate('notifications', { target: x.pid, title:'❌ لم يتم قبول مستند الدفع', body: String(reason).slice(0,200) + ' — يمكنك رفع مستند جديد', type:'sub_rejected', read:false, createdAt:new Date().toISOString() }); } catch(_n) {}
+    try { await _fsCreate('notifications', { target: x.pid, title:'❌ لم يتم قبول مستند الدفع', body: String(reason).slice(0,200) + ' — يمكنك رفع مستند جديد', type:'sub_rejected', read:false, createdAt:new Date() }); } catch(_n) {}
     await logActivity('رفض دفع اشتراك', x.pid||'', String(reason).slice(0,100));
     showToast('تم الرفض وإبلاغ صاحب الحساب','success');
     await window.loadPaymentProofs();
@@ -3196,7 +3197,7 @@ window._sendExpiryReminders = async function() {
       if (!flag) continue;
       body = 'ينتهي ' + kindLbl + ' في ' + end.toLocaleDateString('ar-EG') + ' — جدّد من «اشتراكي» وارفع إيصال الدفع لتستمر المزايا بدون انقطاع';
       try {
-        await _fsCreate('notifications', { target: x.id, title: title, body: body, type: 'sub_reminder', read: false, createdAt: new Date().toISOString() });
+        await _fsCreate('notifications', { target: x.id, title: title, body: body, type: 'sub_reminder', read: false, createdAt: new Date() });
         await _fsPatch(col, x.docId, flag); Object.assign(x, flag); sent++;
       } catch(e) {}
     }
@@ -3259,7 +3260,7 @@ function _stStockState(it){ const s = parseInt(it.stock) || 0; return s <= 0 ? '
 async function _stLowAlert(it, before, after){
   const m = _stMin(it);
   if (!(before > m && after <= m)) return;
-  try { await _fsCreate('notifications', { target: 'admin', title: after <= 0 ? '⛔ نفد مخزون منتج' : '⚠️ مخزون منخفض', body: (it.name || '') + (it.partNo ? ' (' + it.partNo + ')' : '') + ' — المتبقي ' + after + ' · حد التنبيه ' + m, type: 'store_stock', read: false, createdAt: new Date().toISOString() }); } catch(_n) {}
+  try { await _fsCreate('notifications', { target: 'admin', title: after <= 0 ? '⛔ نفد مخزون منتج' : '⚠️ مخزون منخفض', body: (it.name || '') + (it.partNo ? ' (' + it.partNo + ')' : '') + ' — المتبقي ' + after + ' · حد التنبيه ' + m, type: 'store_stock', read: false, createdAt: new Date() }); } catch(_n) {}
 }
 // سجل حركة منتج — استعلام بالمنتج فقط (بدون فهرس مركّب) والترتيب في المتصفح
 window._stLedger = async function(id){
@@ -3633,7 +3634,7 @@ window._stDelSel = async function(){
   await window._stLoadOrders();
 };
 async function _stNotify(o, title, body){
-  try { await _fsCreate('notifications', { target: o.pid, title: title, body: body, type: 'store_order', read: false, createdAt: new Date().toISOString() }); } catch(_n) {}
+  try { await _fsCreate('notifications', { target: o.pid, title: title, body: body, type: 'store_order', read: false, createdAt: new Date() }); } catch(_n) {}
 }
 // المخزون: يُخصم عند تأكيد الطلب ويُعاد عند إلغاء طلب مؤكد
 async function _stStock(o, sign, kind){
@@ -4281,7 +4282,7 @@ window._mkRender = function(){
 async function _mkMember(a){ try { return (await _fsGetDocRaw('members', a.mdoc)) || {}; } catch(e) { return {}; } }
 async function _mkNotify(a, title, body){
   const m = await _mkMember(a); if (!m.id) return;
-  try { await _fsCreate('notifications', { target: m.id, title: title, body: body, type: 'market_ad', read: false, createdAt: new Date().toISOString() }); } catch(_n) {}
+  try { await _fsCreate('notifications', { target: m.id, title: title, body: body, type: 'market_ad', read: false, createdAt: new Date() }); } catch(_n) {}
 }
 // نافذة المراجعة: الصور + التفاصيل + بيانات التحقق السرية + العضو
 window._mkOpen = async function(id){
@@ -4457,7 +4458,7 @@ window._mkPayOk = async function(id){
     await _fsPatch('members', p.mdoc, upd);
     const pu = { status: 'approved', reviewer: window._currentLabel || '', reviewedAt: new Date() };
     await _fsPatch('market_pay', id, pu); Object.assign(p, pu);
-    try { await _fsCreate('notifications', { target: m.id, title: '✅ تم تفعيل ' + it[0], body: p.item === 'extra' ? 'أصبح لديك إعلان إضافي في سوق السيارات — من «إعلاناتي»' : 'لديك رصيد إعلان مميز ' + it[1] + ' يوماً — انشره من «السوق ← إعلاناتي»', type: 'market_pay', read: false, createdAt: new Date().toISOString() }); } catch(_n) {}
+    try { await _fsCreate('notifications', { target: m.id, title: '✅ تم تفعيل ' + it[0], body: p.item === 'extra' ? 'أصبح لديك إعلان إضافي في سوق السيارات — من «إعلاناتي»' : 'لديك رصيد إعلان مميز ' + it[1] + ' يوماً — انشره من «السوق ← إعلاناتي»', type: 'market_pay', read: false, createdAt: new Date() }); } catch(_n) {}
     try { await logActivity('قبول باقة سوق', m.id, it[0] + ' — ' + p.amount + ' ج'); } catch(_l) {}
     showToast('✅ تم التفعيل للعضو', 'success');
   } catch(e) { showToast('خطأ: ' + e.message, 'error'); }
@@ -4471,7 +4472,7 @@ window._mkPayNo = async function(id){
   try {
     const pu = { status: 'rejected', reason: String(r).slice(0, 200), reviewer: window._currentLabel || '', reviewedAt: new Date() };
     await _fsPatch('market_pay', id, pu); Object.assign(p, pu);
-    try { await _fsCreate('notifications', { target: p.pid, title: '❌ لم يتم قبول طلب الباقة', body: String(r).slice(0, 150) + ' — يمكنك إرسال طلب جديد', type: 'market_pay', read: false, createdAt: new Date().toISOString() }); } catch(_n) {}
+    try { await _fsCreate('notifications', { target: p.pid, title: '❌ لم يتم قبول طلب الباقة', body: String(r).slice(0, 150) + ' — يمكنك إرسال طلب جديد', type: 'market_pay', read: false, createdAt: new Date() }); } catch(_n) {}
     try { await logActivity('رفض باقة سوق', p.pid || '', String(r).slice(0, 100)); } catch(_l) {}
     showToast('تم الرفض وإبلاغ العضو', 'success');
   } catch(e) { showToast('خطأ: ' + e.message, 'error'); }
@@ -4731,7 +4732,7 @@ window.resetMemberPassword = async function(docId) {
           target: mData.id||docId,
           title: '🔑 تم تغيير كلمة المرور',
           body: 'تم إنشاء كلمة مرور جديدة لحسابك وستصلك من الإدارة | رابط الدخول: https://protonegypt.github.io/Proton-Egypt/',
-          type: 'password_reset', read: false, createdAt: new Date().toISOString()
+          type: 'password_reset', read: false, createdAt: new Date()
         });
       } catch(_ne){}
       try {
@@ -5585,7 +5586,7 @@ nav{position:relative;z-index:100;background:linear-gradient(180deg,rgba(18,16,1
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r23 · 2026-12-14</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r24 · 2026-12-14</div>
         </div>
 
         <div class="dv-sec">
@@ -7173,7 +7174,7 @@ window.loadStatistics = async function() {
 const FIRESTORE_RULES_TEMPLATE = `rules_version = '2';
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r23, 2026-12-14)
+// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r24, 2026-12-14)
 // مجانية بالكامل (خطة Spark): لا Cloud Functions ولا أي خدمة مدفوعة.
 //
 // الفكرة:
@@ -7573,6 +7574,7 @@ service cloud.firestore {
       allow create: if signedIn();
       allow read: if isAdmin()
         || (isMember() && resource.data.target == mSess().pid)
+        || (isMember() && resource.data.target == 'd:' + mSess().docId)
         || (isVendor() && resource.data.target == vSess().pid)
         || isStaff();
       allow update: if isAdmin()

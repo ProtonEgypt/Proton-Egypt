@@ -342,23 +342,13 @@ window.submitOfferRequest=async function(){
   if(!orderType){document.getElementById('req-modal-error').style.display='block';document.getElementById('req-modal-error').textContent='⚠️ يرجى اختيار نوع الطلب';return;}
   if(!member){closeOfferRequest();return;}
   const orderId='ORD-'+Date.now().toString().slice(-6);
+  // r24: منع الإرسال المزدوج + قراءة مستند العرض فقط (بدل تحميل كل العروض مرتين)
+  if(window._reqSending) return; window._reqSending = true;
   try{
-    // جلب storeName من الـ offer
-  var offerStoreName = '';
-  try {
-    var ofSnap = await getDocs(collection(db,'offers'));
-    ofSnap.forEach(function(d){ if(d.id===offerId) offerStoreName=d.data().storeName||''; });
-  } catch(oe){}
-  var _oT='',_oD=0,_oI=[];
+  var offerStoreName = '', _oT='',_oD=0,_oI=[];
     try{
-      var _ofS=await getDocs(collection(db,'offers'));
-      _ofS.forEach(function(d2){
-        if(d2.id===offerId){
-          _oT=d2.data().title||'';
-          _oD=d2.data().discount||0;
-          _oI=d2.data().items||[];
-        }
-      });
+      var _of = await getDoc(doc(db,'offers',offerId));
+      if(_of.exists()){ var _od=_of.data(); offerStoreName=_od.storeName||''; _oT=_od.title||''; _oD=_od.discount||0; _oI=_od.items||[]; }
     }catch(_oe){}
     await addDoc(collection(db,'offer_requests'),{
       orderId,offerId,vendorId,
@@ -381,10 +371,11 @@ window.submitOfferRequest=async function(){
       'العضو: ' + member.name + ' | التاجر: ' + orderType,
       {type:'offer_request', orderId, vendorId}
     );
+    window._reqSending = false;
     closeOfferRequest();
     showToast('✅ تم إرسال طلبك! رقم الطلب: '+orderId);
     setTimeout(()=>{ if(window._memberSession && window.loadMemberDashOffers) window.loadMemberDashOffers(); },800);
-  }catch(e){if(_mPermFail(e)){closeOfferRequest();return;}document.getElementById('req-modal-error').textContent='خطأ: '+e.message;document.getElementById('req-modal-error').style.display='block';}
+  }catch(e){window._reqSending = false;if(_mPermFail(e)){closeOfferRequest();return;}document.getElementById('req-modal-error').textContent='خطأ: '+e.message;document.getElementById('req-modal-error').style.display='block';}
 };
 window.cancelOfferRequest=async function(reqDocId,offerId){
   await _authReady;
@@ -392,6 +383,8 @@ window.cancelOfferRequest=async function(reqDocId,offerId){
   try{
     await updateDoc(doc(db,'offer_requests',reqDocId),{status:'cancelled'});
     showToast('✅ تم إلغاء الطلب');
+    // r24: إبلاغ التاجر بإلغاء العضو للطلب
+    try{ const _rq=await getDoc(doc(db,'offer_requests',reqDocId)); const _rd=_rq.exists()?_rq.data():null; if(_rd&&_rd.vendorId) sendNotification(_rd.vendorId,'❌ ألغى العضو طلبه',(_rd.memberName||'')+' — '+(_rd.orderId||'')+(_rd.offerTitle?' — '+_rd.offerTitle:''),{type:'offer_request_cancel',orderId:_rd.orderId||''}); }catch(_cn){}
     setTimeout(()=>{ if(window._memberSession && window.loadMemberDashOffers) window.loadMemberDashOffers(); },800);
   }catch(e){if(_mPermFail(e))return;showToast('خطأ: '+e.message);}
 };
@@ -516,7 +509,7 @@ window.doMemberLogin = async function() {
       // ── مستمع إشعارات العضو الفورية ──
       try {
         if(window._memberNotifUnsub) window._memberNotifUnsub();
-        const mq = query(collection(db,'notifications'), where('target','==',found.id));
+        const mq = query(collection(db,'notifications'), where('target','==',found.id)); window._mNegListen && window._mNegListen(found);
         let _mInit = false;
         window._memberNotifUnsub = onSnapshot(mq, snap => {
           if(_mInit) {
@@ -561,6 +554,7 @@ window.doMemberLogout = function() {
   stopMemberInactivityWatcher();
   try { window._unbindMemberSession(); } catch(_ub) {}
   try{if(window._memberNotifUnsub){window._memberNotifUnsub();window._memberNotifUnsub=null;}}catch(_e){}
+  try{if(window._mNegUnsub){window._mNegUnsub();window._mNegUnsub=null;}}catch(_e2){}
   window._memberSession = null;
   document.getElementById('member-dashboard').style.display = 'none';
   document.getElementById('member-auth-wrap').style.display  = 'block';
@@ -845,6 +839,38 @@ Object.assign(window._mktApi, {
     try { sendNotification('admin','💎 طلب باقة سوق السيارات', m.id + ' — ' + item + ' — ' + amount + ' ج (' + method + ')', { type:'market_pay', payId: r.id }); } catch(_n) {}
   }
 });
+// ══ r24: إشعارات التفاوض تُحفظ للطرف الآخر (تصل حتى لو كان التطبيق مغلقاً) — الهدف 'd:'+docId (لا يحتاج رقم عضوية الطرف الآخر) ══
+(function(){
+  const A = window._mktApi;
+  const nt = function(md, title, body){ if (!md) return; try { sendNotification('d:' + md, title, body, { type: 'market_neg' }); } catch(e) {} };
+  const mo = function(n){ return (Number(n) || 0).toLocaleString('ar-EG') + ' ج.م'; };
+  const wrap = function(k, after){ const f = A[k]; A[k] = async function(){ const r = await f.apply(this, arguments); try { after.apply(null, arguments); } catch(e) {} return r; }; };
+  wrap('offer', function(ad, amt, neg){ nt(ad.mdoc, neg ? '💬 عرض جديد من المشتري (المحاولة ' + (neg.n + 1) + ' من 3)' : '💬 عرض شراء جديد على سيارتك', (ad.model + ' ' + ad.year) + ' — ' + mo(amt) + ' — ردّ من «إعلاناتي ← عروض الشراء»'); });
+  wrap('setNeg', function(neg, st){
+    const T = { unsuitable: ['🙅 البائع: العرض غير مناسب', 'يمكنك إرسال عرض جديد (حتى 3 محاولات)'], ended: ['⌛ انتهت محاولات التفاوض', 'رفض البائع المحاولة الثالثة'], closed: ['⛔ أغلق البائع التفاوض', 'لا يمكن إرسال عروض جديدة على هذا الإعلان'] };
+    if (T[st]) nt(neg.buyerDoc, T[st][0], (neg.adTitle || '') + ' — ' + T[st][1]);
+    if (st === 'cancelled') nt(neg.sellerDoc, '↩️ ألغى المشتري تفاوضه', (neg.adTitle || '') + ' — ' + mo(neg.amt));
+  });
+  wrap('accept', function(neg){ nt(neg.buyerDoc, '✅ وافق البائع على عرضك', (neg.adTitle || '') + ' — ' + mo(neg.amt) + ' — اكتب رقمك من «تفاوضاتي» لتبادل الأرقام'); });
+  wrap('release', function(neg){ nt(neg.buyerDoc, '🔓 أعاد البائع فتح الإعلان', (neg.adTitle || '') + ' — انتهى الاتفاق السابق'); });
+  wrap('phone', function(neg, role){ nt(role === 'buyer' ? neg.sellerDoc : neg.buyerDoc, '📞 ' + (role === 'buyer' ? 'المشتري' : 'البائع') + ' أرسل رقم تواصله', (neg.adTitle || '') + ' — من «' + (role === 'buyer' ? 'إعلاناتي ← عروض الشراء' : 'تفاوضاتي') + '»'); });
+  wrap('rate', function(neg, role, r){ nt(role === 'buyer' ? neg.sellerDoc : neg.buyerDoc, '⭐ تم تقييمك ' + r + ' من 5', (neg.adTitle || '') + ' — قيّم الطرف الآخر أيضاً إن لم تفعل'); });
+  const sold0 = A.sold;
+  A.sold = async function(ad, negs){
+    const won = (negs || []).filter(function(n){ return n.id === ad.reservedNeg; })[0];
+    await sold0.apply(this, arguments);
+    if (won) nt(won.buyerDoc, '🤝 سجّل البائع بيع السيارة لك', (won.adTitle || '') + ' — ' + mo(won.amt) + ' — لا تنسَ تقييم البائع');
+  };
+  // tidy: إبلاغ المشترين الآخرين عند إغلاق تفاوضهم بسبب البيع (فقط عند نجاح التحديث → لا تكرار)
+  A.tidy = async function(adId, negs){
+    for (const n of negs) {
+      if (n.adId !== adId) continue;
+      const st = n.st === 'accepted' ? 'sold' : (n.st === 'pending' || n.st === 'unsuitable') ? 'closed' : '';
+      if (!st) continue;
+      try { await updateDoc(doc(db,'market_negs',n.id), { st: st, updatedAt: serverTimestamp() }); n.st = st; nt(n.buyerDoc, st === 'sold' ? '🤝 تم بيع السيارة لك' : '⛔ تم بيع السيارة لمشترٍ آخر', (n.adTitle || '') + (st === 'sold' ? '' : ' — أُغلق تفاوضك')); } catch(e) {}
+    }
+  };
+})();
 
 // r16: اعتراض الحساب المحظور (بدون جلسة — القواعد تتحقق من الحظر وكلمة المرور) + رقم واتساب الإدارة
 window._submitAppeal = async function(c, text, atype) {
@@ -939,7 +965,7 @@ window.loadMemberDashOffers = async function() {
   var container = document.getElementById('mdash-offers-list');
   container.innerHTML = '<div style="text-align:center;padding:20px;color:var(--text-muted)">⏳ جارٍ التحميل…</div>';
   try {
-    const snap = await getDocs(collection(db,'offers'));
+    const snap = await getDocs(query(collection(db,'offers'), where('status','==','active')));
     var offers = [];
     var today = new Date().toISOString().split('T')[0];
     snap.forEach(function(d){
@@ -1357,6 +1383,19 @@ window._copySubInfo = function(id) {
 };
 
 // r12.7: عند الدخول نعرض آخر إشعار غير مقروء وصل أثناء غياب العضو (مثل رفض/قبول مستند الدفع) ثم نعلّمه مقروءاً
+// r24: إشعارات التفاوض في السوق تُرسل بمعرّف المستند ('d:'+docId) — مستمع ثانٍ مستقل بنفس طريقة العرض
+window._mNegListen = function(found){
+  try {
+    if (window._mNegUnsub) { try { window._mNegUnsub(); } catch(_u) {} window._mNegUnsub = null; }
+    if (!found || !found.docId) return;
+    let init = false;
+    window._mNegUnsub = onSnapshot(query(collection(db,'notifications'), where('target','==','d:' + found.docId)), function(snap){
+      if (init) snap.docChanges().forEach(function(ch){ if (ch.type === 'added') { const nd = ch.doc.data(); if (!nd.read) { window._showMemberNotif && window._showMemberNotif(nd.title, nd.body, nd.type || (nd.data && nd.data.type)); updateDoc(doc(db,'notifications',ch.doc.id), { read:true }).catch(function(){}); } } });
+      else window._showPendingMemberNotifs(snap);
+      init = true;
+    }, function(){});
+  } catch(e) {}
+};
 window._showPendingMemberNotifs = function(snap) {
   try {
     var ms = function(v){ return !v ? 0 : (v.toMillis ? v.toMillis() : (new Date(v)).getTime() || 0); };
@@ -1503,7 +1542,7 @@ window._bioApplyCompleteLogin = async function(pegId){
     window.openMemberDashboard(true);
     try {
       if(window._memberNotifUnsub) window._memberNotifUnsub();
-      const mq = query(collection(db,'notifications'), where('target','==',found.id));
+      const mq = query(collection(db,'notifications'), where('target','==',found.id)); window._mNegListen && window._mNegListen(found);
       let _mInit = false;
       window._memberNotifUnsub = onSnapshot(mq, snap => {
         if(_mInit) {
@@ -2461,6 +2500,8 @@ body::before{content:'';position:fixed;inset:0;background-image:linear-gradient(
     type = String(type || '');
     var id = /^store/.test(type) ? 'mdash-store-dot' : (/^order|offer/.test(type) ? 'mdash-orders-dot' : (/^sub_|password|data_change/.test(type) ? 'mdash-settings-dot' : ''));
     var d = id && document.getElementById(id); if (d) d.style.display = 'block';
+    // r24: إشعارات السوق (إعلاناتي / التفاوض / الباقات) → نقطة على تبويب السوق
+    if (/^market/.test(type)) { var mb = document.getElementById('mdash-tab-market-btn'); if (mb) { var md = mb.querySelector('.mkt-ndot'); if (!md) { md = document.createElement('i'); md.className = 'mkt-ndot'; md.style.cssText = 'position:absolute;top:6px;right:8px;width:10px;height:10px;border-radius:50%;background:#e53935;box-shadow:0 0 0 2px #111'; mb.style.position = 'relative'; mb.appendChild(md); } md.style.display = 'block'; } }
   };
   window._showMemberNotif = function(title, body, type) {
     try { window._markSectionDot(type); } catch(_d) {}
@@ -4469,6 +4510,7 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
   // ── التحميل ──
   window._mktLoad = async function(pub){
     M.pub = !!pub; var R = root(); if (!R) return;
+    if (!pub) { var nd = document.querySelector('#mdash-tab-market-btn .mkt-ndot'); if (nd) nd.style.display = 'none'; }
     R.innerHTML = '<div class="mst-empty">⏳ جارٍ التحميل…</div>';
     try {
       var r = await Promise.all([window._mktApi.list(), window._mktApi.cfg()]);

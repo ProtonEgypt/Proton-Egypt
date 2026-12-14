@@ -880,7 +880,7 @@ function _vRulesV2(){
   if(!_vRulesV2P){
     _vRulesV2P = (async function(){
       if (!db) await initFirebase();
-      try { await _fbGetDoc(_fbDoc(db,'sessions',_fbAuth.currentUser.uid+'_v')); return true; }
+      try { window._vSessSnap = await _fbGetDoc(_fbDoc(db,'sessions',_fbAuth.currentUser.uid+'_v')); return true; }
       catch(e){ if(!_isPermErrV(e)) _vRulesV2P = null; return false; }
     })();
   }
@@ -901,10 +901,13 @@ async function _vendorVerifyAndBind(docId, data, vid, proof){
   }
   return false;
 }
-async function _vendorSessionMatches(docId){
+async function _vendorSessionMatches(docId, fromRestore){
   if(!(await _vRulesV2())) return true;
   try {
-    const s = await _fbGetDoc(_fbDoc(db,'sessions',_fbAuth.currentUser.uid+'_v'));
+    // r24: إعادة استخدام قراءة الفحص (رحلة أقل للخادم)
+    // القراءة المحفوظة تُستخدم في الاستعادة فقط (في الدخول العادي قد تكون جلسة قديمة بـ proof منتهٍ)
+    let s = fromRestore ? window._vSessSnap : null; window._vSessSnap = null;
+    if (!s || !s.exists() || s.data().docId !== docId) s = await _fbGetDoc(_fbDoc(db,'sessions',_fbAuth.currentUser.uid+'_v'));
     if (!s.exists() || s.data().docId !== docId) return false;
     // إعادة كتابة الجلسة بنفس الـ proof: تنجح فقط إذا كانت ما زالت صالحة (وتجدد مدتها)
     await _bindVendorSession(docId, s.data().pid, s.data().proof);
@@ -2430,7 +2433,7 @@ async function requestReset() {
   if (!vid) { showErr('reset-error','يرجى إدخال رقم التاجر'); return; }
   try {
     if (!db) await initFirebase();
-    const snap = await _fbGetDocs(_fbCollection(db,'vendors'));
+    const snap = await _fbGetDocs(_fbQuery(_fbCollection(db,'vendors'), _fbWhere('id','==',vid)));
     let foundDocId = null;
     snap.forEach(d => { if (d.data().id===vid && d.data().status==='active') foundDocId=d.id; });
     if (!foundDocId) { showErr('reset-error','رقم التاجر غير موجود أو غير مفعّل'); return; }
@@ -2509,10 +2512,10 @@ window.addEventListener('load', async () => {
     const { token, docId, ts } = JSON.parse(saved);
     if (!token || !docId || (ts && Date.now() - ts > 8*60*60*1000)) { window._VPS.clear(); return; }
     if (!db) await initFirebase();
-    const snap = await _fbGetDocs(_fbCollection(db,'vendors'));
-    let found = null;
-    snap.forEach(d => { if (d.id === docId) found = { docId: d.id, ...d.data() }; });
-    if (found && found.status === 'active' && (await _vendorSessionMatches(found.docId))) {
+    // r24: قراءة مستند التاجر فقط (بدل كل التجار) + فحص الجلسة بالتوازي → استعادة أسرع
+    const _r = await Promise.all([_fbGetDoc(_fbDoc(db,'vendors',docId)), _vendorSessionMatches(docId, true)]);
+    let found = _r[0].exists() ? { docId: _r[0].id, ..._r[0].data() } : null;
+    if (found && found.status === 'active' && _r[1]) {
       delete found.password;
       _vendor = found;
       window._vendorSessionToken = token;
@@ -2654,7 +2657,7 @@ window._tryBioVendorOnFocus = async function(){
   if(result.success){
     try{
       if (!db) await initFirebase();
-      const snap = await _fbGetDocs(_fbCollection(db,'vendors'));
+      const snap = await _fbGetDocs(_fbQuery(_fbCollection(db,'vendors'), _fbWhere('id','==',vendorId)));
       var found = null;
       for (const d of snap.docs) {
         const data = d.data();

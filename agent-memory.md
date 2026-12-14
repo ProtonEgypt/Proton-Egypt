@@ -575,3 +575,19 @@ Constraint unchanged: Firebase Spark only, no paid services, no Cloud Functions.
 - Member UI: «إعلاناتي» → credit box «⭐ لديك رصيد…» + «انشر إعلانك المميز الآن», packages grid «💎 الباقات المدفوعة», buy sheet (`_mktBuy`, `_mktPickPay`, `_mktPaySend`), last 4 requests with status; one pending request at a time. `_mktApi.me()` refreshes adExtra/featQ from members on each load.
 - Admin: new tab «💎 الباقات» (`_mkRenderPays`, `_mkPayImg` reuses #pp-img-modal, `_mkPayOk`, `_mkPayNo`, notifications type market_pay), settings price inputs + payInfo, nav market badge = pending ads + pending payments. Backup/reset include market_pay (+ market_pay_img in reset).
 - Tests: /tmp/vt/pk.py (member), /tmp/vt/mka2.py (admin), 0 page errors; store 77/77; check.py 0.
+
+### r24 (2026-12-14) — Final review: sessions, notifications, speed, hidden bugs (owner: «مراجعة نهائية»)
+- **Sessions**
+  - Member: r22.2 path kept (2 round trips).
+  - Vendor restore: was reading the WHOLE vendors collection; now `getDoc(vendors/docId)` in parallel with `_vendorSessionMatches(docId, true)`. The probe snapshot (`window._vSessSnap`) is reused ONLY when `fromRestore` (in a normal login it may hold an old proof). Vendor biometric login + reset request now query `where('id','==',vid)` instead of reading all vendors.
+  - Admin: restore already parallel (r20.5).
+- **Admin speed**: `loadAll` no longer downloads every `member_private` licence image (up to ~900 KB each). `window._lazyLic(m, redo)` fetches one member's licence when viewRequest / viewMemberDetails / setCardData opens it, then re-renders.
+- **Member speed**: `submitOfferRequest` read ALL offers twice to find one → single `getDoc(offers/id)` + double-submit guard (`window._reqSending`). The dashboard offers list queries `status == 'active'` only.
+- **Notifications**
+  - Market negotiation events now create saved notifications with target `'d:' + docId` (the other party's pid is not readable). Wrappers live at the end of m_api.js: offer / re-offer → seller · unsuitable / ended / closed → buyer · cancelled → seller · accept / release → buyer · phone / rate → the other side · sold → winner · tidy-closed → other buyers (only when the update succeeds, so no duplicates).
+  - Member: second listener `window._mNegListen(found)` on `target == 'd:'+docId` (started next to the pid listener, stopped on logout as `_mNegUnsub`). Rules: notifications read adds `isMember() && target == 'd:' + mSess().docId`.
+  - `_markSectionDot`: types `market*` → red dot `.mkt-ndot` on the market tab, cleared by `_mktLoad`.
+  - Member cancelling a merchant request now notifies the merchant (type `offer_request_cancel`).
+  - Admin-created notifications now use a real timestamp (`new Date()`) instead of an ISO string, because the vendor list orders by createdAt and showed no time for string dates.
+- **Audit**: /home/claude/scripts/audit/refs.py (inline handlers + getElementById ids) is clean. The 2 apply hits (ratings-*-box) are legacy and guarded. Tests: neg3, pk, mka2, notif_test.js (notification targets), store 77/77, check.py 0.
+- Rules stamp build r24.
