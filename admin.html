@@ -1073,7 +1073,7 @@ async function executeFactoryReset() {
   const collections = ['notifications','sessions','offer_requests','offers','ratings','payment_proof_images','payment_proofs',
     'store_orders','reports','ban_appeals','banned_phones','card_tokens','public_cards','request_status','phone_index',
     'member_private','member_secrets','vendor_secrets','members','vendors','counters','fcm_tokens','activity_log','store_stock_moves',
-    'market_photos','market_details','market_private','market_ads']
+    'market_photos','market_details','market_private','market_negs','market_daily','market_trust','market_ads']
     .concat(keepStore ? [] : ['store_item_images','store_item_costs','store_items']);
   const log = []; let total = 0, failed = 0;
   for(const col of collections) {
@@ -1108,7 +1108,7 @@ window.doBackup = async function() {
   try {
     showToast('جارٍ تحضير النسخة الاحتياطية...', 'info');
     const cols = ['members','vendors','offers','offer_requests','activity_log','ratings','settings','notifications','member_secrets','vendor_secrets','member_private','public_cards','request_status','phone_index',
-      'payment_proofs','counters','card_tokens','reports','banned_phones','ban_appeals','store_items','store_item_costs','store_orders','store_stock_moves','market_ads','market_details','market_private','app_config'];
+      'payment_proofs','counters','card_tokens','reports','banned_phones','ban_appeals','store_items','store_item_costs','store_orders','store_stock_moves','market_ads','market_details','market_private','market_negs','market_trust','app_config'];
     const backup = { version: 1, date: new Date().toISOString(), data: {} };
     for (const col of cols) {
       backup.data[col] = [];
@@ -4196,7 +4196,7 @@ window._stPrintStock = async function(){
 };
 // ══ r21: سوق سيارات بروتون — لوحة الإدارة (المرحلة 3أ: مراجعة ونشر الإعلانات) ══
 // market_ads/{mdoc}_{n} · market_details · market_photos · market_private (رخصة + شاسيه — للإدارة) · app_config/market {adSlots, adDays}
-const _MK_ST = { pending:['⏳ بانتظار المراجعة','#F5A623'], active:['✅ منشور','#2ecc71'], hidden:['🙈 مخفي','#aaa'], sold:['🤝 تم البيع','#64B4FF'], rejected:['⛔ مرفوض','#e57373'] };
+const _MK_ST = { reserved:['🤝 قيد البيع','#64B4FF'], pending:['⏳ بانتظار المراجعة','#F5A623'], active:['✅ منشور','#2ecc71'], hidden:['🙈 مخفي','#aaa'], sold:['🤝 تم البيع','#64B4FF'], rejected:['⛔ مرفوض','#e57373'] };
 const _MK_TRANS = { manual:'مانيوال', auto:'أوتوماتيك' }, _MK_COND = { excellent:'ممتازة', good:'جيدة جداً', fair:'جيدة', needs_work:'تحتاج صيانة' }, _MK_LIC = { valid:'سارية', expired:'منتهية', none:'بدون رخصة' };
 window._mkAds = []; window._mkTab = window._mkTab || 'review'; window._mkFlt = window._mkFlt || 'all'; window._mkCfg = {};
 const _mkMs = function(v){ const d = window._tsDate ? window._tsDate(v) : null; return d ? d.getTime() : 0; };
@@ -4231,7 +4231,7 @@ window._mkBadge = function(){
   k.innerHTML = '<div class="sx-kpi k-warn" onclick="window._mkShowTab(\'review\')"><b>' + n + '</b><span>بانتظار المراجعة</span></div>'
     + '<div class="sx-kpi k-ok" onclick="window._mkSetFlt(\'active\')"><b>' + c(function(a){ return a.status === 'active' && !_mkExpired(a); }) + '</b><span>منشور الآن</span></div>'
     + '<div class="sx-kpi k-gold" onclick="window._mkSetFlt(\'sold\')"><b>' + c(function(a){ return a.status === 'sold'; }) + '</b><span>تم البيع</span></div>'
-    + '<div class="sx-kpi" onclick="window._mkSetFlt(\'expired\')"><b>' + c(_mkExpired) + '</b><span>منتهي المدة</span></div>';
+    + '<div class="sx-kpi" onclick="window._mkSetFlt(\'reserved\')"><b>' + c(function(a){ return a.status === 'reserved'; }) + '</b><span>قيد البيع</span></div>';
 };
 window._mkShowTab = function(t){
   if (t === 'settings' && window._currentRole !== 'admin') t = 'review';
@@ -4295,7 +4295,15 @@ window._mkOpen = async function(id){
     + (pv.licence ? '<img src="' + esc(pv.licence) + '" alt="" onclick="window.open(this.src)">' : '<div class="st-mute">لا توجد صورة رخصة</div>') + '</div>'
     + '<div class="mk-priv"><b>👤 المعلن</b><div class="st-line">' + esc(m.name || '') + ' <b class="st-pid">' + esc(m.id || '') + '</b> · 📞 <span dir="ltr">' + esc(m.phone || '') + '</span></div>'
     + '<div class="st-line st-mute">الاشتراك حتى: ' + sub + ' · سيارته المسجّلة: ' + esc(m.carModel || m.model || '') + ' ' + esc(m.carYear || m.year || '') + ' · وافق على التعهد: ' + _mkDate(d.agreeAt) + '</div></div>'
+    + '<div class="mk-priv"><b>💬 التفاوض على هذا الإعلان</b><div id="mk-negs" class="st-mute">⏳ جارٍ التحميل…</div></div>'
     + (a.status === 'pending' ? '<div class="st-acts"><button class="btn btn-approve" onclick="window._mkApprove(\'' + J + '\')">✅ موافقة ونشر</button><button class="btn btn-reject" onclick="window._mkReject(\'' + J + '\')">⛔ رفض</button></div>' : '');
+  // r22: سجل التفاوض (للمتابعة وحل الخلافات) — المبالغ والحالة وأرقام التواصل بعد الاتفاق
+  try {
+    const ns = await window._fsQuery('market_negs', [['adId', id]], 50), box = document.getElementById('mk-negs');
+    const NS = { pending:'⏳ بانتظار البائع', unsuitable:'🙅 غير مناسب', accepted:'✅ تم الاتفاق', closed:'⛔ أغلقه البائع', ended:'⌛ انتهت المحاولات', released:'🔓 أُعيد فتح الإعلان', cancelled:'↩️ ألغاه المشتري' };
+    if (box) box.innerHTML = !ns.length ? 'لا توجد عروض' : '<table class="st-rep-tbl"><thead><tr><th>المشتري</th><th>العروض</th><th>الحالة</th><th>التواصل</th></tr></thead><tbody>'
+      + ns.map(function(n){ return '<tr><td>' + esc(n.buyerName || '') + '</td><td dir="ltr" style="font-size:11px">' + (n.hist || []).join(' → ') + '</td><td>' + (NS[n.st] || esc(n.st)) + (n.rateByBuyer ? '<br><small>تقييم المشتري ' + n.rateByBuyer + '★</small>' : '') + (n.rateBySeller ? '<br><small>تقييم البائع ' + n.rateBySeller + '★</small>' : '') + '</td><td dir="ltr" style="font-size:11px">' + esc(n.buyerPhone || '—') + '<br>' + esc(n.sellerPhone || '—') + '</td></tr>'; }).join('') + '</tbody></table>';
+  } catch(_n) { const box = document.getElementById('mk-negs'); if (box) box.textContent = 'تعذّر تحميل التفاوض'; }
 };
 window._mkApprove = async function(id){
   const a = (window._mkAds || []).find(function(x){ return x.docId === id; }); if (!a) return;
@@ -5502,7 +5510,7 @@ nav{position:relative;z-index:100;background:linear-gradient(180deg,rgba(18,16,1
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r21.4 · 2026-12-14</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r22 · 2026-12-14</div>
         </div>
 
         <div class="dv-sec">
@@ -6198,7 +6206,7 @@ select.dv-input{background:#17121f;}
         <input id="mk-q" class="pl-pay" style="margin-bottom:10px" placeholder="🔍 بحث بالموديل أو السنة أو المحافظة أو اسم البائع" oninput="window._mkRender()">
         <div class="st-flt" id="mk-flt" style="display:none;margin-bottom:10px">
           <button data-f="all" onclick="window._mkSetFlt('all')">الكل</button><button data-f="active" onclick="window._mkSetFlt('active')">منشور</button><button data-f="pending" onclick="window._mkSetFlt('pending')">بانتظار المراجعة</button>
-          <button data-f="hidden" onclick="window._mkSetFlt('hidden')">مخفي</button><button data-f="sold" onclick="window._mkSetFlt('sold')">تم البيع</button><button data-f="rejected" onclick="window._mkSetFlt('rejected')">مرفوض</button><button data-f="expired" onclick="window._mkSetFlt('expired')">منتهي المدة</button>
+          <button data-f="hidden" onclick="window._mkSetFlt('hidden')">مخفي</button><button data-f="reserved" onclick="window._mkSetFlt('reserved')">قيد البيع</button><button data-f="sold" onclick="window._mkSetFlt('sold')">تم البيع</button><button data-f="rejected" onclick="window._mkSetFlt('rejected')">مرفوض</button><button data-f="expired" onclick="window._mkSetFlt('expired')">منتهي المدة</button>
         </div>
         <div id="mk-list"><div class="loading-spinner">⏳ جارٍ التحميل…</div></div>
       </div>
@@ -7080,7 +7088,7 @@ window.loadStatistics = async function() {
 const FIRESTORE_RULES_TEMPLATE = `rules_version = '2';
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r21.2, 2026-12-14)
+// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r22, 2026-12-14)
 // مجانية بالكامل (خطة Spark): لا Cloud Functions ولا أي خدمة مدفوعة.
 //
 // الفكرة:
@@ -7196,6 +7204,45 @@ service cloud.firestore {
       return adOwnId(id)
         && int(adSlotNo(id)) <= mktCfg().get('adSlots', 2)
              + get(/databases/$(database)/documents/members/$(mSess().docId)).data.get('adExtra', 0);
+    }
+
+    function dayNo() {
+      return int(request.time.toMillis() / 86400000);
+    }
+    function adDoc(adId) {
+      return get(/databases/$(database)/documents/market_ads/$(adId)).data;
+    }
+    function negOfferOk(adId, amt) {
+      let ad = adDoc(adId);
+      return amt is int && amt * 2 >= ad.price && amt <= ad.price
+        && ad.status == 'active' && ad.expiresAt > request.time;
+    }
+    function dailyBumped() {
+      let p = /databases/$(database)/documents/market_daily/$(mSess().docId);
+      return getAfter(p).data.d == dayNo()
+        && getAfter(p).data.c == ((exists(p) && get(p).data.d == dayNo()) ? get(p).data.c + 1 : 1);
+    }
+    function phoneOk(p) {
+      return p is string && p.matches('^01[0-9]{9}$');
+    }
+    function rateOk(r) {
+      return r is int && r >= 1 && r <= 5;
+    }
+    function negAfter(nid) {
+      return getAfter(/databases/$(database)/documents/market_negs/$(nid)).data;
+    }
+    function trustOk(md) {
+      let nid = request.resource.data.lastNeg;
+      let after = negAfter(nid);
+      let before = get(/databases/$(database)/documents/market_negs/$(nid)).data;
+      let n0 = resource == null ? 0 : resource.data.n;
+      let s0 = resource == null ? 0 : resource.data.sum;
+      return request.resource.data.keys().hasOnly(['sum', 'n', 'lastNeg'])
+        && request.resource.data.n == n0 + 1
+        && ((md == after.sellerDoc && after.buyerDoc == mSess().docId
+              && !('rateByBuyer' in before) && request.resource.data.sum == s0 + after.rateByBuyer)
+            || (md == after.buyerDoc && after.sellerDoc == mSess().docId
+              && !('rateBySeller' in before) && request.resource.data.sum == s0 + after.rateBySeller));
     }
 
     function sessionShapeOk() {
@@ -7559,7 +7606,7 @@ service cloud.firestore {
 
     match /market_ads/{id} {
       allow read: if isAdmin() || isStaff()
-        || (signedIn() && marketOn() && resource.data.status == 'active')
+        || (signedIn() && marketOn() && resource.data.status in ['active', 'reserved'])
         || (isMember() && resource.data.mdoc == mSess().docId);
       allow create: if isMember() && mSubOk() && marketOn() && adSlotOk(id)
         && request.resource.data.keys().hasOnly(['mdoc', 'seller', 'model', 'year', 'gov', 'price', 'thumb', 'status', 'featured', 'createdAt', 'updatedAt'])
@@ -7578,19 +7625,27 @@ service cloud.firestore {
             && ((onlyChanged(['price', 'updatedAt']) && adPriceOk(request.resource.data.price)
                   && resource.data.status in ['pending', 'active', 'hidden'])
                 || (onlyChanged(['status', 'updatedAt'])
-                  && ((resource.data.status in ['active', 'hidden'] && request.resource.data.status == 'sold')
+                  && ((resource.data.status in ['active', 'hidden', 'reserved'] && request.resource.data.status == 'sold')
                       || (resource.data.status == 'active' && request.resource.data.status == 'hidden')
                       || (resource.data.status == 'hidden' && request.resource.data.status == 'active'
                           && !resource.data.get('adminHidden', false) && resource.data.expiresAt > request.time)
                       || (resource.data.status in ['active', 'hidden'] && request.resource.data.status == 'pending'
                           && !resource.data.get('adminHidden', false) && marketOn() && mSubOk()
-                          && resource.data.expiresAt < request.time + duration.value(3, 'd'))))));
+                          && resource.data.expiresAt < request.time + duration.value(3, 'd'))))
+                || (onlyChanged(['status', 'reservedNeg', 'updatedAt'])
+                  && ((resource.data.status == 'active' && request.resource.data.status == 'reserved'
+                        && negAfter(request.resource.data.reservedNeg).st == 'accepted'
+                        && negAfter(request.resource.data.reservedNeg).adId == id
+                        && negAfter(request.resource.data.reservedNeg).sellerDoc == mSess().docId)
+                      || (resource.data.status == 'reserved' && request.resource.data.status == 'active'
+                        && request.resource.data.reservedNeg == ''
+                        && negAfter(resource.data.reservedNeg).st == 'released')))));
       allow delete: if isAdmin() || (isMember() && resource.data.mdoc == mSess().docId);
     }
     match /market_details/{id} {
       allow read: if isAdmin() || isStaff()
         || (isMember() && (adOwnId(id)
-            || (marketOn() && get(/databases/$(database)/documents/market_ads/$(id)).data.status == 'active')));
+            || (marketOn() && get(/databases/$(database)/documents/market_ads/$(id)).data.status in ['active', 'reserved'])));
       allow create: if isMember() && adOwnId(id)
         && request.resource.data.keys().hasOnly(['mdoc', 'km', 'trans', 'color', 'cond', 'licence', 'desc', 'termsV', 'agreeAt'])
         && request.resource.data.mdoc == mSess().docId
@@ -7607,7 +7662,7 @@ service cloud.firestore {
     match /market_photos/{id} {
       allow read: if isAdmin() || isStaff()
         || (isMember() && (adOwnId(id)
-            || (marketOn() && get(/databases/$(database)/documents/market_ads/$(id)).data.status == 'active')));
+            || (marketOn() && get(/databases/$(database)/documents/market_ads/$(id)).data.status in ['active', 'reserved'])));
       allow create: if isMember() && adOwnId(id)
         && request.resource.data.keys().hasOnly(['mdoc', 'photos'])
         && request.resource.data.mdoc == mSess().docId
@@ -7625,6 +7680,74 @@ service cloud.firestore {
         && request.resource.data.chassis is string && request.resource.data.chassis.matches('^[A-Z0-9]{4,6}$');
       allow update: if isAdmin();
       allow delete: if isAdmin() || (isMember() && adOwnId(id));
+    }
+
+    match /market_negs/{nid} {
+      allow read: if isAdmin() || isStaff()
+        || (isMember() && (resource.data.buyerDoc == mSess().docId || resource.data.sellerDoc == mSess().docId));
+      allow create: if isMember() && mSubOk() && marketOn()
+        && request.resource.data.keys().hasOnly(['adId', 'buyerDoc', 'sellerDoc', 'buyerName', 'adTitle', 'askPrice', 'amt', 'n', 'hist', 'st', 'createdAt', 'updatedAt'])
+        && nid == request.resource.data.adId + '__' + mSess().docId
+        && request.resource.data.buyerDoc == mSess().docId
+        && request.resource.data.sellerDoc == adDoc(request.resource.data.adId).mdoc
+        && request.resource.data.sellerDoc != mSess().docId
+        && request.resource.data.askPrice == adDoc(request.resource.data.adId).price
+        && request.resource.data.n == 1 && request.resource.data.st == 'pending'
+        && negOfferOk(request.resource.data.adId, request.resource.data.amt)
+        && request.resource.data.hist == [request.resource.data.amt]
+        && request.resource.data.buyerName is string && request.resource.data.buyerName.size() <= 40
+        && request.resource.data.adTitle is string && request.resource.data.adTitle.size() <= 60
+        && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time
+        && dailyBumped();
+      allow update: if isAdmin()
+        || (isMember() && resource.data.buyerDoc == mSess().docId
+            && ((resource.data.st == 'unsuitable' && resource.data.n < 3 && mSubOk()
+                  && onlyChanged(['amt', 'n', 'hist', 'st', 'updatedAt'])
+                  && request.resource.data.n == resource.data.n + 1
+                  && request.resource.data.st == 'pending'
+                  && request.resource.data.hist == resource.data.hist.concat([request.resource.data.amt])
+                  && negOfferOk(resource.data.adId, request.resource.data.amt)
+                  && request.resource.data.updatedAt == request.time)
+                || (resource.data.st in ['pending', 'unsuitable'] && onlyChanged(['st', 'updatedAt'])
+                  && request.resource.data.st == 'cancelled')
+                || (resource.data.st == 'accepted' && onlyChanged(['buyerPhone', 'updatedAt'])
+                  && !('buyerPhone' in resource.data) && phoneOk(request.resource.data.buyerPhone))
+                || (resource.data.st == 'accepted' && onlyChanged(['rateByBuyer', 'updatedAt'])
+                  && !('rateByBuyer' in resource.data) && rateOk(request.resource.data.rateByBuyer)
+                  && ('buyerPhone' in resource.data) && ('sellerPhone' in resource.data))))
+        || (isMember() && resource.data.sellerDoc == mSess().docId
+            && ((resource.data.st == 'pending' && onlyChanged(['st', 'updatedAt'])
+                  && ((request.resource.data.st == 'unsuitable' && resource.data.n < 3)
+                      || (request.resource.data.st == 'ended' && resource.data.n >= 3)
+                      || request.resource.data.st == 'closed'
+                      || (request.resource.data.st == 'accepted'
+                          && getAfter(/databases/$(database)/documents/market_ads/$(resource.data.adId)).data.status == 'reserved'
+                          && getAfter(/databases/$(database)/documents/market_ads/$(resource.data.adId)).data.reservedNeg == nid)))
+                || (resource.data.st == 'unsuitable' && onlyChanged(['st', 'updatedAt'])
+                  && request.resource.data.st == 'closed')
+                || (resource.data.st == 'accepted' && onlyChanged(['st', 'updatedAt'])
+                  && request.resource.data.st == 'released'
+                  && getAfter(/databases/$(database)/documents/market_ads/$(resource.data.adId)).data.status == 'active')
+                || (resource.data.st == 'accepted' && onlyChanged(['sellerPhone', 'updatedAt'])
+                  && !('sellerPhone' in resource.data) && phoneOk(request.resource.data.sellerPhone))
+                || (resource.data.st == 'accepted' && onlyChanged(['rateBySeller', 'updatedAt'])
+                  && !('rateBySeller' in resource.data) && rateOk(request.resource.data.rateBySeller)
+                  && ('buyerPhone' in resource.data) && ('sellerPhone' in resource.data))));
+      allow delete: if isAdmin();
+    }
+    match /market_daily/{md} {
+      allow read: if isMember() && md == mSess().docId;
+      allow create, update: if isMember() && md == mSess().docId
+        && request.resource.data.keys().hasOnly(['d', 'c'])
+        && request.resource.data.d == dayNo()
+        && request.resource.data.c == ((resource == null || resource.data.d != dayNo()) ? 1 : resource.data.c + 1)
+        && request.resource.data.c <= 5;
+      allow delete: if isAdmin();
+    }
+    match /market_trust/{md} {
+      allow read: if signedIn();
+      allow create, update: if isMember() && trustOk(md);
+      allow delete: if isAdmin();
     }
 
     match /ban_appeals/{pid} {

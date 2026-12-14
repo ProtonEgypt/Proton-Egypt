@@ -725,7 +725,7 @@ window._mktApi = {
   cfg: async function() { try { await _authReady; const s = await getDoc(doc(db,'app_config','market')); return s.exists() ? s.data() : {}; } catch(e) { return {}; } },
   list: async function() {
     await _authReady;
-    const snap = await getDocs(query(collection(db,'market_ads'), where('status','==','active')));
+    const snap = await getDocs(query(collection(db,'market_ads'), where('status','in',['active','reserved'])));
     const out = []; snap.forEach(function(d){ out.push(Object.assign({ id: d.id }, d.data())); }); return out;
   },
   mine: async function() {
@@ -762,6 +762,57 @@ window._mktApi = {
     try { sendNotification('admin','🚩 إبلاغ عن إعلان سيارة', m.id + ' — ' + id + ' — ' + reason, { type:'report' }); } catch(_n) {}
   }
 };
+// ══ r22: التفاوض (المرحلة 3ب) — مبالغ فقط · 3 محاولات · ≥50% من السعر · 5 تفاوضات جديدة يومياً · تبادل الأرقام · تقييم متبادل ══
+// market_negs/{adId}__{buyerDoc} · market_daily/{memberDoc} {d: رقم اليوم UTC, c} · market_trust/{memberDoc} {sum, n, lastNeg}
+Object.assign(window._mktApi, {
+  dayNo: function(){ return Math.floor(Date.now() / 86400000); },
+  negsBuy: async function(){ const m = window._memberSession; if (!m) return []; const s = await getDocs(query(collection(db,'market_negs'), where('buyerDoc','==',m.docId))); const o = []; s.forEach(function(d){ o.push(Object.assign({ id: d.id }, d.data())); }); return o; },
+  negsSell: async function(){ const m = window._memberSession; if (!m) return []; const s = await getDocs(query(collection(db,'market_negs'), where('sellerDoc','==',m.docId))); const o = []; s.forEach(function(d){ o.push(Object.assign({ id: d.id }, d.data())); }); return o; },
+  trust: async function(md){ try { const s = await getDoc(doc(db,'market_trust',md)); return s.exists() ? s.data() : null; } catch(e) { return null; } },
+  daily: async function(){ const m = window._memberSession; try { const s = await getDoc(doc(db,'market_daily',m.docId)); const d = s.exists() ? s.data() : null; return d && d.d === window._mktApi.dayNo() ? (d.c || 0) : 0; } catch(e) { return 0; } },
+  offer: async function(ad, amt, neg){
+    const m = window._memberSession; if (!m) throw new Error('login');
+    if (neg) {
+      await updateDoc(doc(db,'market_negs',neg.id), { amt: amt, n: neg.n + 1, hist: (neg.hist || []).concat([amt]), st: 'pending', updatedAt: serverTimestamp() });
+      return;
+    }
+    const used = await window._mktApi.daily();
+    const b = writeBatch(db);
+    b.set(doc(db,'market_daily',m.docId), { d: window._mktApi.dayNo(), c: used + 1 });
+    b.set(doc(db,'market_negs', ad.id + '__' + m.docId), { adId: ad.id, buyerDoc: m.docId, sellerDoc: ad.mdoc, buyerName: String(m.name || '').trim().split(/\s+/)[0].slice(0, 40),
+      adTitle: (ad.model + ' ' + ad.year).slice(0, 60), askPrice: ad.price, amt: amt, n: 1, hist: [amt], st: 'pending', createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+    await b.commit();
+  },
+  setNeg: async function(neg, st){ await updateDoc(doc(db,'market_negs',neg.id), { st: st, updatedAt: serverTimestamp() }); },
+  accept: async function(neg){
+    const b = writeBatch(db);
+    b.update(doc(db,'market_negs',neg.id), { st: 'accepted', updatedAt: serverTimestamp() });
+    b.update(doc(db,'market_ads',neg.adId), { status: 'reserved', reservedNeg: neg.id, updatedAt: serverTimestamp() });
+    await b.commit();
+  },
+  release: async function(neg){
+    const b = writeBatch(db);
+    b.update(doc(db,'market_negs',neg.id), { st: 'released', updatedAt: serverTimestamp() });
+    b.update(doc(db,'market_ads',neg.adId), { status: 'active', reservedNeg: '', updatedAt: serverTimestamp() });
+    await b.commit();
+  },
+  phone: async function(neg, role, ph){ const f = role === 'buyer' ? 'buyerPhone' : 'sellerPhone'; const u = { updatedAt: serverTimestamp() }; u[f] = ph; await updateDoc(doc(db,'market_negs',neg.id), u); },
+  rate: async function(neg, role, r){
+    const target = role === 'buyer' ? neg.sellerDoc : neg.buyerDoc, f = role === 'buyer' ? 'rateByBuyer' : 'rateBySeller';
+    const t = await window._mktApi.trust(target) || { sum: 0, n: 0 };
+    const b = writeBatch(db), u = { updatedAt: serverTimestamp() }; u[f] = r;
+    b.update(doc(db,'market_negs',neg.id), u);
+    b.set(doc(db,'market_trust',target), { sum: (t.sum || 0) + r, n: (t.n || 0) + 1, lastNeg: neg.id });
+    await b.commit();
+  },
+  listen: function(cb){
+    const m = window._memberSession; if (!m) return function(){};
+    const map = function(s){ const o = []; s.forEach(function(d){ o.push(Object.assign({ id: d.id }, d.data())); }); return o; };
+    const u1 = onSnapshot(query(collection(db,'market_negs'), where('buyerDoc','==',m.docId)), function(s){ cb('buy', map(s)); }, function(){});
+    const u2 = onSnapshot(query(collection(db,'market_negs'), where('sellerDoc','==',m.docId)), function(s){ cb('sell', map(s)); }, function(){});
+    return function(){ try { u1(); u2(); } catch(e) {} };
+  }
+});
 
 // r16: اعتراض الحساب المحظور (بدون جلسة — القواعد تتحقق من الحظر وكلمة المرور) + رقم واتساب الإدارة
 window._submitAppeal = async function(c, text, atype) {
@@ -4350,7 +4401,7 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
   var COND = { excellent:'ممتازة', good:'جيدة جداً', fair:'جيدة', needs_work:'تحتاج صيانة' };
   var LIC = { valid:'سارية', expired:'منتهية', none:'بدون رخصة' };
   var REPORT = ['بيانات غير صحيحة','صور غير حقيقية','السيارة ليست بروتون','إعلان مكرر','احتيال أو نصب','أخرى'];
-  var M = { ads: [], mine: [], cfg: {}, view: 'browse', flt: { model: '', gov: '', sort: 'new' }, pub: false };
+  var M = { ads: [], mine: [], cfg: {}, view: 'browse', flt: { model: '', gov: '', sort: 'new' }, pub: false, negB: {}, negS: [], trust: {}, unlisten: null };
   function _e(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#x27;'}[c]; }); }
   function $(id){ return document.getElementById(id); }
   function toast(m, t){ try { window.showToast(m, t); } catch(e) {} }
@@ -4359,7 +4410,7 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
   function dstr(v){ var t = ms(v); return t ? new Date(t).toLocaleDateString('ar-EG') : ''; }
   function slots(){ var m = window._memberSession || {}; return (parseInt(M.cfg.adSlots) >= 0 && M.cfg.adSlots !== undefined ? parseInt(M.cfg.adSlots) : 2) + (parseInt(m.adExtra) || 0); }
   function days(){ return parseInt(M.cfg.adDays) || 30; }
-  function live(a){ return a.status === 'active' && ms(a.expiresAt) > Date.now(); }
+  function live(a){ return (a.status === 'active' || a.status === 'reserved') && ms(a.expiresAt) > Date.now(); }
   function sheet(html){
     var o = $('mkt-sheet');
     if (!o) { o = document.createElement('div'); o.id = 'mkt-sheet'; o.className = 'modal-overlay'; o.style.cssText = 'padding:0;align-items:flex-end;z-index:9000';
@@ -4377,15 +4428,15 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
     try {
       var r = await Promise.all([window._mktApi.list(), window._mktApi.cfg()]);
       M.ads = r[0].filter(live); M.cfg = r[1] || {};
-      if (!M.pub) M.mine = await window._mktApi.mine();
+      if (!M.pub) { M.mine = await window._mktApi.mine(); await reloadNegs(); }
     } catch(e) { R.innerHTML = '<div class="mst-empty">تعذّر تحميل السوق — حاول لاحقاً</div>'; return; }
     render();
   };
   window._mktView = function(v){ M.view = v; render(); };
   function render(){
     var R = root(); if (!R) return;
-    var seg = M.pub ? '' : '<div class="mkt-seg"><button class="' + (M.view === 'browse' ? 'on' : '') + '" onclick="window._mktView(\'browse\')">🚗 السيارات المعروضة</button><button class="' + (M.view === 'mine' ? 'on' : '') + '" onclick="window._mktView(\'mine\')">📋 إعلاناتي <i>' + M.mine.length + '</i></button></div>';
-    R.innerHTML = seg + (M.view === 'mine' && !M.pub ? mineHtml() : browseHtml());
+    var seg = M.pub ? '' : '<div class="mkt-seg"><button class="' + (M.view === 'browse' ? 'on' : '') + '" onclick="window._mktView(\'browse\')">🚗 السيارات المعروضة</button><button class="' + (M.view === 'mine' ? 'on' : '') + '" onclick="window._mktView(\'mine\')">📋 إعلاناتي <i>' + M.mine.length + '</i></button><button class="' + (M.view === 'negs' ? 'on' : '') + '" onclick="window._mktView(\'negs\')">💬 تفاوضاتي <i>' + Object.keys(M.negB).length + '</i></button></div>';
+    R.innerHTML = seg + (M.pub ? browseHtml() : M.view === 'mine' ? mineHtml() : M.view === 'negs' ? negsHtml() : browseHtml());
   }
   function browseHtml(){
     var f = M.flt;
@@ -4402,7 +4453,7 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
       + '<select onchange="window._mktF(\'sort\',this.value)"><option value="new"' + (f.sort === 'new' ? ' selected' : '') + '>الأحدث</option><option value="low"' + (f.sort === 'low' ? ' selected' : '') + '>السعر: الأقل</option><option value="high"' + (f.sort === 'high' ? ' selected' : '') + '>السعر: الأعلى</option></select></div>';
     if (!list.length) return h + '<div class="mst-empty">لا توجد سيارات معروضة' + (f.model || f.gov ? ' بهذا الاختيار' : ' حالياً') + '</div>';
     return h + '<div class="mst-grid">' + list.map(function(a){
-      return '<div class="mst-card" onclick="window._mktOpen(\'' + _e(a.id) + '\')"><div class="mst-img">' + (a.thumb ? '<img src="' + _e(a.thumb) + '" alt="" loading="lazy">' : '<div class="mst-noimg">🚗</div>') + (a.featured ? '<span class="mkt-feat">⭐ مميز</span>' : '') + '</div>'
+      return '<div class="mst-card" onclick="window._mktOpen(\'' + _e(a.id) + '\')"><div class="mst-img">' + (a.thumb ? '<img src="' + _e(a.thumb) + '" alt="" loading="lazy">' : '<div class="mst-noimg">🚗</div>') + (a.featured ? '<span class="mkt-feat">⭐ مميز</span>' : '') + (a.status === 'reserved' ? '<span class="mkt-resv">🤝 قيد البيع</span>' : '') + (M.negB[a.id] ? '<span class="mkt-mineneg">💬</span>' : '') + '</div>'
         + '<div class="mst-cb"><div class="mst-cname">' + _e(a.model) + ' ' + _e(a.year) + '</div><div class="mkt-gov">📍 ' + _e(a.gov) + '</div><div class="mst-cprice">' + money(a.price) + '</div></div></div>';
     }).join('') + '</div>';
   }
@@ -4432,9 +4483,11 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
       + (d.desc ? '<div class="mst-ddesc">' + _e(d.desc) + '</div>' : '')
       + '<div class="mkt-warn">⚠️ التطبيق وسيط عرض فقط ولا يتحمل مسؤولية الاتفاق أو الدفع. عاين السيارة جيداً وتأكد من الأوراق الرسمية قبل أي دفع. إخفاء عيب جوهري أو أي مخالفة يُبلَّغ عنها = إيقاف نهائي للعضوية.</div>'
       + '<div class="mst-dmeta">🕒 منشور ' + dstr(a.approvedAt) + ' · ينتهي ' + dstr(a.expiresAt) + '</div>'
-      + (own ? '<div class="mkt-pubnote">هذا إعلانك</div>'
-             : '<button class="submit-btn" disabled style="opacity:.55">💬 التفاوض على السعر — يُتاح في المرحلة القادمة</button>'
+      + '<div class="mst-dmeta">👤 تقييم البائع: <span id="mkt-strust">…</span></div>'
+      + (own ? '<div class="mkt-pubnote">هذا إعلانك — العروض تصلك في «📋 إعلاناتي ← 💬 عروض الشراء»</div>'
+             : '<div id="mkt-negbox">' + negBox(a) + '</div>'
                + '<button class="submit-btn mkt-sec" onclick="window._mktReport(\'' + _e(id) + '\')">🚩 إبلاغ عن الإعلان</button>');
+    trustHtml(a.mdoc).then(function(h){ var t = $('mkt-strust'); if (t) t.innerHTML = h; });
   };
   window._mktReport = function(id){
     sheet('<div class="mst-dname">🚩 إبلاغ عن إعلان</div><div class="mst-form"><label>السبب</label><select id="mkt-rr">' + REPORT.map(function(r){ return '<option>' + r + '</option>'; }).join('') + '</select>'
@@ -4448,7 +4501,7 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
   };
 
   // ── إعلاناتي ──
-  var ST = { pending:['⏳ قيد المراجعة','#F5A623'], active:['✅ منشور','#2ecc71'], hidden:['🙈 مخفي','#aaa'], sold:['🤝 تم البيع','#64B4FF'], rejected:['⛔ مرفوض','#e57373'] };
+  var ST = { reserved:['🤝 قيد البيع','#64B4FF'], pending:['⏳ قيد المراجعة','#F5A623'], active:['✅ منشور','#2ecc71'], hidden:['🙈 مخفي','#aaa'], sold:['🤝 تم البيع','#64B4FF'], rejected:['⛔ مرفوض','#e57373'] };
   function mineHtml(){
     var n = slots(), used = M.mine.length;
     var h = '<div class="mkt-slots">📋 إعلاناتك: <b>' + used + '</b> من <b>' + n + '</b> متاحة — مدة الإعلان ' + days() + ' يوماً بعد الموافقة. ' + (used >= n ? 'احذف إعلاناً منتهياً أو مُباعاً لإضافة جديد، أو تواصل مع الإدارة لإعلان إضافي.' : '') + '</div>';
@@ -4457,10 +4510,14 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
     return h + M.mine.sort(function(a, b){ return ms(b.createdAt) - ms(a.createdAt); }).map(function(a){
       var exp = a.status === 'active' || a.status === 'hidden' ? ms(a.expiresAt) : 0, expired = exp && exp <= Date.now(), soon = exp && exp - Date.now() < 3 * 86400000;
       var st = expired ? ['⌛ انتهت مدة الإعلان','#e5a54b'] : (ST[a.status] || [a.status,'#ccc']), J = _e(a.id), acts = '';
+      if (a.status === 'reserved') acts += '<button onclick="window._mktSt(\'' + J + '\',\'sold\')">🤝 تم البيع</button>';
       if (a.status === 'active' && !expired) acts += '<button onclick="window._mktSt(\'' + J + '\',\'sold\')">🤝 تم البيع</button><button onclick="window._mktSt(\'' + J + '\',\'hidden\')">🙈 إخفاء</button>';
       if (a.status === 'hidden' && !expired && !a.adminHidden) acts += '<button onclick="window._mktSt(\'' + J + '\',\'active\')">👁️ إظهار</button>';
       if ((a.status === 'active' || a.status === 'hidden') && soon && !a.adminHidden) acts += '<button onclick="window._mktSt(\'' + J + '\',\'pending\')">🔄 تجديد</button>';
       if (['pending','active','hidden'].indexOf(a.status) >= 0 && !expired) acts += '<button onclick="window._mktPrice(\'' + J + '\')">✏️ السعر</button>';
+      var offs = M.negS.filter(function(n){ return n.adId === a.id; }), pend = offs.filter(function(n){ return n.st === 'pending'; }).length;
+      if (offs.length) acts = '<button class="ok" onclick="window._mktOffers(\'' + J + '\')">💬 عروض الشراء (' + offs.length + ')' + (pend ? ' · ' + pend + ' جديد' : '') + '</button>' + acts;
+      if (a.status === 'reserved') st = ['🤝 قيد البيع — اتفقت مع مشترٍ', '#64B4FF'];
       acts += '<button class="del" onclick="window._mktDel(\'' + J + '\')">🗑️ حذف</button>';
       return '<div class="mkt-mine"><div class="mkt-mine-top">' + (a.thumb ? '<img src="' + _e(a.thumb) + '" alt="">' : '<div class="mst-noimg">🚗</div>')
         + '<div><b>' + _e(a.model) + ' ' + _e(a.year) + '</b><div class="mst-cprice">' + money(a.price) + '</div><div style="color:' + st[1] + ';font-size:12.5px;font-weight:800">' + st[0] + '</div>'
@@ -4564,9 +4621,172 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
     }
   };
 
+  // ══ r22: التفاوض (المرحلة 3ب) ══
+  var NST = {
+    pending:   ['⏳ بانتظار رد البائع', '#F5A623'],
+    unsuitable:['🙅 غير مناسب للبائع', '#e5a54b'],
+    accepted:  ['✅ تم الاتفاق', '#2ecc71'],
+    closed:    ['⛔ أغلق البائع التفاوض', '#e57373'],
+    ended:     ['⌛ انتهت المحاولات الثلاث', '#aaa'],
+    released:  ['🔓 أعاد البائع فتح الإعلان', '#aaa'],
+    cancelled: ['↩️ أُلغي من المشتري', '#aaa']
+  };
+  function negById(id){ return M.negS.filter(function(n){ return n.id === id; })[0] || Object.keys(M.negB).map(function(k){ return M.negB[k]; }).filter(function(n){ return n.id === id; })[0]; }
+  function stars(v){ var r = Math.round(v * 2) / 2, s = ''; for (var i = 1; i <= 5; i++) s += i <= r ? '★' : (i - 0.5 === r ? '⯨' : '☆'); return s; }
+  async function trustHtml(md){
+    if (!(md in M.trust)) M.trust[md] = await window._mktApi.trust(md);
+    var t = M.trust[md]; if (!t || !t.n) return '<span class="mkt-trust new">🆕 بدون تقييمات بعد</span>';
+    var avg = t.sum / t.n; return '<span class="mkt-trust"><b>' + stars(avg) + '</b> ' + avg.toFixed(1) + ' (' + t.n + ' تقييم)</span>';
+  }
+  function hist(n){ return (n.hist || []).map(function(a, i){ return '<span>' + (i + 1) + ': ' + money(a) + '</span>'; }).join(''); }
+  function contactBlock(n, role){
+    var mine = role === 'buyer' ? n.buyerPhone : n.sellerPhone, other = role === 'buyer' ? n.sellerPhone : n.buyerPhone, J = _e(n.id);
+    var who = role === 'buyer' ? 'البائع' : 'المشتري';
+    var h = '<div class="mkt-contact"><b>📞 تبادل أرقام التواصل</b><div class="mkt-cnote">اكتب رقمك بنفسك — يظهر لـ' + who + ' فقط ولا يظهر لأي شخص آخر.</div>';
+    h += mine ? '<div class="mkt-crow">رقمك: <b dir="ltr">' + _e(mine) + '</b> ✓</div>'
+              : '<div class="mkt-cin"><input id="mkt-ph-' + J + '" type="tel" inputmode="numeric" maxlength="11" dir="ltr" placeholder="01xxxxxxxxx"><button onclick="window._mktPhone(\'' + J + '\',\'' + role + '\')">إرسال رقمي</button></div>';
+    h += other ? '<div class="mkt-crow">رقم ' + who + ': <a href="tel:' + _e(other) + '" dir="ltr">' + _e(other) + '</a> · <a href="https://wa.me/2' + _e(other) + '" target="_blank">💬 واتساب</a></div>'
+               : '<div class="mkt-cnote">⏳ بانتظار أن يكتب ' + who + ' رقمه…</div>';
+    if (mine && other) {
+      var rated = role === 'buyer' ? n.rateByBuyer : n.rateBySeller;
+      h += rated ? '<div class="mkt-crow">قيّمت ' + who + ': <b style="color:#E2C472">' + stars(rated) + '</b></div>'
+                 : '<div class="mkt-rate">قيّم ' + who + ' بعد التواصل: ' + [1,2,3,4,5].map(function(r){ return '<button onclick="window._mktRate(\'' + J + '\',\'' + role + '\',' + r + ')">' + r + '★</button>'; }).join('') + '</div>';
+    }
+    return h + '<div class="mkt-warn" style="margin:8px 0 0">⚠️ عاين السيارة وتأكد من الأوراق الرسمية قبل أي دفع. لا تحوّل أي مبلغ قبل المعاينة. التطبيق وسيط عرض فقط.</div></div>';
+  }
+  // صندوق التفاوض داخل صفحة الإعلان (للمشتري)
+  function negBox(a){
+    var n = M.negB[a.id], min = Math.ceil(a.price / 2);
+    if (n && n.st === 'accepted') return '<div class="mkt-negst ok">✅ وافق البائع على عرضك <b>' + money(n.amt) + '</b></div>' + contactBlock(n, 'buyer');
+    if (a.status === 'reserved') return '<div class="mkt-negst">🤝 تم الاتفاق مع مشترٍ آخر — الإعلان <b>قيد البيع</b>. إذا أعاد البائع فتحه يمكنك التفاوض.</div>' + (n ? '<div class="mkt-hist">' + hist(n) + '</div>' : '');
+    if (n) {
+      var st = NST[n.st] || [n.st, '#ccc'], left = 3 - n.n;
+      var h = '<div class="mkt-negst" style="border-color:' + st[1] + '">' + st[0] + ' — عرضك الحالي <b>' + money(n.amt) + '</b> (المحاولة ' + n.n + ' من 3)</div><div class="mkt-hist">' + hist(n) + '</div>';
+      if (n.st === 'pending') return h + '<button class="submit-btn mkt-sec" onclick="window._mktCancelNeg(\'' + _e(n.id) + '\')">↩️ إلغاء التفاوض</button>';
+      if (n.st === 'unsuitable' && left > 0) return h + offerForm(a, min, n.n + 1, n.amt);
+      if (n.st === 'closed') return h + '<div class="mkt-warn">⛔ تم إغلاق التفاوض من قبل البائع — لا يمكن إرسال عروض جديدة على هذا الإعلان.</div>';
+      return h;
+    }
+    return offerForm(a, min, 1, 0);
+  }
+  function offerForm(a, min, att, last){
+    return '<div class="mkt-offer"><label>💬 عرضك بالجنيه (المحاولة ' + att + ' من 3)</label>'
+      + '<input id="mkt-amt" type="number" inputmode="numeric" min="' + min + '" max="' + a.price + '" placeholder="من ' + min.toLocaleString('ar-EG') + ' إلى ' + Number(a.price).toLocaleString('ar-EG') + '"' + (last ? ' value=""' : '') + '>'
+      + '<div class="mkt-cnote">التفاوض بالمبلغ فقط بدون رسائل · 3 محاولات بحد أقصى · لا يقل العرض عن نصف السعر المطلوب · أرقام التواصل تظهر فقط بعد موافقة البائع.</div>'
+      + '<div id="mkt-oerr" class="mst-err"></div><button class="submit-btn" id="mkt-osend" onclick="window._mktOfferSend(\'' + _e(a.id) + '\')">📨 إرسال العرض</button></div>';
+  }
+  window._mktOfferSend = async function(id){
+    var a = M.ads.filter(function(x){ return x.id === id; })[0]; if (!a) return;
+    var e = $('mkt-oerr'), say = function(t){ e.textContent = t; e.style.display = t ? 'block' : 'none'; };
+    if (window._memberSubExpired && window._memberSubExpired()) return say('⛔ التفاوض متاح لأصحاب الاشتراك الساري فقط');
+    var v = parseInt(String($('mkt-amt').value || '').replace(/\D/g, '')), min = Math.ceil(a.price / 2);
+    if (!(v >= min && v <= a.price)) return say('⚠️ اكتب مبلغاً بين ' + min.toLocaleString('ar-EG') + ' و ' + Number(a.price).toLocaleString('ar-EG') + ' ج.م');
+    var n = M.negB[a.id];
+    if (!n && (await window._mktApi.daily()) >= 5) return say('⚠️ وصلت للحد اليومي (5 تفاوضات جديدة) — حاول غداً');
+    if (!confirm('إرسال عرض ' + v.toLocaleString('ar-EG') + ' ج.م للبائع؟ (المحاولة ' + (n ? n.n + 1 : 1) + ' من 3)')) return;
+    var b = $('mkt-osend'); b.disabled = true; say('');
+    try { await window._mktApi.offer(a, v, n); toast('✅ تم إرسال عرضك للبائع'); await reloadNegs(); window._mktOpen(id); }
+    catch(err) { b.disabled = false; say(/permission/i.test(String(err && (err.code || err.message))) ? '⛔ لم يُقبل العرض — قد يكون الإعلان قيد البيع أو انتهى، أو وصلت للحد اليومي (رمز NEG)' : '⚠️ تعذّر الإرسال — حاول مرة أخرى'); }
+  };
+  window._mktCancelNeg = async function(nid){
+    var n = negById(nid); if (!n || !confirm('إلغاء التفاوض على هذا الإعلان نهائياً؟')) return;
+    try { await window._mktApi.setNeg(n, 'cancelled'); toast('تم الإلغاء'); await reloadNegs(); window._mktOpen(n.adId); } catch(e) { toast('⚠️ تعذّر الإلغاء', 'error'); }
+  };
+  window._mktPhone = async function(nid, role){
+    var n = negById(nid); if (!n) return;
+    var v = String(($('mkt-ph-' + nid) || {}).value || '').replace(/\D/g, '');
+    if (!/^01[0-9]{9}$/.test(v)) { toast('⚠️ رقم موبايل مصري صحيح: 11 رقماً يبدأ بـ 01', 'error'); return; }
+    if (!confirm('إرسال رقمك ' + v + ' للطرف الآخر؟ لا يمكن تغييره بعد الإرسال.')) return;
+    try { await window._mktApi.phone(n, role, v); toast('✅ تم إرسال رقمك'); await reloadNegs(); role === 'buyer' ? window._mktOpen(n.adId) : window._mktOffers(n.adId); } catch(e) { toast('⚠️ تعذّر الإرسال', 'error'); }
+  };
+  window._mktRate = async function(nid, role, r){
+    var n = negById(nid); if (!n || !confirm('تقييم ' + (role === 'buyer' ? 'البائع' : 'المشتري') + ' بـ ' + r + ' من 5؟ لا يمكن تعديله.')) return;
+    try { await window._mktApi.rate(n, role, r); delete M.trust[role === 'buyer' ? n.sellerDoc : n.buyerDoc]; toast('✅ شكراً على تقييمك'); await reloadNegs(); role === 'buyer' ? window._mktOpen(n.adId) : window._mktOffers(n.adId); } catch(e) { toast('⚠️ تعذّر حفظ التقييم', 'error'); }
+  };
+  // عروض الشراء على إعلاني (للبائع)
+  window._mktOffers = async function(adId){
+    var a = M.mine.filter(function(x){ return x.id === adId; })[0]; if (!a) return;
+    var list = M.negS.filter(function(n){ return n.adId === adId; }).sort(function(x, y){ var o = { pending: 0, accepted: 1, unsuitable: 2 }; return ((o[x.st] != null ? o[x.st] : 3) - (o[y.st] != null ? o[y.st] : 3)) || ms(y.updatedAt) - ms(x.updatedAt); });
+    var rows = [];
+    for (var i = 0; i < list.length; i++) {
+      var n = list[i], st = NST[n.st] || [n.st, '#ccc'], J = _e(n.id), acts = '';
+      if (n.st === 'pending') {
+        if (a.status === 'active') acts += '<button class="ok" onclick="window._mktSeller(\'' + J + '\',\'accepted\')">✅ موافقة</button>';
+        acts += '<button onclick="window._mktSeller(\'' + J + '\',\'' + (n.n >= 3 ? 'ended' : 'unsuitable') + '\')">🙅 غير مناسب</button>';
+      }
+      if (n.st === 'pending' || n.st === 'unsuitable') acts += '<button class="del" onclick="window._mktSeller(\'' + J + '\',\'closed\')">⛔ إغلاق التفاوض</button>';
+      rows.push('<div class="mkt-negrow"><div class="mkt-negtop"><b>👤 ' + _e(n.buyerName || 'مشترٍ') + '</b> ' + await trustHtml(n.buyerDoc) + '</div>'
+        + '<div class="mkt-negamt">' + money(n.amt) + ' <small>(المحاولة ' + n.n + ' من 3 · ' + Math.round(n.amt / a.price * 100) + '% من السعر)</small></div>'
+        + '<div style="color:' + st[1] + ';font-weight:800;font-size:12.5px">' + st[0] + '</div><div class="mkt-hist">' + hist(n) + '</div>'
+        + (acts ? '<div class="mkt-acts">' + acts + '</div>' : '')
+        + (n.st === 'accepted' ? contactBlock(n, 'seller') + (a.status === 'reserved' ? '<div class="mkt-acts"><button onclick="window._mktRelease(\'' + J + '\')">🔓 إعادة فتح الإعلان للمشترين</button><button class="ok" onclick="window._mktSt(\'' + _e(a.id) + '\',\'sold\')">🤝 تم البيع</button></div>' : '') : '')
+        + '</div>');
+    }
+    sheet('<div class="mst-dname">💬 عروض الشراء — ' + _e(a.model) + ' ' + _e(a.year) + '</div><div class="mst-dmeta">سعرك المطلوب: <b style="color:#E2C472">' + money(a.price) + '</b>' + (a.status === 'reserved' ? ' · <b style="color:#64B4FF">🤝 قيد البيع</b>' : '') + '</div>'
+      + (rows.length ? rows.join('') : '<div class="mst-empty">لا توجد عروض بعد</div>')
+      + '<div class="mkt-cnote" style="margin-top:8px">«غير مناسب» يسمح للمشتري بعرض جديد (حتى 3 محاولات). «إغلاق التفاوض» يُنهيه نهائياً. عند الموافقة يصبح الإعلان «قيد البيع» ويتوقف التفاوض مع الباقين حتى تعيد فتحه.</div>');
+  };
+  window._mktSeller = async function(nid, st){
+    var n = negById(nid); if (!n) return;
+    var msg = { accepted: 'الموافقة على عرض ' + money(n.amt) + '؟\nسيصبح الإعلان «قيد البيع» ويتوقف التفاوض مع باقي المشترين حتى تعيد فتحه، وتتبادلان الأرقام.', unsuitable: 'إبلاغ المشتري أن عرض ' + money(n.amt) + ' غير مناسب؟ يمكنه إرسال عرض جديد.', ended: 'هذه المحاولة الثالثة والأخيرة — رفضها يُنهي التفاوض. متابعة؟', closed: 'إغلاق التفاوض مع هذا المشتري نهائياً؟' }[st];
+    if (!confirm(msg)) return;
+    try { if (st === 'accepted') await window._mktApi.accept(n); else await window._mktApi.setNeg(n, st); toast('✅ تم'); M.mine = await window._mktApi.mine(); await reloadNegs(); window._mktOffers(n.adId); }
+    catch(e) { toast('⚠️ تعذّر التنفيذ — حدّث الصفحة وحاول مرة أخرى', 'error'); }
+  };
+  window._mktRelease = async function(nid){
+    var n = negById(nid); if (!n || !confirm('إعادة فتح الإعلان لباقي المشترين؟ ينتهي الاتفاق الحالي مع هذا المشتري.')) return;
+    try { await window._mktApi.release(n); toast('🔓 أُعيد فتح الإعلان'); M.mine = await window._mktApi.mine(); await reloadNegs(); window._mktOffers(n.adId); } catch(e) { toast('⚠️ تعذّر التنفيذ', 'error'); }
+  };
+  // تفاوضاتي (المشتري)
+  function negsHtml(){
+    var list = Object.keys(M.negB).map(function(k){ return M.negB[k]; }).sort(function(x, y){ return ms(y.updatedAt) - ms(x.updatedAt); });
+    if (!list.length) return '<div class="mst-empty">لم تتفاوض على أي سيارة بعد — افتح أي إعلان واضغط «التفاوض على السعر»</div>';
+    return list.map(function(n){
+      var st = NST[n.st] || [n.st, '#ccc'];
+      return '<div class="mkt-negrow" onclick="window._mktOpenNeg(\'' + _e(n.adId) + '\')" style="cursor:pointer"><div class="mkt-negtop"><b>🚗 ' + _e(n.adTitle || '') + '</b><small>السعر ' + money(n.askPrice) + '</small></div>'
+        + '<div class="mkt-negamt">عرضك ' + money(n.amt) + ' <small>(المحاولة ' + n.n + ' من 3)</small></div><div style="color:' + st[1] + ';font-weight:800;font-size:12.5px">' + st[0] + (n.st === 'accepted' && !n.sellerPhone ? ' — بانتظار رقم البائع' : '') + '</div></div>';
+    }).join('');
+  }
+  window._mktOpenNeg = function(adId){
+    if (M.ads.some(function(a){ return a.id === adId; })) return window._mktOpen(adId);
+    var n = M.negB[adId]; if (!n) return;
+    sheet('<div class="mst-dname">🚗 ' + _e(n.adTitle) + '</div><div class="mst-dmeta">الإعلان لم يعد معروضاً (بيع أو انتهى أو أخفاه صاحبه).</div><div class="mkt-negst">' + (NST[n.st] || [n.st])[0] + ' — عرضك ' + money(n.amt) + '</div>' + (n.st === 'accepted' ? contactBlock(n, 'buyer') : ''));
+  };
+  async function reloadNegs(){
+    try { var r = await Promise.all([window._mktApi.negsBuy(), window._mktApi.negsSell()]); setNegs('buy', r[0]); setNegs('sell', r[1]); } catch(e) {}
+  }
+  var _seen = null;
+  function setNegs(kind, list){
+    if (kind === 'buy') { M.negB = {}; list.forEach(function(n){ M.negB[n.adId] = n; }); } else M.negS = list;
+    // تنبيهات فورية عند التغيّر
+    var key = function(n){ return n.id + ':' + n.st + ':' + n.n + ':' + (n.buyerPhone ? 1 : 0) + (n.sellerPhone ? 1 : 0); };
+    if (_seen) list.forEach(function(n){
+      var k = key(n); if (_seen[kind + n.id] === k) return; var first = !(kind + n.id in _seen); _seen[kind + n.id] = k;
+      if (kind === 'sell' && n.st === 'pending') toast('💬 عرض ' + (first ? 'جديد' : 'محدّث') + ' على ' + (n.adTitle || 'إعلانك') + ': ' + money(n.amt));
+      else if (kind === 'sell' && n.st === 'accepted' && n.buyerPhone && !n.sellerPhone) toast('📞 المشتري أرسل رقمه — أرسل رقمك من «عروض الشراء»');
+      else if (kind === 'buy' && n.st !== 'pending' && n.st !== 'cancelled') toast('💬 ' + (n.adTitle || '') + ': ' + (NST[n.st] || [n.st])[0] + (n.st === 'accepted' && n.sellerPhone ? ' — رقم البائع متاح' : ''));
+    });
+    else { _seen = {}; }
+    list.forEach(function(n){ _seen[kind + n.id] = key(n); });
+    badge();
+    if (M.view === 'negs') render();
+  }
+  function badge(){
+    var c = M.negS.filter(function(n){ return n.st === 'pending' || (n.st === 'accepted' && !n.sellerPhone); }).length
+      + Object.keys(M.negB).filter(function(k){ var n = M.negB[k]; return n.st === 'accepted' && !n.buyerPhone; }).length;
+    var b = $('mdash-tab-market-btn'); if (!b) return;
+    var i = b.querySelector('.mkt-bdg'); if (!i) { i = document.createElement('i'); i.className = 'mkt-bdg'; b.appendChild(i); }
+    i.textContent = c; i.style.display = c ? 'flex' : 'none';
+  }
+  window._mktListen = function(){
+    if (M.unlisten) { try { M.unlisten(); } catch(e) {} }
+    _seen = null; M.unlisten = window._mktApi.listen(setNegs);
+  };
   // r21.3: مسح حالة السوق عند الخروج أو تبديل الحساب على نفس الجهاز (لا تظهر إعلانات عضو لعضو آخر)
   window._mktReset = function(){
-    M.mine = []; M.ads = []; M.view = 'browse'; M.flt = { model: '', gov: '', sort: 'new' };
+    if (M.unlisten) { try { M.unlisten(); } catch(e) {} M.unlisten = null; }
+    M.mine = []; M.ads = []; M.negB = {}; M.negS = []; M.trust = {}; M.view = 'browse'; M.flt = { model: '', gov: '', sort: 'new' };
+    var bd = document.querySelector('#mdash-tab-market-btn .mkt-bdg'); if (bd) bd.style.display = 'none';
     var r = $('mkt-root'); if (r) r.innerHTML = ''; try { window._mktClose(); } catch(e) {}
   };
   // ── إظهار التبويب حسب مفتاح التشغيل ──
@@ -4575,6 +4795,7 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
     var on = !!f.market, btn = $('mdash-tab-market-btn'), pb = $('mkt-pub-btn');
     if (btn) btn.style.display = on ? '' : 'none';
     if (pb) pb.style.display = on ? '' : 'none';
+    if (on && window._memberSession && window._mktApi.listen) { try { window._mktListen(); } catch(e) {} }
     window._mdashFix && window._mdashFix();
   };
   // عمود زر الإعدادات يكمل صف التبويبات أياً كان عدد التبويبات الظاهرة
@@ -4587,7 +4808,7 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
 })();
 </script>
 <style>
-.mkt-seg{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:12px}
+.mkt-seg{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-bottom:12px}
 .mkt-seg button{padding:11px 4px;border-radius:13px;border:1px solid rgba(201,168,76,.2);background:rgba(201,168,76,.04);color:var(--text-muted);font-family:'Cairo',sans-serif;font-size:13px;font-weight:800;cursor:pointer}
 .mkt-seg button.on{background:rgba(201,168,76,.16);border-color:rgba(201,168,76,.5);color:#E2C472}.mkt-seg i{font-style:normal;opacity:.7}
 .mkt-post{margin:0 0 12px !important}.mkt-sec{background:transparent !important;border:1px solid rgba(201,168,76,.45) !important;color:#E2C472 !important;margin-top:8px !important}
@@ -4607,6 +4828,24 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
 .mkt-mine-top small{display:block;color:#aaa;font-size:11px}
 .mkt-acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.mkt-acts button{flex:1 1 90px;padding:9px 6px;border-radius:11px;border:1px solid rgba(201,168,76,.35);background:rgba(201,168,76,.08);color:#E2C472;font-family:'Cairo',sans-serif;font-size:12px;font-weight:800;cursor:pointer}
 .mkt-acts button.del{border-color:rgba(229,115,115,.4);background:rgba(229,115,115,.08);color:#ff9a8a}
+.mkt-resv{position:absolute;bottom:6px;right:6px;background:#1f4e79;color:#cfe6ff;font-size:10.5px;font-weight:900;padding:3px 8px;border-radius:10px}
+.mkt-mineneg{position:absolute;top:6px;left:6px;background:rgba(0,0,0,.6);border-radius:50%;width:24px;height:24px;display:flex;align-items:center;justify-content:center;font-size:12px}
+.mkt-trust{color:#E2C472;font-size:12.5px}.mkt-trust b{letter-spacing:1px}.mkt-trust.new{color:#aaa}
+.mkt-negst{background:rgba(255,255,255,.04);border:1px solid rgba(201,168,76,.35);border-radius:12px;padding:10px 12px;font-size:13px;line-height:1.8;margin:10px 0 6px}.mkt-negst.ok{border-color:rgba(46,204,113,.5);color:#bdf5d3}
+.mkt-hist{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.mkt-hist span{font-size:11px;color:#bbb;background:rgba(255,255,255,.05);border-radius:8px;padding:2px 8px}
+.mkt-offer{background:rgba(201,168,76,.06);border:1px solid rgba(201,168,76,.3);border-radius:14px;padding:12px;margin:10px 0}.mkt-offer label{display:block;color:#E2C472;font-weight:800;font-size:13px;margin-bottom:6px}
+.mkt-offer input,.mkt-cin input{width:100%;padding:12px;border-radius:12px;border:1px solid rgba(201,168,76,.35);background:#0e0e12;color:#fff;font-size:16px;font-family:'Cairo',sans-serif;box-sizing:border-box}
+.mkt-cnote{font-size:11.5px;color:#aaa;line-height:1.8;margin:6px 0}
+.mkt-negrow{background:linear-gradient(160deg,#171717,#0e0e0e);border:1px solid rgba(201,168,76,.16);border-radius:14px;padding:10px 12px;margin-bottom:10px}
+.mkt-negtop{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}.mkt-negtop small{color:#aaa}
+.mkt-negamt{font-size:16px;font-weight:900;color:#E2C472;margin:4px 0}.mkt-negamt small{font-size:11px;color:#aaa;font-weight:600}
+.mkt-acts button.ok{border-color:rgba(46,204,113,.5);background:rgba(46,204,113,.1);color:#8ff0b6}
+.mkt-contact{background:rgba(46,204,113,.06);border:1px solid rgba(46,204,113,.35);border-radius:14px;padding:12px;margin:10px 0}.mkt-contact>b{color:#8ff0b6}
+.mkt-crow{font-size:13.5px;margin:6px 0}.mkt-crow a{color:#E2C472;font-weight:800}
+.mkt-cin{display:flex;gap:6px;margin:6px 0}.mkt-cin button{flex-shrink:0;padding:0 14px;border-radius:12px;border:none;background:linear-gradient(135deg,#9A7A32,#C9A84C);color:#111;font-weight:900;font-family:'Cairo',sans-serif;cursor:pointer}
+.mkt-rate{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12.5px;margin:6px 0}.mkt-rate button{padding:6px 10px;border-radius:10px;border:1px solid rgba(201,168,76,.4);background:transparent;color:#E2C472;font-weight:800;cursor:pointer}
+.mkt-bdg{position:absolute;top:6px;left:8px;min-width:18px;height:18px;border-radius:9px;background:#e53935;color:#fff;font-size:10.5px;font-style:normal;font-weight:900;align-items:center;justify-content:center;padding:0 4px}
+#mdash-tab-market-btn{position:relative}
 .mkt-two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .mkt-ph{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0}.mkt-ph div{position:relative;width:72px;height:72px}.mkt-ph img{width:100%;height:100%;object-fit:cover;border-radius:10px}
 .mkt-ph i{position:absolute;bottom:2px;right:2px;font-size:9px;font-style:normal;background:#C9A84C;color:#111;border-radius:6px;padding:0 4px}
