@@ -5654,7 +5654,7 @@ nav{position:relative;z-index:100;background:linear-gradient(180deg,rgba(18,16,1
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r25 · 2026-12-14</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r25.1 · 2026-12-14</div>
         </div>
 
         <div class="dv-sec">
@@ -6179,7 +6179,7 @@ select.dv-input{background:#17121f;}
       <div id="fr-step1">
         <p style="font-size:13px;color:#FF6B6B;margin-bottom:16px;text-align:center;line-height:1.7">
           سيتم حذف <strong>جميع البيانات</strong> نهائياً:<br>
-          الأعضاء • التجار • العروض • الطلبات • التقييمات • الاشتراكات ومستندات الدفع • البلاغات والحظر والاعتراضات • طلبات المتجر • الإشعارات • السجل
+          الأعضاء • التجار • العروض • الطلبات • التقييمات • الاشتراكات ومستندات الدفع • البلاغات والحظر والاعتراضات • طلبات المتجر • سوق السيارات (الإعلانات والتفاوضات والتقييمات وطلبات الباقات) • الإشعارات • السجل
         </p>
         <p style="font-size:12px;color:var(--text-muted);margin-bottom:12px;text-align:center;line-height:1.7">يبقى: حسابات الإدارة والمساعدين والإعدادات والأسعار والقواعد. وتُطفأ مفاتيح الاشتراكات والمتجر والسوق.</p>
         <label style="display:flex;gap:8px;align-items:center;justify-content:center;font-size:12.5px;color:#ddd;margin-bottom:12px;cursor:pointer"><input type="checkbox" id="fr-keep-store" style="accent-color:#C9A84C"> الإبقاء على منتجات المتجر (الكتالوج)</label>
@@ -7246,7 +7246,7 @@ window.loadStatistics = async function() {
 const FIRESTORE_RULES_TEMPLATE = `rules_version = '2';
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r24, 2026-12-14)
+// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r25, 2026-12-14)
 // مجانية بالكامل (خطة Spark): لا Cloud Functions ولا أي خدمة مدفوعة.
 //
 // الفكرة:
@@ -7932,7 +7932,7 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
     match /market_daily/{md} {
-      allow read: if isMember() && md == mSess().docId;
+      allow read: if isAdmin() || (isMember() && md == mSess().docId);
       allow create, update: if isMember() && md == mSess().docId
         && request.resource.data.keys().hasOnly(['d', 'c'])
         && request.resource.data.d == dayNo()

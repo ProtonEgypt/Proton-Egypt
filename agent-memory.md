@@ -601,3 +601,12 @@ Constraint unchanged: Firebase Spark only, no paid services, no Cloud Functions.
 - Config keeps `lastSweep` and `lastSweepDel`. `_mkSaveSettings` now writes delDays and carries lastSweep over (it uses _fsSet, which overwrites the doc).
 - Member UI: `delNote(a)` on ended cards in «إعلاناتي», a note in the slots box, and a note at the top of «تفاوضاتي».
 - No rules change (admin already may delete / patch these). Test: /tmp/vt/sweep_test.js.
+
+### r25.1 (2026-12-14) — Factory reset audit (owner plans to reset before launch)
+- `openFactoryReset` → admin + secure login only. Phrase `Reset Proton Egypt@2026` → 10 s countdown (cancel) → `executeFactoryReset`.
+- It deletes every app collection (all collections used in the code are covered, checked by script). It keeps admins, staff, app_config, settings, plus the store catalog (store_items / images / costs) only if «الإبقاء على منتجات المتجر» is ticked. It switches off features (subscriptions / store / market) and logs the reset. `_fsGetCollection` pages through everything (pageSize 300 + nextPageToken).
+- **Bug fixed**: the admin could not LIST `market_daily` (rule was member-only) → the reset would end «اكتمل جزئياً». Rules build r25: market_daily read = `isAdmin() || (isMember() && md == mSess().docId)`. Every other reset collection is readable and deletable by the admin (vendors / offers / ratings / market_trust via signedIn).
+- Reset modal text now lists the car market.
+- `doBackup` covers data collections but not images (store_item_images, market_photos, payment_proof_images, market_pay_img), by design for size.
+- Firebase Authentication users (admin email login) are not touched.
+- Test: /tmp/vt/reset_test.js (full / keep-store / no-read cases).
