@@ -548,7 +548,7 @@ window.toggleLoginPass = function() {
 window.doMemberLogout = function() {
   try { window._MPS.clear(); } catch(_ps) {}
   // r21.3: لا تبقى بيانات العضو السابق ظاهرة لمن يدخل بعده على نفس الجهاز
-  try { window._mktReset && window._mktReset(); } catch(_mr) {}
+  try { window._mktReset && window._mktReset(); } catch(_mr) {} try { window._calcReset && window._calcReset(); } catch(_cr) {}
   try { window._mstReset && window._mstReset(); } catch(_sr) {}
   window._mdashOwner = null;
   stopMemberInactivityWatcher();
@@ -714,6 +714,11 @@ window._storeApi = {
 // ══ r21: سوق سيارات بروتون — واجهة Firestore للعضو والزائر (المرحلة 3أ: الإعلانات) ══
 // market_ads/{mdoc}_{n}: بطاقة عامة {mdoc, seller(الاسم الأول), model, year, gov, price, thumb, status, featured, createdAt, updatedAt, approvedAt, expiresAt}
 // market_details/{id}: التفاصيل (للأعضاء) · market_photos/{id}: الصور (للأعضاء) · market_private/{id}: الرخصة + آخر أرقام الشاسيه (للإدارة فقط)
+// ══ r28: حاسبة الصيانة — بيانات كل عضو منفصلة في member_maint/{memberDoc} (مجاني على Spark) ══
+window._maintApi = {
+  get: async function(md){ await _authReady; const s = await getDoc(doc(db,'member_maint',md)); return s.exists() ? s.data() : null; },
+  save: async function(md, d){ await _authReady; const o = Object.assign({}, d, { updatedAt: serverTimestamp() }); await setDoc(doc(db,'member_maint',md), o); }
+};
 window._mktApi = {
   features: async function() { try { await _authReady; const s = await getDoc(doc(db,'app_config','features')); return s.exists() ? s.data() : {}; } catch(e) { return {}; } },
   cfg: async function() { try { await _authReady; const s = await getDoc(doc(db,'app_config','market')); return s.exists() ? s.data() : {}; } catch(e) { return {}; } },
@@ -956,7 +961,7 @@ window.openMemberDashboard = async function(fromLogin) {
   startMemberInactivityWatcher();
   // r21.3: حساب مختلف عن آخر حساب فُتحت له اللوحة → مسح بيانات العرض السابقة والبدء من «العروض»
   if (window._mdashOwner !== m.docId) {
-    try { window._mktReset && window._mktReset(); } catch(_mr) {}
+    try { window._mktReset && window._mktReset(); } catch(_mr) {} try { window._calcReset && window._calcReset(); } catch(_cr) {}
     try { window._mstReset && window._mstReset(); } catch(_sr) {}
     try { window.switchMemberDash('mdash-offers', document.getElementById('mdash-tab-offers-btn')); } catch(_sw) {}
     window._mdashOwner = m.docId;
@@ -1930,12 +1935,46 @@ body::before{content:'';position:fixed;inset:0;background-image:linear-gradient(
 .mc-bottom{height:2px;background:linear-gradient(90deg,#9A7A32,#B0B8C1,#9A7A32);border-radius:2px;margin-top:14px;opacity:0.4;}
 .mc-actions{display:flex;flex-direction:column;gap:8px;max-width:420px;margin:0 auto;}
 </style>
+<style>
+/* ══ r28: واجهة احترافية موحّدة (الأعضاء · التجار · التحقق) — تنسيق فقط بدون أي تغيير في الوظائف ══ */
+body .hero,body .header{padding:22px 20px 16px;margin-bottom:4px;border-bottom:none;background:radial-gradient(90% 120% at 50% 0,rgba(201,168,76,.14),transparent 70%)}
+body .hero-logo,body .header .logo{width:60px;height:60px;border-radius:18px;border:1px solid rgba(201,168,76,.45);box-shadow:0 8px 26px rgba(201,168,76,.22),0 0 0 5px rgba(201,168,76,.06);margin:0 auto 12px;display:block}
+body .hero-logo[src=""]{display:none}
+body .hero-title,body .brand{font-size:21px;letter-spacing:5px;background:linear-gradient(180deg,#F3DE9C,#C9A84C);-webkit-background-clip:text;background-clip:text;color:transparent}
+body .hero-sub,body .brand-sub{display:inline-block;margin-top:6px;font-size:11.5px;letter-spacing:.5px;color:rgba(255,255,255,.62);background:rgba(255,255,255,.05);border:1px solid rgba(201,168,76,.18);border-radius:20px;padding:3px 14px}
+body .hero-divider{display:none}
+/* شريط التنقل — Segmented control */
+body .tabs-wrap.tabs-grid:not(.mdash-tabs),body .nav-tabs{display:grid;gap:4px;margin:6px 16px 16px;padding:5px;border-radius:18px;background:rgba(255,255,255,.035);border:1px solid rgba(201,168,76,.16);box-shadow:inset 0 1px 0 rgba(255,255,255,.03)}
+body .tabs-wrap.tabs-grid:not(.mdash-tabs) .tab-btn,body .nav-tabs .nav-tab-btn{min-height:58px;padding:8px 2px;border:none;border-radius:14px;background:transparent;box-shadow:none;color:rgba(255,255,255,.6);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;line-height:1.25;transition:background .2s,color .2s}
+body .tabs-wrap.tabs-grid:not(.mdash-tabs) .tab-btn .tb-ic,body .nav-tabs .nav-tab-btn .tb-ic{font-size:19px;line-height:1}
+body .tabs-wrap.tabs-grid:not(.mdash-tabs) .tab-btn .tb-tx,body .nav-tabs .nav-tab-btn .tb-tx{font-size:11.5px;font-weight:800;white-space:nowrap}
+body .tabs-wrap.tabs-grid:not(.mdash-tabs) .tab-btn.active,body .nav-tabs .nav-tab-btn.active{background:linear-gradient(135deg,#B08030,#E2C472);color:#120d03;box-shadow:0 6px 16px rgba(201,168,76,.28)}
+/* البطاقة الرئيسية */
+body .welcome-card,body .manual-card{padding:30px 22px 24px;border-radius:24px;border:1px solid rgba(201,168,76,.22);background:radial-gradient(110% 70% at 50% 0,rgba(201,168,76,.12),transparent 60%),linear-gradient(170deg,#17120a,#0c0a06);box-shadow:0 18px 40px rgba(0,0,0,.45)}
+body .welcome-icon,body .manual-card .mc-ico{width:84px;height:84px;margin:0 auto 18px;border-radius:26px;display:flex;align-items:center;justify-content:center;font-size:40px;animation:none;filter:none;background:radial-gradient(circle at 30% 25%,rgba(226,196,114,.35),rgba(201,168,76,.08) 70%);border:1px solid rgba(201,168,76,.35);box-shadow:0 10px 30px rgba(201,168,76,.18)}
+body .welcome-title,body .manual-card .mc-title{font-size:19px;font-weight:900;color:#F1E3B8;margin-bottom:8px;line-height:1.6}
+body .welcome-desc,body .manual-card .mc-desc{font-size:13.5px;color:rgba(255,255,255,.6);line-height:1.95;margin-bottom:20px}
+body .welcome-start-btn,body .manual-btn{min-height:52px;border-radius:15px;font-size:15px;box-shadow:0 10px 24px rgba(201,168,76,.22);letter-spacing:.3px}
+body .ui-feats{display:flex;justify-content:center;flex-wrap:wrap;gap:6px;margin:-6px 0 20px}
+body .ui-feats span{font-size:11.5px;color:#E2C472;background:rgba(201,168,76,.08);border:1px solid rgba(201,168,76,.22);border-radius:20px;padding:3px 10px}
+body .manual-input{text-align:center;font-size:17px;letter-spacing:2px;min-height:54px;border-radius:15px;margin-bottom:12px}
+@media (max-width:360px){body .tabs-wrap.tabs-grid:not(.mdash-tabs) .tab-btn .tb-tx,body .nav-tabs .nav-tab-btn .tb-tx{font-size:10.5px}}
+
+/* زر سوق السيارات — بطاقة دخول مميزة */
+body #mkt-pub-btn{display:flex;align-items:center;gap:12px;width:calc(100% - 32px);margin:0 16px 14px;padding:12px 14px;text-align:right;border-radius:18px;border:1px solid rgba(201,168,76,.35);background:linear-gradient(135deg,rgba(201,168,76,.14),rgba(201,168,76,.03));color:#F1E3B8;font-size:14px}
+body #mkt-pub-btn .pb-ic{flex:0 0 44px;height:44px;border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:22px;background:rgba(201,168,76,.15);border:1px solid rgba(201,168,76,.3)}
+body #mkt-pub-btn .pb-tx{flex:1;display:flex;flex-direction:column;line-height:1.5}
+body #mkt-pub-btn .pb-tx b{font-size:14.5px;font-weight:900;color:#F1E3B8}
+body #mkt-pub-btn .pb-tx small{font-size:11.5px;font-weight:600;color:rgba(255,255,255,.55)}
+body #mkt-pub-btn .pb-go{font-size:22px;color:#E2C472;line-height:1}
+</style>
 </head>
 <body>
 <div class="glow g1"></div><div class="glow g2"></div>
 <div class="hero">
+  <img class="hero-logo" id="hero-logo" src="" alt="">
   <div class="hero-title">PROTON EGYPT</div>
-  <div class="hero-sub">OFFICIAL GROUP — بوابة الأعضاء</div>
+  <div class="hero-sub">بوابة الأعضاء · OFFICIAL GROUP</div>
 </div>
 <div class="tabs-wrap tabs-grid tabs-grid-4" role="tablist">
   <button class="tab-btn active" onclick="switchTab('apply',this)"><span class="tb-ic">📝</span><span class="tb-tx">طلب عضوية</span></button>
@@ -1951,9 +1990,10 @@ body::before{content:'';position:fixed;inset:0;background-image:linear-gradient(
     <div class="welcome-icon">🪪</div>
     <div class="welcome-title">انضم إلى Proton Egypt Official Group</div>
     <div class="welcome-desc">
-      مجتمع خاص بأصحاب سيارات بروتون في مصر<br>
-      سجّل بياناتك وانتظر موافقة الأدمن للحصول على بطاقتك الرقمية
+      مجتمع خاص بأصحاب سيارات بروتون في مصر.<br>
+      سجّل بياناتك، وبعد موافقة الإدارة تحصل على بطاقتك الرقمية.
     </div>
+    <div class="ui-feats"><span>🪪 بطاقة رقمية</span><span>🏷️ عروض التجار</span><span>🔧 حاسبة الصيانة</span></div>
     <button class="welcome-start-btn" onclick="openApplyForm()">📝 ابدأ طلب العضوية</button>
   </div>
   <div class="slide-form-wrap" id="apply-form-slide">
@@ -2183,131 +2223,66 @@ body::before{content:'';position:fixed;inset:0;background-image:linear-gradient(
       </div>
     </div>
 
-<!-- ════ حاسبة الصيانة v2 — mdash-calc ════ -->
+<!-- ════ r28: حاسبة الصيانة v3 — mdash-calc ════ -->
 <div id="mdash-calc" class="mdash-section" style="display:none">
-
-  <!-- إشعار داخلي -->
-  <div id="calc-notif" style="display:none;background:linear-gradient(135deg,rgba(201,168,76,0.15),rgba(201,168,76,0.05));border:1px solid rgba(201,168,76,0.35);border-radius:14px;padding:14px 16px;margin-bottom:14px;align-items:center;gap:12px;">
-    <div style="font-size:24px;flex-shrink:0;">🔔</div>
-    <div>
-      <div style="font-size:13px;font-weight:700;color:#C9A84C;" id="calc-notif-txt"></div>
-      <div style="font-size:10px;color:rgba(255,255,255,0.4);margin-top:3px;" id="calc-notif-sub"></div>
-    </div>
+  <div id="calc-notif" class="mx-alert" style="display:none">
+    <div style="font-size:22px;flex-shrink:0">🔔</div>
+    <div><b id="calc-notif-txt"></b><small id="calc-notif-sub"></small></div>
   </div>
-
-  <!-- أ: بيانات السيارة الأساسية -->
-  <div style="background:linear-gradient(160deg,rgba(22,16,6,0.99),rgba(10,7,2,0.99));border:1px solid rgba(201,168,76,0.25);border-radius:20px;padding:18px;margin-bottom:12px;">
-    <div style="font-size:14px;font-weight:900;color:#C9A84C;margin-bottom:14px;text-align:center;letter-spacing:0.5px;">🚗 بيانات السيارة الأساسية</div>
-
-    <div style="margin-bottom:10px;">
-      <label style="font-size:11px;color:rgba(201,168,76,0.7);font-weight:700;display:block;margin-bottom:5px;">الموديل</label>
-      <select id="calc-model" onchange="window.calcUpdateTransmission()" style="width:100%;background:rgba(201,168,76,0.05);border:1.5px solid rgba(201,168,76,0.2);border-radius:12px;padding:11px 14px;color:#E8E0D0;font-family:Cairo,sans-serif;font-size:13px;outline:none;">
-        <option value="">— اختر الموديل —</option>
-        <option value="gen2">Gen 2 / Persona</option>
-        <option value="saga">Saga</option>
-        <option value="preve">Preve / Exora</option>
-      </select>
-    </div>
-
-    <div style="margin-bottom:10px;">
-      <label style="font-size:11px;color:rgba(201,168,76,0.7);font-weight:700;display:block;margin-bottom:5px;">ناقل الحركة</label>
-      <select id="calc-trans" style="width:100%;background:rgba(201,168,76,0.05);border:1.5px solid rgba(201,168,76,0.2);border-radius:12px;padding:11px 14px;color:#E8E0D0;font-family:Cairo,sans-serif;font-size:13px;outline:none;">
-        <option value="">— اختر الفتيس —</option>
-        <option value="at">أوتوماتيك AT</option>
-        <option value="manual">مانيوال Manual</option>
-        <option value="cvt">مستمر CVT</option>
-      </select>
-    </div>
-
-    <div>
-      <label style="font-size:11px;color:rgba(201,168,76,0.7);font-weight:700;display:block;margin-bottom:5px;">العداد الحالي الإجمالي (كم)</label>
-      <input id="calc-odo" type="number" placeholder="مثال: 150000" style="width:100%;background:rgba(201,168,76,0.05);border:1.5px solid rgba(201,168,76,0.2);border-radius:12px;padding:11px 16px;color:#E8E0D0;font-family:Cairo,sans-serif;font-size:15px;outline:none;text-align:center;letter-spacing:1px;">
-    </div>
-  </div>
-
-  <!-- ب: سجل آخر تغيير لكل قطعة -->
-  <div style="background:linear-gradient(160deg,rgba(22,16,6,0.99),rgba(10,7,2,0.99));border:1px solid rgba(201,168,76,0.25);border-radius:20px;padding:18px;margin-bottom:14px;">
-    <div style="font-size:14px;font-weight:900;color:#C9A84C;margin-bottom:4px;text-align:center;">🔧 آخر تغيير لكل قطعة</div>
-    <div style="font-size:10px;color:rgba(255,255,255,0.35);text-align:center;margin-bottom:14px;">اكتب رقم العداد عند آخر تغيير (اتركه فارغاً إذا لم تعرف)</div>
-
-    <!-- 1. زيت المحرك -->
-    <div style="background:rgba(255,255,255,0.02);border:1px solid rgba(201,168,76,0.1);border-radius:14px;padding:14px;margin-bottom:10px;">
-      <div style="font-size:13px;font-weight:700;color:#DDD5C8;margin-bottom:10px;">🛢️ زيت وفلتر المحرك</div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-        <div>
-          <label style="font-size:10px;color:rgba(201,168,76,0.6);display:block;margin-bottom:4px;">آخر غيار عند (كم)</label>
-          <input id="calc-last-oil" type="number" placeholder="مثال: 140000" style="width:100%;background:rgba(201,168,76,0.04);border:1px solid rgba(201,168,76,0.15);border-radius:10px;padding:9px 12px;color:#E8E0D0;font-family:Cairo,sans-serif;font-size:13px;outline:none;text-align:center;">
-        </div>
-        <div>
-          <label style="font-size:10px;color:rgba(201,168,76,0.6);display:block;margin-bottom:4px;">نوع الزيت</label>
-          <select id="calc-oil-type" style="width:100%;background:rgba(201,168,76,0.04);border:1px solid rgba(201,168,76,0.15);border-radius:10px;padding:9px 8px;color:#E8E0D0;font-family:Cairo,sans-serif;font-size:11px;outline:none;">
-            <option value="full">تخليقي (5W40/10W40)</option>
-            <option value="semi">نصف تخليقي / معدني</option>
-          </select>
-        </div>
-      </div>
-    </div>
-
-    <!-- 2. فلتر هواء + بنزين -->
-    <div style="background:rgba(255,255,255,0.02);border:1px solid rgba(201,168,76,0.1);border-radius:14px;padding:14px;margin-bottom:10px;">
-      <div style="font-size:13px;font-weight:700;color:#DDD5C8;margin-bottom:8px;">💨 فلتر الهواء + فلتر البنزين <span style="font-size:10px;color:rgba(201,168,76,0.5);font-weight:400;">(كل 20,000 كم)</span></div>
-      <label style="font-size:10px;color:rgba(201,168,76,0.6);display:block;margin-bottom:4px;">آخر غيار عند (كم)</label>
-      <input id="calc-last-air" type="number" placeholder="مثال: 130000" style="width:100%;background:rgba(201,168,76,0.04);border:1px solid rgba(201,168,76,0.15);border-radius:10px;padding:9px 12px;color:#E8E0D0;font-family:Cairo,sans-serif;font-size:13px;outline:none;text-align:center;">
-    </div>
-
-    <!-- 3. بوجيهات -->
-    <div style="background:rgba(255,255,255,0.02);border:1px solid rgba(201,168,76,0.1);border-radius:14px;padding:14px;margin-bottom:10px;">
-      <div style="font-size:13px;font-weight:700;color:#DDD5C8;margin-bottom:10px;">⚡ شمعات الاحتراق (بوجيهات)</div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-        <div>
-          <label style="font-size:10px;color:rgba(201,168,76,0.6);display:block;margin-bottom:4px;">آخر غيار عند (كم)</label>
-          <input id="calc-last-spark" type="number" placeholder="مثال: 120000" style="width:100%;background:rgba(201,168,76,0.04);border:1px solid rgba(201,168,76,0.15);border-radius:10px;padding:9px 12px;color:#E8E0D0;font-family:Cairo,sans-serif;font-size:13px;outline:none;text-align:center;">
-        </div>
-        <div>
-          <label style="font-size:10px;color:rgba(201,168,76,0.6);display:block;margin-bottom:4px;">نوع البوجيهات</label>
-          <select id="calc-spark-type" style="width:100%;background:rgba(201,168,76,0.04);border:1px solid rgba(201,168,76,0.15);border-radius:10px;padding:9px 8px;color:#E8E0D0;font-family:Cairo,sans-serif;font-size:11px;outline:none;">
-            <option value="normal">عادي (30,000 كم)</option>
-            <option value="iridium">إيريديوم/بلاتينيوم (60,000 كم)</option>
-          </select>
-        </div>
-      </div>
-    </div>
-
-    <!-- 4. زيت الفتيس -->
-    <div style="background:rgba(255,255,255,0.02);border:1px solid rgba(201,168,76,0.1);border-radius:14px;padding:14px;margin-bottom:10px;">
-      <div style="font-size:13px;font-weight:700;color:#DDD5C8;margin-bottom:8px;">⚙️ زيت الفتيس <span style="font-size:10px;color:rgba(201,168,76,0.5);font-weight:400;">(كل 40,000 كم)</span></div>
-      <label style="font-size:10px;color:rgba(201,168,76,0.6);display:block;margin-bottom:4px;">آخر غيار عند (كم)</label>
-      <input id="calc-last-trans" type="number" placeholder="مثال: 120000" style="width:100%;background:rgba(201,168,76,0.04);border:1px solid rgba(201,168,76,0.15);border-radius:10px;padding:9px 12px;color:#E8E0D0;font-family:Cairo,sans-serif;font-size:13px;outline:none;text-align:center;">
-    </div>
-
-    <!-- 5. سير الكاتينة -->
-    <div style="background:rgba(231,76,60,0.06);border:1px solid rgba(231,76,60,0.2);border-radius:14px;padding:14px;">
-      <div style="font-size:13px;font-weight:700;color:#E74C3C;margin-bottom:8px;">🔗 طقم سير الكاتينة والمجموعات <span style="font-size:10px;color:rgba(231,76,60,0.6);font-weight:400;">(كل 60,000 كم)</span></div>
-      <label style="font-size:10px;color:rgba(231,76,60,0.6);display:block;margin-bottom:4px;">آخر غيار عند (كم)</label>
-      <input id="calc-last-belt" type="number" placeholder="مثال: 90000" style="width:100%;background:rgba(231,76,60,0.05);border:1px solid rgba(231,76,60,0.2);border-radius:10px;padding:9px 12px;color:#E8E0D0;font-family:Cairo,sans-serif;font-size:13px;outline:none;text-align:center;">
-      <div style="font-size:10px;color:rgba(231,76,60,0.6);margin-top:6px;">🔴 قطعة حيوية — انقطاعها يتلف المحرك بالكامل</div>
-    </div>
-  </div>
-
-  <!-- زر الحساب -->
-  <button onclick="window.calcRun()" style="width:100%;background:linear-gradient(135deg,#B08030,#D9B85C,#C9A84C);color:#0A0A0A;border:none;border-radius:16px;padding:16px;font-size:16px;font-weight:900;font-family:Cairo,sans-serif;cursor:pointer;box-shadow:0 4px 20px rgba(201,168,76,0.3);margin-bottom:16px;">
-    🔧 احسب حالة صيانتي
-  </button>
-
-  <!-- النتائج -->
-  <div id="calc-results" style="display:none;">
-    <!-- مفاتيح العرض -->
-    <div style="display:flex;gap:8px;margin-bottom:12px;">
-      <button id="calc-view-detailed" onclick="window.calcSwitchView('detailed')" style="flex:1;padding:10px 8px;border-radius:12px;border:1px solid rgba(201,168,76,0.3);background:linear-gradient(135deg,#C9A84C,#E8C86A);color:#0A0A0A;font-weight:700;font-size:12px;font-family:Cairo,sans-serif;cursor:pointer;">🔍 تفصيلي</button>
-      <button id="calc-view-summary" onclick="window.calcSwitchView('summary')" style="flex:1;padding:10px 8px;border-radius:12px;border:1px solid rgba(201,168,76,0.15);background:rgba(201,168,76,0.05);color:rgba(201,168,76,0.7);font-weight:700;font-size:12px;font-family:Cairo,sans-serif;cursor:pointer;">🛠️ شامل</button>
-      <button id="calc-view-visual" onclick="window.calcSwitchView('visual')" style="flex:1;padding:10px 8px;border-radius:12px;border:1px solid rgba(201,168,76,0.15);background:rgba(201,168,76,0.05);color:rgba(201,168,76,0.7);font-weight:700;font-size:12px;font-family:Cairo,sans-serif;cursor:pointer;">🚨 بصري</button>
-    </div>
-    <div id="calc-detailed"></div>
-    <div id="calc-summary" style="display:none;"></div>
-    <div id="calc-visual" style="display:none;"></div>
-  </div>
+  <div id="calc-root"></div>
 </div>
-
+<style>
+#mdash-calc{--g:#C9A84C;--g2:#E2C472}
+.mx-card{background:linear-gradient(160deg,rgba(24,18,8,.98),rgba(12,9,4,.98));border:1px solid rgba(201,168,76,.18);border-radius:18px;padding:16px;margin-bottom:12px}
+.mx-empty{text-align:center;color:#bbb;font-size:14px;line-height:2;padding:26px 16px}
+.mx-t{font-size:15px;font-weight:900;color:var(--g2);margin-bottom:2px}
+.mx-s{font-size:12px;color:rgba(255,255,255,.45);line-height:1.7;margin-bottom:12px}
+.mx-k{font-size:11.5px;color:rgba(255,255,255,.45)}
+#mdash-calc label{display:block;font-size:12px;color:rgba(201,168,76,.8);font-weight:700;margin:10px 0 5px}
+#mdash-calc select,#mdash-calc input{width:100%;box-sizing:border-box;background:rgba(255,255,255,.04);border:1px solid rgba(201,168,76,.22);border-radius:12px;padding:12px 14px;color:#EEE6D6;font-family:Cairo,sans-serif;font-size:14px;outline:none}
+#mdash-calc input:focus,#mdash-calc select:focus{border-color:var(--g);background:rgba(201,168,76,.07)}
+#mdash-calc select option{background:#15110a}
+.mx-2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.mx-lrow{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid rgba(255,255,255,.05)}
+.mx-lrow:last-child{border-bottom:none}.mx-lrow span{flex:1;font-size:13px;color:#ddd;font-weight:700}
+.mx-lrow input{width:118px !important;flex:0 0 118px;padding:9px 10px !important;text-align:center}
+.mx-lrow.vital span{color:#ff8a7a}
+.mx-btn{display:block;width:100%;border:none;border-radius:14px;padding:14px;margin-bottom:10px;font-family:Cairo,sans-serif;font-size:15px;font-weight:900;color:#0A0A0A;background:linear-gradient(135deg,#B08030,#E2C472);cursor:pointer;box-shadow:0 6px 18px rgba(201,168,76,.18)}
+.mx-btn:disabled{opacity:.6}.mx-btn.ghost{background:transparent;color:var(--g2);border:1px solid rgba(201,168,76,.3);box-shadow:none;font-size:13.5px;padding:12px}
+.mx-hero{background:radial-gradient(120% 90% at 100% 0,rgba(201,168,76,.22),transparent 60%),linear-gradient(160deg,#1d160a,#0d0a05);border:1px solid rgba(201,168,76,.35);border-radius:22px;padding:18px;margin-bottom:12px}
+.mx-hrow{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.mx-car{font-size:19px;font-weight:900;color:#fff;margin:2px 0 6px}
+.mx-chips{display:flex;gap:6px;flex-wrap:wrap}.mx-chips span{font-size:11px;color:var(--g2);border:1px solid rgba(201,168,76,.3);border-radius:20px;padding:2px 10px}
+.mx-ring{--p:50;width:78px;height:78px;flex:0 0 78px;border-radius:50%;background:conic-gradient(var(--g2) calc(var(--p)*1%),rgba(255,255,255,.08) 0);display:flex;flex-direction:column;align-items:center;justify-content:center;position:relative}
+.mx-ring:before{content:'';position:absolute;inset:7px;border-radius:50%;background:#140f07}
+.mx-ring b,.mx-ring small{position:relative}.mx-ring b{font-size:18px;color:#fff;line-height:1}.mx-ring small{font-size:10px;color:#aaa}
+.mx-odo{margin:16px 0 12px;padding:12px 14px;background:rgba(0,0,0,.25);border-radius:14px}
+.mx-odov{font-size:28px;font-weight:900;color:var(--g2);letter-spacing:.5px}.mx-odov small{font-size:14px;color:#bbb}
+.mx-stats{display:flex;gap:8px}.mx-stats div{flex:1;text-align:center;border-radius:12px;padding:8px 4px;font-size:11.5px;color:#ccc;background:rgba(255,255,255,.04)}
+.mx-stats b{display:block;font-size:18px}.mx-stats .ok b{color:#2ecc71}.mx-stats .yel b{color:#F5A623}.mx-stats .red b{color:#ff6b5b}.mx-stats .unk b{color:#999}
+.mx-upd .mx-row{display:flex;gap:8px}.mx-upd .mx-row input{flex:1}.mx-upd .mx-row .mx-btn{width:auto;margin:0;padding:12px 18px;font-size:14px}
+.mx-seg{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;background:rgba(255,255,255,.04);padding:5px;border-radius:14px;margin-bottom:12px}
+.mx-seg button{border:none;background:transparent;color:#bbb;font-family:Cairo,sans-serif;font-weight:800;font-size:13px;padding:9px 4px;border-radius:10px;cursor:pointer}
+.mx-seg button.on{background:linear-gradient(135deg,#B08030,#E2C472);color:#0A0A0A}
+.mx-part{border-radius:16px;padding:14px;margin-bottom:10px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.07);--c:#2ecc71}
+.mx-part.yel{--c:#F5A623;border-color:rgba(245,166,35,.35);background:rgba(245,166,35,.05)}
+.mx-part.red{--c:#ff6b5b;border-color:rgba(255,107,91,.4);background:rgba(255,107,91,.06)}
+.mx-part.unk{--c:#888}
+.mx-ph{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px}
+.mx-pn{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:800;color:#eee}.mx-pn i{font-style:normal;font-size:18px;width:34px;height:34px;border-radius:10px;background:rgba(255,255,255,.06);display:flex;align-items:center;justify-content:center}
+.mx-badge{font-size:11px;font-weight:800;color:var(--c);background:rgba(0,0,0,.3);border-radius:20px;padding:3px 10px;white-space:nowrap}
+.mx-bar{height:7px;border-radius:7px;background:rgba(255,255,255,.07);overflow:hidden;margin-bottom:8px}.mx-bar b{display:block;height:100%;border-radius:7px;background:var(--c)}
+.mx-pl{font-size:12.5px;color:var(--c);font-weight:700}.mx-pm{font-size:11.5px;color:rgba(255,255,255,.4);margin-top:3px}
+.mx-pw{font-size:12px;color:#F5A623;background:rgba(245,166,35,.1);border-radius:10px;padding:7px 10px;margin-top:8px;font-weight:700}
+.mx-pnote{font-size:11.5px;color:rgba(255,255,255,.5);background:rgba(0,0,0,.25);border-radius:10px;padding:7px 10px;margin-top:8px}
+.mx-done{margin-top:10px;width:100%;border:1px dashed rgba(201,168,76,.35);background:transparent;color:var(--g2);border-radius:11px;padding:8px;font-family:Cairo,sans-serif;font-size:12.5px;font-weight:800;cursor:pointer}
+.mx-log{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid rgba(255,255,255,.05)}.mx-log:last-child{border-bottom:none}
+.mx-log b{display:block;font-size:13px;color:#ddd}.mx-log small{font-size:11px;color:#888}.mx-log span{font-size:12.5px;color:var(--g2);font-weight:800;white-space:nowrap}
+.mx-chk{display:flex;gap:12px;align-items:flex-start}.mx-chk i{font-style:normal;font-size:22px}.mx-chk b{font-size:14px;color:#eee}.mx-chk p{margin:4px 0 0;font-size:12px;color:rgba(255,255,255,.5);line-height:1.8}
+.mx-alert{display:flex;gap:12px;align-items:center;border-radius:16px;padding:13px 15px;margin-bottom:12px;background:rgba(245,166,35,.08);border:1px solid rgba(245,166,35,.35)}
+.mx-alert.r{background:rgba(255,107,91,.09);border-color:rgba(255,107,91,.4)}
+.mx-alert b{display:block;font-size:14px;color:#F5A623}.mx-alert.r b{color:#ff8a7a}.mx-alert small{display:block;font-size:11.5px;color:rgba(255,255,255,.5);margin-top:2px}
+</style>
 
         <!-- الإعدادات -->
     <!-- بطاقتي (r10.1) -->
@@ -3015,229 +2990,191 @@ function _showGPSDenied(containerEl) {
 'use strict';
 window._bioportal = 'apply';
 
-var CALC_COMPONENTS = [
-  { id:'oil',   icon:'🛢️', name:'زيت وفلتر المحرك',
-    getLife: function(){ var t=localStorage.getItem('calc_oil_type')||'full'; return t==='full'?10000:5000; },
-    note:'مع كل غيار زيت يجب تغيير فلتر الزيت بآخر جديد لحماية المحرك' },
-  { id:'air',   icon:'💨', name:'فلتر الهواء + فلتر البنزين', life:20000 },
-  { id:'spark', icon:'⚡', name:'شمعات الاحتراق (بوجيهات)',
-    getLife: function(){ var t=localStorage.getItem('calc_spark_type')||'normal'; return t==='normal'?30000:60000; } },
-  { id:'trans', icon:'⚙️', name:'زيت الفتيس',              life:40000,
-    note:'مواصفة الزيت حسب نوع الفتيس (ATF SP3 / CVT Fluid / GL-4)' },
-  { id:'belt',  icon:'🔗', name:'طقم سير الكاتينة والمجموعات', life:60000,
-    note:'🔴 قطعة حيوية — استخدم نوع ياباني معتمد Aftermarket لحماية المحرك' }
-];
-
-var VISUAL_CHECKS = [
-  { icon:'🔴', title:'منظومة الفرامل', desc:'فحص تيل الفرامل أمامي/خلفي (أقل من 3مم → تغيير فوري) + زيت الباكم + خراطيم الفرامل' },
-  { icon:'⚙️', title:'العفشة والتعليق', desc:'فحص جلب المقاصات، كواوتش الكوابلن، بيض المقاصات، والمساعدين' },
-  { icon:'🌡️', title:'دورة التبريد', desc:'مستوى مياه الرادياتير + خراطيم المياه — حيوية لمحركات التوربو (Preve/Exora) ومحركات Campro' },
-  { icon:'🔗', title:'السيور الخارجية', desc:'نظرة بصرية على سير المجموعات — تأكد من عدم وجود تشققات ظاهرة' }
-];
-
-// ── حفظ واسترجاع localStorage ──────────────────
-function calcSave(key, val){ try{ localStorage.setItem('calc_'+key, val); }catch(e){} }
-function calcLoad(key, def){ try{ var v=localStorage.getItem('calc_'+key); return v!==null?v:def; }catch(e){ return def; } }
-
-function calcSaveAll(){
-  calcSave('model',  document.getElementById('calc-model').value);
-  calcSave('trans',  document.getElementById('calc-trans').value);
-  calcSave('odo',    document.getElementById('calc-odo').value);
-  calcSave('oil_type', document.getElementById('calc-oil-type').value);
-  calcSave('spark_type', document.getElementById('calc-spark-type').value);
-  CALC_COMPONENTS.forEach(function(c){
-    var el = document.getElementById('calc-last-'+c.id);
-    if(el) calcSave('last_'+c.id, el.value);
-  });
-}
-
-function calcLoadAll(){
-  var model = calcLoad('model','');
-  var trans = calcLoad('trans','');
-  if(model){ document.getElementById('calc-model').value=model; window.calcUpdateTransmission(); }
-  if(trans){ document.getElementById('calc-trans').value=trans; }
-  document.getElementById('calc-odo').value = calcLoad('odo','');
-  document.getElementById('calc-oil-type').value = calcLoad('oil_type','');
-  document.getElementById('calc-spark-type').value = calcLoad('spark_type','');
-  CALC_COMPONENTS.forEach(function(c){
-    var el = document.getElementById('calc-last-'+c.id);
-    if(el) el.value = calcLoad('last_'+c.id,'');
-  });
-}
-
-// ── تحديث خيارات الفتيس ──────────────────────────
-window.calcUpdateTransmission = function(){
-  var model = document.getElementById('calc-model').value;
-  var sel   = document.getElementById('calc-trans');
-  sel.innerHTML = '<option value="">— اختر الفتيس —</option>';
-  if(!model) return;
-  var map = { gen2:['at','manual'], saga:['at','manual'], preve:['cvt'] };
-  var labels = { at:'أوتوماتيك AT', cvt:'مستمر CVT', manual:'مانيوال Manual' };
-  (map[model]||[]).forEach(function(k){
-    var o=document.createElement('option'); o.value=k; o.textContent=labels[k]; sel.appendChild(o);
-  });
-  if((map[model]||[]).length===1) sel.value=(map[model]||[])[0];
-};
-
-// ── الحساب الرئيسي ───────────────────────────────
-window.calcRun = function(){
-  var model = document.getElementById('calc-model').value;
-  var trans = document.getElementById('calc-trans').value;
-  var odo   = parseInt(document.getElementById('calc-odo').value)||0;
-  if(!model||!trans||!odo){ alert('يرجى تعبئة بيانات السيارة الأساسية'); return; }
-
-  calcSaveAll();
-
-  // حساب كل قطعة
-  var results = CALC_COMPONENTS.map(function(c){
-    var lastEl  = document.getElementById('calc-last-'+c.id);
-    var lastKm  = parseInt((lastEl&&lastEl.value)||'0')||0;
-    var life    = c.getLife ? c.getLife() : c.life;
-    var nextKm  = lastKm + life;
-    var remain  = nextKm - odo;
-    var pct     = lastKm>0 ? Math.min(100, Math.max(0, ((odo-lastKm)/life)*100)) : 100;
-    var status  = remain<0?'red':(remain<=2000?'yellow':'green');
-
-    // تحذير 80k فتيس Gen2
-    var warn80k = '';
-    if(c.id==='trans' && model==='gen2' && trans==='at'){
-      var milestone = Math.ceil(odo/80000)*80000;
-      if(Math.abs(odo-milestone)<=10000) warn80k='تذكير: حان وقت تغيير فلتر الفتيس الداخلي مع غيار الزيت هذا';
-    }
-
-    return { id:c.id, icon:c.icon, name:c.name, life:life,
-      lastKm:lastKm, nextKm:nextKm, remain:remain,
-      pct:pct, status:status, note:c.note||'', warn80k:warn80k };
-  });
-
-  // رسم النتائج
-  calcRenderDetailed(results, odo);
-  calcRenderSummary(results);
-  calcRenderVisual(odo);
-  document.getElementById('calc-results').style.display='block';
-  calcSwitchView('detailed');
-
-  // إشعار محلي
-  calcSaveNotif(results, odo);
-};
-
-// ── رسم الكروت المفصلة ───────────────────────────
-function calcRenderDetailed(results, odo){
-  var el = document.getElementById('calc-detailed');
-  el.innerHTML = results.map(function(r){
-    var colors = { green:'#00C864', yellow:'#F39C12', red:'#E74C3C' };
-    var bgs    = { green:'rgba(0,200,100,0.08)', yellow:'rgba(243,156,18,0.08)', red:'rgba(231,76,60,0.1)' };
-    var borders= { green:'rgba(0,200,100,0.2)', yellow:'rgba(243,156,18,0.25)', red:'rgba(231,76,60,0.3)' };
-    var clr    = colors[r.status]; var bg=bgs[r.status]; var brd=borders[r.status];
-    var badge  = r.status==='red'?'🔴 تجاوزت الموعد':(r.status==='yellow'?'⚠️ اقترب الموعد':'✅ بحالة جيدة');
-    var remainTxt = r.remain<0
-      ? 'تجاوزت الموعد بـ '+Math.abs(r.remain).toLocaleString()+' كم — التغيير فوري!'
-      : 'متبقي '+r.remain.toLocaleString()+' كم من أصل '+r.life.toLocaleString()+' كم';
-
-    return '<div style="background:'+bg+';border:1px solid '+brd+';border-radius:16px;padding:16px;margin-bottom:12px;">'
-      +'<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">'
-      +'<div style="font-size:15px;font-weight:700;color:'+(r.status==='red'?'#E74C3C':'#DDD5C8')+'">'
-      +r.icon+' '+esc(r.name)+'</div>'
-      +'<div style="font-size:10px;font-weight:700;padding:3px 8px;border-radius:8px;background:rgba(0,0,0,0.3);color:'+clr+'">'+badge+'</div>'
-      +'</div>'
-      // Progress Bar
-      +'<div style="background:rgba(255,255,255,0.06);border-radius:8px;height:8px;margin-bottom:8px;overflow:hidden;">'
-      +'<div style="height:100%;border-radius:8px;background:'+clr+';width:'+r.pct+'%;transition:width 0.5s;"></div>'
-      +'</div>'
-      +'<div style="font-size:11px;color:'+clr+';margin-bottom:4px;font-weight:700;">'+remainTxt+'</div>'
-      +(r.lastKm>0?'<div style="font-size:10px;color:rgba(255,255,255,0.3);">آخر تغيير عند: '+r.lastKm.toLocaleString()+' كم | القادم: '+r.nextKm.toLocaleString()+' كم</div>':'<div style="font-size:10px;color:rgba(255,100,100,0.6);">لم يُدخل تاريخ آخر تغيير</div>')
-      +(r.note?'<div style="font-size:10px;color:rgba(255,255,255,0.4);margin-top:6px;background:rgba(0,0,0,0.2);padding:6px 8px;border-radius:8px;">'+esc(r.note)+'</div>':'')
-      +(r.warn80k?'<div style="font-size:11px;color:#F39C12;margin-top:6px;background:rgba(243,156,18,0.1);padding:8px;border-radius:8px;font-weight:700;">⚠️ '+r.warn80k+'</div>':'')
-      +'</div>';
-  }).join('');
-}
-
-// ── رسم ملخص الصيانة الشاملة ────────────────────
-function calcRenderSummary(results){
-  var el  = document.getElementById('calc-summary');
-  var urgent = results.filter(function(r){ return r.status!=='green'; });
-  if(!urgent.length){
-    el.innerHTML='<div style="text-align:center;padding:30px;color:rgba(0,200,100,0.8);font-size:16px;font-weight:700;">✅ سيارتك في حالة ممتازة!<br><div style="font-size:12px;color:rgba(255,255,255,0.3);margin-top:8px;">لا توجد قطع تحتاج تغييراً الآن</div></div>';
-    return;
+// ════════════════════════════════════════════════
+// r28: حاسبة الصيانة الذكية v3 — بيانات كل عضو منفصلة + سجل العداد والصيانات
+// التخزين: Firestore member_maint/{docId} + نسخة محلية pe_maint_{docId} للسرعة
+// ════════════════════════════════════════════════
+(function(){
+  var PARTS = [
+    { id:'oil',   icon:'🛢️', name:'زيت وفلتر المحرك', life:function(d){ return d.oilType === 'semi' ? 5000 : 10000; }, note:'غيّر فلتر الزيت مع كل غيار زيت' },
+    { id:'air',   icon:'💨', name:'فلتر الهواء + البنزين', life:function(){ return 20000; } },
+    { id:'spark', icon:'⚡', name:'شمعات الاحتراق (بوجيهات)', life:function(d){ return d.sparkType === 'iridium' ? 60000 : 30000; } },
+    { id:'trans', icon:'⚙️', name:'زيت الفتيس', life:function(){ return 40000; }, note:'المواصفة حسب الفتيس: ATF SP3 / CVT Fluid / GL-4' },
+    { id:'belt',  icon:'🔗', name:'طقم سير الكاتينة', life:function(){ return 60000; }, vital:true, note:'قطعة حيوية — انقطاعها قد يتلف المحرك. استخدم نوعاً يابانياً معتمداً' }
+  ];
+  var CHECKS = [
+    { icon:'🛑', t:'منظومة الفرامل', d:'تيل أمامي/خلفي (أقل من 3 مم = تغيير فوري) + زيت الفرامل + الخراطيم' },
+    { icon:'🛞', t:'العفشة والتعليق', d:'جلب المقصات، كاوتش الكوالين، المساعدين' },
+    { icon:'🌡️', t:'دورة التبريد', d:'مستوى مياه الرادياتير والخراطيم — مهم جداً لمحركات Campro والتوربو' },
+    { icon:'🔗', t:'السيور الخارجية', d:'تأكد من عدم وجود تشققات في سير المجموعات' }
+  ];
+  var MODELS = { gen2:'Gen-2 / Persona', saga:'Saga', preve:'Preve / Exora' };
+  var TR = { at:'أوتوماتيك AT', manual:'مانيوال', cvt:'CVT' };
+  var TMAP = { gen2:['at','manual'], saga:['at','manual'], preve:['cvt'] };
+  var C = { md:null, d:null, view:'status', edit:false, busy:false };
+  function $(i){ return document.getElementById(i); }
+  function E(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  function km(n){ return (Number(n) || 0).toLocaleString('ar-EG'); }
+  function dt(ms){ if (!ms) return '—'; var d = new Date(ms); return d.toLocaleDateString('ar-EG', { day:'numeric', month:'short', year:'numeric' }); }
+  function toast(m, t){ try { window.showToast ? window.showToast(m, t) : alert(m); } catch(e) {} }
+  function sess(){ var m = window._memberSession; return m && m.docId ? m : null; }
+  function cacheKey(md){ return 'pe_maint_' + md; }
+  function cacheGet(md){ try { return JSON.parse(localStorage.getItem(cacheKey(md)) || 'null'); } catch(e) { return null; } }
+  function cacheSet(md, d){ try { localStorage.setItem(cacheKey(md), JSON.stringify(d)); } catch(e) {} }
+  function legacy(){ // بيانات الإصدار القديم (مشتركة على الجهاز) — تُعرض فقط كاقتراح ولا تُحفظ تلقائياً
+    try { var o = localStorage.getItem('calc_odo'); if (!o) return null;
+      var d = { model: localStorage.getItem('calc_model') || '', trans: localStorage.getItem('calc_trans') || '', odo: parseInt(o) || 0, oilType: localStorage.getItem('calc_oil_type') || 'full', sparkType: localStorage.getItem('calc_spark_type') || 'normal', last: {} };
+      PARTS.forEach(function(p){ var v = parseInt(localStorage.getItem('calc_last_' + p.id) || ''); if (v) d.last[p.id] = v; });
+      return d; } catch(e) { return null; }
   }
-  el.innerHTML='<div style="font-size:14px;font-weight:900;color:#E74C3C;margin-bottom:14px;text-align:center;">🛠️ تقرير صيانة سيارتك الشاملة</div>'
-    +'<div style="font-size:11px;color:rgba(255,255,255,0.4);margin-bottom:12px;text-align:center;">القطع التالية تحتاج انتباهك عند زيارتك للميكانيكي</div>'
-    +urgent.map(function(r){
-      var clr=r.status==='red'?'#E74C3C':'#F39C12';
-      var bg=r.status==='red'?'rgba(231,76,60,0.1)':'rgba(243,156,18,0.08)';
-      return '<div style="background:'+bg+';border:1px solid '+clr.replace(')',',0.3)').replace('rgb','rgba')+';border-radius:12px;padding:12px 14px;margin-bottom:8px;display:flex;align-items:center;gap:10px;">'
-        +'<div style="font-size:22px;">'+r.icon+'</div>'
-        +'<div style="flex:1;">'
-        +'<div style="font-size:13px;font-weight:700;color:'+clr+'">'+r.name+'</div>'
-        +'<div style="font-size:10px;color:rgba(255,255,255,0.4);margin-top:2px;">'+(r.remain<0?'متأخر بـ '+Math.abs(r.remain).toLocaleString()+' كم':'باقي '+r.remain.toLocaleString()+' كم')+'</div>'
-        +'</div>'
-        +'<div style="font-size:10px;font-weight:700;color:'+clr+'">'+(r.status==='red'?'فوري!':'قريب')+'</div>'
-        +'</div>';
-    }).join('');
-}
-
-// ── رسم الفحص البصري ─────────────────────────────
-function calcRenderVisual(odo){
-  var el = document.getElementById('calc-visual');
-  el.innerHTML='<div style="font-size:12px;color:rgba(255,255,255,0.4);margin-bottom:12px;text-align:center;">فحص بصري دوري كل 10,000 كم — عدادك الحالي: '+odo.toLocaleString()+' كم</div>'
-    +VISUAL_CHECKS.map(function(v){
-      return '<div style="background:rgba(255,255,255,0.02);border:1px solid rgba(201,168,76,0.1);border-radius:14px;padding:14px;margin-bottom:10px;">'
-        +'<div style="font-size:14px;font-weight:700;color:#DDD5C8;margin-bottom:6px;">'+v.icon+' '+v.title+'</div>'
-        +'<div style="font-size:11px;color:rgba(255,255,255,0.4);line-height:1.8;">'+v.desc+'</div>'
-        +'</div>';
-    }).join('');
-}
-
-// ── تبديل عرض النتائج ────────────────────────────
-window.calcSwitchView = function(view){
-  ['detailed','summary','visual'].forEach(function(v){
-    var panel = document.getElementById('calc-'+v);
-    var btn   = document.getElementById('calc-view-'+v);
-    if(!panel||!btn) return;
-    if(v===view){
-      panel.style.display='block';
-      btn.style.background='linear-gradient(135deg,#C9A84C,#E8C86A)';
-      btn.style.color='#0A0A0A';
-    } else {
-      panel.style.display='none';
-      btn.style.background='rgba(201,168,76,0.05)';
-      btn.style.color='rgba(201,168,76,0.7)';
-    }
-  });
-};
-
-// ── حفظ إشعار محلي ───────────────────────────────
-function calcSaveNotif(results, odo){
-  var urgent = results.filter(function(r){ return r.status==='red'; });
-  var soon   = results.filter(function(r){ return r.status==='yellow'; });
-  calcSave('notif_red',    urgent.length);
-  calcSave('notif_yellow', soon.length);
-  calcSave('notif_odo',    odo);
-}
-
-// ── إشعار داخلي عند فتح التبويبة ─────────────────
-window.calcCheckNotif = function(){
-  var red    = parseInt(calcLoad('notif_red','0'));
-  var yellow = parseInt(calcLoad('notif_yellow','0'));
-  var notif  = document.getElementById('calc-notif');
-  if(!notif) return;
-  if(red>0){
-    notif.style.display='flex'; notif.style.borderColor='rgba(231,76,60,0.4)';
-    notif.style.background='linear-gradient(135deg,rgba(231,76,60,0.15),rgba(192,57,43,0.05))';
-    document.getElementById('calc-notif-txt').textContent='🔴 '+red+' قطعة تحتاج تغييراً فورياً!';
-    document.getElementById('calc-notif-sub').textContent='افتح حاسبة الصيانة واطلع على التقرير الشامل';
-  } else if(yellow>0){
-    notif.style.display='flex';
-    document.getElementById('calc-notif-txt').textContent='⚠️ '+yellow+' قطعة اقترب موعد تغييرها';
-    document.getElementById('calc-notif-sub').textContent='باقي أقل من 2,000 كم على الصيانة';
+  function clearLegacy(){ try { Object.keys(localStorage).forEach(function(k){ if (/^calc_/.test(k)) localStorage.removeItem(k); }); } catch(e) {} }
+  function clean(d){
+    var o = { model: String(d.model || ''), trans: String(d.trans || ''), oilType: d.oilType === 'semi' ? 'semi' : 'full', sparkType: d.sparkType === 'iridium' ? 'iridium' : 'normal',
+      odo: Math.max(0, Math.min(2000000, parseInt(d.odo) || 0)), last: {}, hist: (d.hist || []).slice(-25), svc: (d.svc || []).slice(-35) };
+    PARTS.forEach(function(p){ var v = parseInt((d.last || {})[p.id]); if (v > 0) o.last[p.id] = Math.min(v, 2000000); });
+    return o;
   }
-};
-
-// ── تحميل البيانات عند بناء الشاشة ──────────────
-window.calcInitV2 = function(){
-  calcLoadAll();
-  window.calcCheckNotif();
-};
+  async function persist(d){
+    var m = sess(); if (!m) throw new Error('login');
+    d = clean(d); C.d = d; cacheSet(m.docId, d);
+    await window._maintApi.save(m.docId, d); clearLegacy();
+  }
+  function calc(d){
+    return PARTS.map(function(p){
+      var life = p.life(d), last = d.last[p.id] || 0, next = last + life, rem = next - d.odo;
+      var pct = last ? Math.min(100, Math.max(0, (d.odo - last) / life * 100)) : 100;
+      var st = !last ? 'unk' : rem < 0 ? 'red' : rem <= Math.max(1000, life * 0.15) ? 'yel' : 'ok';
+      var w = '';
+      if (p.id === 'trans' && d.model === 'gen2' && d.trans === 'at') { var ms = Math.ceil((d.odo || 1) / 80000) * 80000; if (Math.abs(d.odo - ms) <= 10000) w = 'حان وقت تغيير فلتر الفتيس الداخلي مع غيار الزيت هذا'; }
+      return { p:p, life:life, last:last, next:next, rem:rem, pct:pct, st:st, w:w };
+    });
+  }
+  function notif(rs){
+    var n = $('calc-notif'); if (!n) return;
+    var red = rs.filter(function(r){ return r.st === 'red'; }).length, yel = rs.filter(function(r){ return r.st === 'yel'; }).length;
+    if (!red && !yel) { n.style.display = 'none'; return; }
+    n.className = 'mx-alert ' + (red ? 'r' : 'y'); n.style.display = 'flex';
+    $('calc-notif-txt').textContent = red ? red + ' قطعة تجاوزت موعد التغيير' : yel + ' قطعة اقترب موعد تغييرها';
+    $('calc-notif-sub').textContent = red ? 'راجع التفاصيل أدناه وحدّد موعد صيانة قريباً' : 'استعد للصيانة القادمة';
+  }
+  // ── الرسم ──
+  function render(){
+    var R = $('calc-root'); if (!R) return;
+    var m = sess();
+    if (!m) { R.innerHTML = '<div class="mx-card mx-empty">🔒 سجّل الدخول لاستخدام حاسبة الصيانة</div>'; return; }
+    if (!C.d || C.edit) { R.innerHTML = formHtml(); return; }
+    var d = C.d, rs = calc(d); notif(rs);
+    var cnt = { ok:0, yel:0, red:0, unk:0 }; rs.forEach(function(r){ cnt[r.st]++; });
+    var score = Math.round(rs.reduce(function(a, r){ return a + (r.st === 'unk' ? 50 : Math.max(0, 100 - r.pct)); }, 0) / rs.length);
+    var lastH = (d.hist || []).slice(-1)[0];
+    R.innerHTML = '<div class="mx-hero">'
+      + '<div class="mx-hrow"><div><div class="mx-k">سيارتي</div><div class="mx-car">🚗 Proton ' + E(MODELS[d.model] || '') + '</div><div class="mx-chips"><span>' + E(TR[d.trans] || '') + '</span><span>زيت ' + (d.oilType === 'semi' ? 'معدني' : 'تخليقي') + '</span></div></div>'
+      + '<div class="mx-ring" style="--p:' + score + '"><b>' + score + '%</b><small>الحالة</small></div></div>'
+      + '<div class="mx-odo"><div class="mx-k">العداد الحالي</div><div class="mx-odov">' + km(d.odo) + ' <small>كم</small></div><div class="mx-k">آخر تحديث: ' + dt(lastH && lastH.t) + '</div></div>'
+      + '<div class="mx-stats"><div class="ok"><b>' + cnt.ok + '</b>جيد</div><div class="yel"><b>' + cnt.yel + '</b>قريب</div><div class="red"><b>' + cnt.red + '</b>متأخر</div>' + (cnt.unk ? '<div class="unk"><b>' + cnt.unk + '</b>غير مسجّل</div>' : '') + '</div></div>'
+      + '<div class="mx-card mx-upd"><div class="mx-t">📍 تحديث العداد</div><div class="mx-s">اكتب قراءة العداد الآن لتعرف موعد صيانتك القادمة</div>'
+      + '<div class="mx-row"><input id="mx-odo" type="number" inputmode="numeric" placeholder="' + km(d.odo) + '" dir="ltr"><button class="mx-btn" onclick="window.calcOdo()">تحديث</button></div></div>'
+      + '<div class="mx-seg">' + [['status','📋 الحالة'],['log','🧾 السجل'],['check','🔍 فحص دوري']].map(function(v){ return '<button class="' + (C.view === v[0] ? 'on' : '') + '" onclick="window.calcSwitchView(\'' + v[0] + '\')">' + v[1] + '</button>'; }).join('') + '</div>'
+      + (C.view === 'log' ? logHtml(d) : C.view === 'check' ? checkHtml(d) : partsHtml(rs))
+      + '<button class="mx-btn ghost" onclick="window.calcEdit()">⚙️ تعديل بيانات السيارة</button>';
+  }
+  function partsHtml(rs){
+    var order = { red:0, yel:1, unk:2, ok:3 };
+    return rs.slice().sort(function(a, b){ return order[a.st] - order[b.st]; }).map(function(r){
+      var S = { ok:['✅ بحالة جيدة','ok'], yel:['⚠️ اقترب الموعد','yel'], red:['🔴 تجاوز الموعد','red'], unk:['❔ غير مسجّل','unk'] }[r.st];
+      var line = r.st === 'unk' ? 'لم يُسجَّل آخر تغيير — اضغط «تم التغيير» إذا غيّرتها الآن، أو عدّل البيانات' : r.rem < 0 ? 'متأخر ' + km(-r.rem) + ' كم — يُنصح بالتغيير فوراً' : 'متبقي ' + km(r.rem) + ' كم من ' + km(r.life);
+      return '<div class="mx-part ' + S[1] + (r.p.vital ? ' vital' : '') + '"><div class="mx-ph"><div class="mx-pn"><i>' + r.p.icon + '</i>' + E(r.p.name) + '</div><span class="mx-badge">' + S[0] + '</span></div>'
+        + '<div class="mx-bar"><b style="width:' + (r.st === 'unk' ? 0 : r.pct) + '%"></b></div><div class="mx-pl">' + line + '</div>'
+        + (r.last ? '<div class="mx-pm">آخر تغيير ' + km(r.last) + ' كم · القادم ' + km(r.next) + ' كم</div>' : '')
+        + (r.w ? '<div class="mx-pw">⚠️ ' + E(r.w) + '</div>' : '')
+        + (r.p.note && r.st !== 'ok' ? '<div class="mx-pnote">' + E(r.p.note) + '</div>' : '')
+        + '<button class="mx-done" onclick="window.calcDone(\'' + r.p.id + '\')">✅ تم التغيير عند ' + km(C.d.odo) + ' كم</button></div>';
+    }).join('');
+  }
+  function logHtml(d){
+    var nm = {}; PARTS.forEach(function(p){ nm[p.id] = p.icon + ' ' + p.name; });
+    var ev = (d.hist || []).map(function(h){ return { t:h.t, h:'📍 قراءة العداد', v:km(h.o) + ' كم' }; })
+      .concat((d.svc || []).map(function(s){ return { t:s.t, h:'🔧 ' + (nm[s.p] || s.p), v:'عند ' + km(s.o) + ' كم' }; }))
+      .sort(function(a, b){ return b.t - a.t; });
+    if (!ev.length) return '<div class="mx-card mx-empty">لا يوجد سجل بعد — حدّث العداد أو سجّل صيانة</div>';
+    return '<div class="mx-card"><div class="mx-s" style="margin-bottom:8px">آخر ' + ev.length + ' عملية — محفوظة في حسابك وتظهر على أي جهاز تدخل منه</div>'
+      + ev.map(function(e){ return '<div class="mx-log"><div><b>' + E(e.h) + '</b><small>' + dt(e.t) + '</small></div><span>' + e.v + '</span></div>'; }).join('') + '</div>';
+  }
+  function checkHtml(d){
+    return '<div class="mx-s" style="text-align:center;margin:4px 0 10px">فحص بصري كل 10,000 كم — عدادك الآن ' + km(d.odo) + ' كم</div>'
+      + CHECKS.map(function(c){ return '<div class="mx-card mx-chk"><i>' + c.icon + '</i><div><b>' + c.t + '</b><p>' + c.d + '</p></div></div>'; }).join('');
+  }
+  function formHtml(){
+    var d = C.d || C.sug || { model:'', trans:'', odo:'', oilType:'full', sparkType:'normal', last:{} };
+    var ts = (TMAP[d.model] || []);
+    return (C.sug && !C.d ? '<div class="mx-alert y" style="display:flex"><div style="font-size:22px">💡</div><div><b>وجدنا بيانات صيانة سابقة على هذا الجهاز</b><small>راجعها جيداً — قد تكون لعضو آخر استخدم نفس الجهاز — ثم احفظها لحسابك أو امسحها</small></div></div>' : '')
+      + '<div class="mx-card"><div class="mx-t">🚗 بيانات سيارتك</div><div class="mx-s">تُحفظ في حسابك أنت فقط، ولا تظهر لأي عضو آخر</div>'
+      + '<label>الموديل</label><select id="mx-model" onchange="window.calcUpdateTransmission()"><option value="">— اختر الموديل —</option>' + Object.keys(MODELS).map(function(k){ return '<option value="' + k + '"' + (d.model === k ? ' selected' : '') + '>' + MODELS[k] + '</option>'; }).join('') + '</select>'
+      + '<label>ناقل الحركة</label><select id="mx-trans">' + (ts.length ? '' : '<option value="">— اختر الموديل أولاً —</option>') + ts.map(function(k){ return '<option value="' + k + '"' + (d.trans === k ? ' selected' : '') + '>' + TR[k] + '</option>'; }).join('') + '</select>'
+      + '<label>العداد الحالي (كم)</label><input id="mx-odo0" type="number" inputmode="numeric" dir="ltr" value="' + (d.odo || '') + '" placeholder="مثال: 150000">'
+      + '<div class="mx-2"><div><label>نوع زيت المحرك</label><select id="mx-oil"><option value="full"' + (d.oilType !== 'semi' ? ' selected' : '') + '>تخليقي (10,000 كم)</option><option value="semi"' + (d.oilType === 'semi' ? ' selected' : '') + '>معدني/نصف (5,000 كم)</option></select></div>'
+      + '<div><label>نوع البوجيهات</label><select id="mx-spark"><option value="normal"' + (d.sparkType !== 'iridium' ? ' selected' : '') + '>عادي (30,000 كم)</option><option value="iridium"' + (d.sparkType === 'iridium' ? ' selected' : '') + '>إيريديوم (60,000 كم)</option></select></div></div></div>'
+      + '<div class="mx-card"><div class="mx-t">🔧 آخر تغيير لكل قطعة</div><div class="mx-s">رقم العداد عند آخر تغيير — اتركه فارغاً إذا لم تعرف</div>'
+      + PARTS.map(function(p){ return '<div class="mx-lrow' + (p.vital ? ' vital' : '') + '"><span>' + p.icon + ' ' + p.name + '</span><input id="mx-last-' + p.id + '" type="number" inputmode="numeric" dir="ltr" placeholder="—" value="' + ((d.last || {})[p.id] || '') + '"></div>'; }).join('') + '</div>'
+      + '<button class="mx-btn" id="mx-save" onclick="window.calcRun()">💾 حفظ ومعرفة حالة سيارتي</button>'
+      + (C.d ? '<button class="mx-btn ghost" onclick="window.calcCancel()">إلغاء</button>' : '')
+      + (C.sug && !C.d ? '<button class="mx-btn ghost" onclick="window.calcDropLegacy()">🗑️ مسح البيانات السابقة والبدء من جديد</button>' : '');
+  }
+  // ── الأحداث ──
+  window.calcUpdateTransmission = function(){
+    var md = $('mx-model').value, s = $('mx-trans'), ts = TMAP[md] || [];
+    s.innerHTML = ts.length ? ts.map(function(k){ return '<option value="' + k + '">' + TR[k] + '</option>'; }).join('') : '<option value="">— اختر الموديل أولاً —</option>';
+  };
+  window.calcRun = async function(){
+    if (C.busy) return;
+    var d = { model: $('mx-model').value, trans: $('mx-trans').value, odo: parseInt($('mx-odo0').value) || 0, oilType: $('mx-oil').value, sparkType: $('mx-spark').value, last: {} };
+    if (!d.model || !d.trans || !d.odo) return toast('⚠️ اختر الموديل والفتيس واكتب العداد الحالي', 'error');
+    var bad = null; PARTS.forEach(function(p){ var v = parseInt($('mx-last-' + p.id).value) || 0; if (v) { if (v > d.odo) bad = p.name; d.last[p.id] = v; } });
+    if (bad) return toast('⚠️ آخر تغيير «' + bad + '» أكبر من العداد الحالي', 'error');
+    var old = C.d || {}; d.hist = (old.hist || []).slice(); d.svc = (old.svc || []).slice();
+    if (!old.odo || old.odo !== d.odo) d.hist.push({ t: Date.now(), o: d.odo });
+    C.busy = true; var b = $('mx-save'); if (b) { b.disabled = true; b.textContent = '⏳ جارٍ الحفظ…'; }
+    try { await persist(d); C.edit = false; C.sug = null; C.view = 'status'; render(); toast('✅ تم حفظ بيانات سيارتك في حسابك'); }
+    catch(e) { toast('⚠️ تعذّر الحفظ في حسابك — تحقق من الاتصال وحاول مرة أخرى', 'error'); if (b) { b.disabled = false; b.textContent = '💾 حفظ ومعرفة حالة سيارتي'; } }
+    C.busy = false;
+  };
+  window.calcOdo = async function(){
+    if (C.busy || !C.d) return;
+    var v = parseInt(($('mx-odo') || {}).value) || 0;
+    if (!v) return toast('⚠️ اكتب قراءة العداد', 'error');
+    if (v < C.d.odo && !confirm('القراءة الجديدة (' + km(v) + ') أقل من السابقة (' + km(C.d.odo) + ').\nهل تريد تصحيح العداد؟')) return;
+    if (v - C.d.odo > 100000 && !confirm('الزيادة كبيرة (' + km(v - C.d.odo) + ' كم). هل القراءة صحيحة؟')) return;
+    var d = clean(C.d); d.odo = v; d.hist.push({ t: Date.now(), o: v });
+    C.busy = true; try { await persist(d); render(); toast('✅ تم تحديث العداد'); } catch(e) { toast('⚠️ تعذّر الحفظ — حاول مرة أخرى', 'error'); } C.busy = false;
+  };
+  window.calcDone = async function(pid){
+    if (C.busy || !C.d) return;
+    var p = PARTS.filter(function(x){ return x.id === pid; })[0]; if (!p) return;
+    if (!confirm('تسجيل تغيير «' + p.name + '» عند العداد الحالي ' + km(C.d.odo) + ' كم؟\nحدّث العداد أولاً إذا تغيّر.')) return;
+    var d = clean(C.d); d.last[pid] = d.odo; d.svc.push({ t: Date.now(), p: pid, o: d.odo });
+    C.busy = true; try { await persist(d); render(); toast('✅ تم تسجيل الصيانة'); } catch(e) { toast('⚠️ تعذّر الحفظ — حاول مرة أخرى', 'error'); } C.busy = false;
+  };
+  window.calcEdit = function(){ C.edit = true; render(); window.scrollTo(0, 0); };
+  window.calcCancel = function(){ C.edit = false; render(); };
+  window.calcDropLegacy = function(){ if (!confirm('مسح بيانات الصيانة السابقة من هذا الجهاز؟')) return; clearLegacy(); C.sug = null; render(); };
+  window.calcSwitchView = function(v){ C.view = v; render(); };
+  window.calcCheckNotif = function(){ if (C.d && !C.edit) notif(calc(C.d)); };
+  // ── التحميل: عند فتح التبويب وعند تغيّر العضو ──
+  window.calcInitV2 = async function(){
+    var m = sess(), R = $('calc-root'); if (!R) return;
+    if (!m) { C.md = null; C.d = null; render(); return; }
+    if (C.md !== m.docId) { C.md = m.docId; C.d = cacheGet(m.docId); C.edit = false; C.view = 'status'; C.sug = null; var n = $('calc-notif'); if (n) n.style.display = 'none'; }
+    if (!C.d) R.innerHTML = '<div class="mx-card mx-empty">⏳ جارٍ تحميل بيانات سيارتك…</div>'; else render();
+    try {
+      var d = await window._maintApi.get(m.docId);
+      if (C.md !== m.docId) return;
+      if (d) { C.d = clean(d); cacheSet(m.docId, C.d); clearLegacy(); }
+      else { C.d = null; try { localStorage.removeItem(cacheKey(m.docId)); } catch(_r) {} C.sug = legacy(); }
+    } catch(e) { if (!C.d) { R.innerHTML = '<div class="mx-card mx-empty">⚠️ تعذّر تحميل بيانات الصيانة — تحقق من الاتصال<br><button class="mx-btn" onclick="window.calcInitV2()">إعادة المحاولة</button></div>'; return; } }
+    if (!C.edit) render();
+  };
+  window._calcReset = function(){ C.md = null; C.d = null; C.edit = false; C.sug = null; var R = $('calc-root'); if (R) R.innerHTML = ''; var n = $('calc-notif'); if (n) n.style.display = 'none'; };
+})();
 
 
 // ════════════════════════════════════════════
@@ -3308,6 +3245,7 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
       var src = String(ev.data.src || '');
       if (!/^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+\/=]+$/.test(src)) return;
       var img = document.getElementById('mc-logo'); if (img) { img.src = src; img.style.display = ''; }
+      var hl = document.getElementById('hero-logo'); if (hl) hl.src = src;
     } catch(e) {}
   });
   function _m(){ return window._memberSession || null; }
@@ -5214,7 +5152,7 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
     var f = {}; try { f = await window._mktApi.features(); } catch(e) {}
     var on = !!f.market, btn = $('mdash-tab-market-btn'), pb = $('mkt-pub-btn');
     if (btn) btn.style.display = on ? '' : 'none';
-    if (pb) { pb.style.display = on && !window._memberSession ? '' : 'none'; pb.textContent = f.marketVisitors ? '🚗 سوق سيارات بروتون — تصفّح كزائر واطلب التواصل مع البائع' : '🚗 سوق سيارات بروتون — تصفّح السيارات المعروضة'; }
+    if (pb) { pb.style.display = on && !window._memberSession ? '' : 'none'; pb.innerHTML = '<span class="pb-ic">🚗</span><span class="pb-tx"><b>سوق سيارات بروتون</b><small>' + (f.marketVisitors ? 'تصفّح كزائر واطلب التواصل مع البائع' : 'تصفّح السيارات المعروضة للبيع') + '</small></span><span class="pb-go">›</span>'; }
     if (on && window._memberSession && window._mktApi.listen) { try { window._mktListen(); } catch(e) {} }
     window._mdashFix && window._mdashFix();
   };

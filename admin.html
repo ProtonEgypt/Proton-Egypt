@@ -1073,7 +1073,7 @@ async function executeFactoryReset() {
   const collections = ['notifications','sessions','offer_requests','offers','ratings','payment_proof_images','payment_proofs',
     'store_orders','reports','ban_appeals','banned_phones','card_tokens','public_cards','request_status','phone_index',
     'member_private','member_secrets','vendor_secrets','members','vendors','counters','fcm_tokens','activity_log','store_stock_moves',
-    'market_photos','market_details','market_private','market_negs','market_daily','market_trust','market_pay_img','market_pay','market_vlink','market_visitors','market_ads']
+    'market_photos','market_details','market_private','market_negs','market_daily','market_trust','market_pay_img','market_pay','market_vlink','market_visitors','market_ads','member_maint']
     .concat(keepStore ? [] : ['store_item_images','store_item_costs','store_items']);
   const log = []; let total = 0, failed = 0;
   for(const col of collections) {
@@ -1108,7 +1108,7 @@ window.doBackup = async function() {
   try {
     showToast('جارٍ تحضير النسخة الاحتياطية...', 'info');
     const cols = ['members','vendors','offers','offer_requests','activity_log','ratings','settings','notifications','member_secrets','vendor_secrets','member_private','public_cards','request_status','phone_index',
-      'payment_proofs','counters','card_tokens','reports','banned_phones','ban_appeals','store_items','store_item_costs','store_orders','store_stock_moves','market_ads','market_details','market_private','market_negs','market_trust','market_pay','app_config'];
+      'payment_proofs','counters','card_tokens','reports','banned_phones','ban_appeals','store_items','store_item_costs','store_orders','store_stock_moves','market_ads','market_details','market_private','market_negs','market_trust','market_pay','member_maint','app_config'];
     const backup = { version: 1, date: new Date().toISOString(), data: {} };
     for (const col of cols) {
       backup.data[col] = [];
@@ -4834,6 +4834,7 @@ window.deleteMemberOnRequest = async function(docId) {
   try {
     try { await _fsDelete('member_secrets', docId); } catch(_s) {}
     try { await _fsDelete('member_private', docId); } catch(_p) {}
+    try { await _fsDelete('member_maint', docId); } catch(_mm) {}
     await _fsDelete('members', docId);
     await logActivity('حذف بيانات عضو بطلبه', m.id||docId, 'تنفيذ طلب حذف البيانات');
     try { await window.deleteNotifByRef('member_deletion_request', m.id); } catch(_n) {}
@@ -5713,7 +5714,7 @@ nav{position:relative;z-index:100;background:linear-gradient(180deg,rgba(18,16,1
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r27.2 · 2026-12-15</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r28 · 2026-12-16</div>
         </div>
 
         <div class="dv-sec">
@@ -7314,7 +7315,7 @@ window.loadStatistics = async function() {
 const FIRESTORE_RULES_TEMPLATE = `rules_version = '2';
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r27.2, 2026-12-15)
+// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r28, 2026-12-16)
 // مجانية بالكامل (خطة Spark): لا Cloud Functions ولا أي خدمة مدفوعة.
 //
 // الفكرة:
@@ -8102,6 +8103,20 @@ service cloud.firestore {
                     || (resource.data.st == 'approved' && request.resource.data.st == 'rejected')))
               || (resource.data.st == 'rejected' && onlyChanged(['hidS', 'updatedAt']) && request.resource.data.hidS == true)));
       allow delete: if isAdmin();
+    }
+    // r28: حاسبة الصيانة — بيانات سيارة كل عضو منفصلة (لا يراها غيره)
+    match /member_maint/{md} {
+      allow read: if isAdmin() || (isMember() && md == mSess().docId);
+      allow create, update: if isMember() && md == mSess().docId
+        && request.resource.data.keys().hasOnly(['model', 'trans', 'oilType', 'sparkType', 'odo', 'last', 'hist', 'svc', 'updatedAt'])
+        && request.resource.data.model in ['gen2', 'saga', 'preve']
+        && request.resource.data.trans in ['at', 'manual', 'cvt']
+        && request.resource.data.odo is int && request.resource.data.odo >= 0 && request.resource.data.odo <= 2000000
+        && request.resource.data.last is map && request.resource.data.last.keys().hasOnly(['oil', 'air', 'spark', 'trans', 'belt'])
+        && request.resource.data.hist is list && request.resource.data.hist.size() <= 25
+        && request.resource.data.svc is list && request.resource.data.svc.size() <= 35
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if isAdmin() || (isMember() && md == mSess().docId);
     }
     match /market_trust/{md} {
       allow read: if signedIn();

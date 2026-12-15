@@ -681,3 +681,26 @@ Constraint unchanged: Firebase Spark only, no paid services, no Cloud Functions.
   - `reloadNegs` closes orphan pending offers whose ad was deleted.
   - When the ad is gone, the buyer can still cancel a pending offer from `_mktOpenNeg`.
 - The badge ignores hidden items. Test: /tmp/vt/fin.py.
+
+### r28 (2026-12-16) — maintenance calculator v3 + professional landing UI
+- **Bug fixed:** the calculator stored everything in shared device localStorage (`calc_*`), so every member on the same phone saw the same car and data was lost across devices.
+- **Now:**
+  - Data lives in Firestore `member_maint/{memberDocId}` {model, trans, oilType, sparkType, odo, last{oil,air,spark,trans,belt}, hist[≤25 {t,o}], svc[≤35 {t,p,o}], updatedAt}.
+  - Rules: only that member, plus admin.
+  - Local cache key: `pe_maint_{docId}`.
+  - Legacy `calc_*` data is only *suggested* in the form, never saved automatically, and is cleared after the first save.
+- **Code:**
+  - `window._maintApi` (module: get/save). Calculator IIFE in apply; source in /home/claude/scripts/maint/ (calc.js, calc.html, m_api.js).
+  - Kept hooks: calcInitV2 (tab open, reloads per docId), calcCheckNotif, calcRun, calcSwitchView, calcUpdateTransmission. New: calcOdo, calcDone(part), calcEdit, `_calcReset` (called beside `_mktReset` on logout/account switch).
+- **UI:**
+  - Hero card: car, health ring %, odometer, status counts.
+  - «تحديث العداد» box.
+  - Tabs: الحالة / السجل / فحص دوري.
+  - Each part shows a progress bar, a status chip and «✅ تم التغيير عند X كم».
+- **Admin:** factory reset, backup list and member data deletion now include member_maint.
+- **Landing UI (CSS only; logic untouched):** one shared style block, /home/claude/scripts/ui28.css, injected before </head> in apply, vendor and verify.
+  - Compact hero with logo and a pill subtitle; apply gets `#hero-logo` through SET_LOGO.
+  - Segmented tab bar, refined welcome card with an icon tile and `.ui-feats` chips.
+  - `#mkt-pub-btn` becomes a card (pb-ic / pb-tx / pb-go), set in `_mktInitTab`.
+  - Verify card uses mc-ico, mc-title, mc-desc and mc-hint.
+- Tests: /tmp/vt/calc.py, ui28.py, pub.py.
