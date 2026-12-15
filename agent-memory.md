@@ -726,3 +726,11 @@ Constraint unchanged: Firebase Spark only, no paid services, no Cloud Functions.
   - **Bug fixed:** `approvePaymentProof` used to grant the full plan months whatever was paid. It now suggests months = floor(paid / monthly) capped at plan months, in a prompt the admin can edit (1–36).
 - **Couriers:** `#st-cour-in` + «➕ إضافة» (Enter also adds) + chips with ✕. Hidden `#st-si-couriers` keeps the newline storage. `_courRender`/`_courAdd`/`_courDel`; duplicates and a max of 15 are blocked.
 - Tests: /tmp/vt/plate.py, adm29.py, paydisp.py.
+
+### r30 (2026-12-16) — admin market settings redesign + mobile alignment
+- Market settings (`#mk-pane-settings`) are rebuilt as grouped cards `.sg` (التشغيل / الإعلانات / الباقات المدفوعة / طرق الدفع / التنظيف التلقائي).
+  - Each row `.srow` has the title and hint on the right and a compact `.sin` input with its unit on the left.
+  - The checkboxes are now iOS-style switches `.sw`.
+  - All ids are unchanged (mk-toggle, mk-vis, mk-slots, mk-days, mk-pExtra/F7/F15/F30, mk-pm, mk-delDays, mk-sweep-info), so `_mkSaveSettings` and the market loader are untouched.
+- Global admin CSS: `.plc-row{align-items:end}` keeps paired inputs aligned when a label wraps to two lines; `.pl-pay` is at least 46 px high and 14.5 px text.
+- The `.sg/.srow/.sin/.sw` pattern can be reused for other settings pages.

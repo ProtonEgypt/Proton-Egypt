@@ -5666,6 +5666,35 @@ nav{position:relative;z-index:100;background:linear-gradient(180deg,rgba(18,16,1
 .cour-chip{display:inline-flex;align-items:center;gap:6px;padding:6px 6px 6px 12px;border-radius:20px;background:rgba(201,168,76,.1);border:1px solid rgba(201,168,76,.3);color:#eee;font-size:13px;font-weight:700}
 .cour-chip button{width:22px;height:22px;border-radius:50%;border:none;background:rgba(231,76,60,.25);color:#ffb3a8;cursor:pointer;font-size:11px;line-height:22px;padding:0}
 </style>
+<style>
+/* r30: تصميم إعدادات موحّد للموبايل (مجموعات + صفوف: عنوان يمين / خانة بوحدة يسار) */
+.sg{background:linear-gradient(170deg,rgba(26,20,9,.96),rgba(12,10,6,.98));border:1px solid rgba(201,168,76,.18);border-radius:18px;padding:14px 14px 6px;margin-bottom:12px}
+.sg-h{display:flex;align-items:center;gap:10px;padding-bottom:10px;margin-bottom:4px;border-bottom:1px solid rgba(255,255,255,.06)}
+.sg-h i{font-style:normal;font-size:19px;width:38px;height:38px;flex:0 0 38px;border-radius:12px;background:rgba(201,168,76,.12);display:flex;align-items:center;justify-content:center}
+.sg-h b{display:block;font-size:15px;color:#F1E3B8}.sg-h small{display:block;font-size:11.5px;color:rgba(255,255,255,.5);line-height:1.6}
+.srow,.sw-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 0;border-bottom:1px solid rgba(255,255,255,.05);margin:0;cursor:default}
+.srow:last-of-type,.sw-row:last-child{border-bottom:none}
+.srow>span,.sw-row>span{flex:1;min-width:0;line-height:1.5}.srow b,.sw-row b{display:block;font-size:13.5px;color:#eee;font-weight:800}
+.srow small,.sw-row small{display:block;font-size:11.5px;color:rgba(255,255,255,.45);line-height:1.6;margin-top:1px}
+.sin{flex:0 0 128px;display:flex;align-items:center;background:rgba(255,255,255,.05);border:1px solid rgba(201,168,76,.28);border-radius:12px;overflow:hidden}
+.sin:focus-within{border-color:#C9A84C;box-shadow:0 0 0 3px rgba(201,168,76,.15)}
+.sin input{flex:1;min-width:0;width:100%;background:transparent;border:none;outline:none;color:#fff;font-family:'Cairo',sans-serif;font-size:16px;font-weight:800;text-align:center;padding:9px 4px}
+.sin em{font-style:normal;font-size:11.5px;color:#C9A84C;font-weight:800;padding:0 10px;background:rgba(201,168,76,.08);align-self:stretch;display:flex;align-items:center}
+.sw-row{cursor:pointer}
+.sw{appearance:none;-webkit-appearance:none;width:48px;height:28px;flex:0 0 48px;border-radius:20px;background:rgba(255,255,255,.12);position:relative;cursor:pointer;transition:background .2s;margin:0}
+.sw:after{content:'';position:absolute;top:3px;right:3px;width:22px;height:22px;border-radius:50%;background:#fff;transition:right .2s;box-shadow:0 2px 6px rgba(0,0,0,.4)}
+.sw:checked{background:linear-gradient(135deg,#B08030,#E2C472)}.sw:checked:after{right:23px}
+.sg-note{font-size:11.5px;color:rgba(255,255,255,.45);line-height:1.8;background:rgba(0,0,0,.2);border-radius:10px;padding:8px 10px;margin:8px 0 10px}
+.sg-btn{width:100%;min-height:44px;margin:0 0 10px}
+.sg-save{padding:4px 0 8px}.sg-save .btn{width:100%;min-height:50px;font-size:15px;box-shadow:0 10px 26px rgba(0,0,0,.55)}
+.sg .pm-box{margin:10px 0 12px}
+/* r30: محاذاة عامة لحقول الإعدادات في كل الصفحات على الموبايل */
+.plc-row{align-items:end}
+.plc-row label,.st-ed label{line-height:1.5}
+.pl-pay{min-height:46px;font-size:14.5px}
+textarea.pl-pay{min-height:90px}
+@media (max-width:420px){.plc{padding:14px}.plc-t{font-size:15px}.sin{flex-basis:116px}}
+</style>
 </head>
 <body>
 <div class="glow-circle glow-1"></div>
@@ -5820,7 +5849,7 @@ nav{position:relative;z-index:100;background:linear-gradient(180deg,rgba(18,16,1
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r29 · 2026-12-16</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r30 · 2026-12-16</div>
         </div>
 
         <div class="dv-sec">
@@ -6531,25 +6560,36 @@ select.dv-input{background:#17121f;}
         <div id="mk-vis-list"><div class="loading-spinner">⏳ جارٍ التحميل…</div></div>
       </div>
       <div class="sx-pane admin-only" id="mk-pane-settings" style="display:none">
-        <div class="plc">
-          <div class="plc-head"><div class="plc-ic">🚗</div><div><div class="plc-t">إعدادات سوق السيارات</div><div class="plc-s">بدون دخول الزوار: الزائر يرى الصورة والموديل والسنة والمحافظة والسعر فقط</div></div></div>
-          <label class="ft-row"><input type="checkbox" id="mk-toggle"><span><b>السوق ظاهر للأعضاء والزوار</b><small>عند الإخفاء لا يظهر تبويب السوق ولا يمكن نشر إعلانات (محمي بالقواعد)</small></span></label>
-          <label class="ft-row"><input type="checkbox" id="mk-vis"><span><b>👥 دخول الزوار للسوق</b><small>الزائر يرى تفاصيل السيارة وصورها بدون أي بيانات للبائع، ويطلب التواصل باسمه ورقمه. بعد موافقة البائع فقط يتصفح باقي إعلاناته ويتفاوض معه (بدون تقييمات)</small></span></label>
-          <div class="st-ed">
-            <div class="plc-row"><div><label>عدد الإعلانات لكل عضو (في نفس الوقت)</label><input id="mk-slots" class="pl-pay" type="number" min="1" max="5" inputmode="numeric"></div><div><label>مدة الإعلان (يوم)</label><input id="mk-days" class="pl-pay" type="number" min="7" max="90" inputmode="numeric"></div></div>
-            <div class="plc-t" style="margin:14px 2px 6px;font-size:14px">💎 أسعار الباقات المدفوعة (ج.م — اتركها 0 لإخفاء الباقة)</div>
-            <div class="plc-row"><div><label>➕ إعلان إضافي</label><input id="mk-pExtra" class="pl-pay" type="number" min="0" inputmode="numeric"></div><div><label>⭐ مميز — أسبوع</label><input id="mk-pF7" class="pl-pay" type="number" min="0" inputmode="numeric"></div></div>
-            <div class="plc-row"><div><label>⭐ مميز — 15 يوماً</label><input id="mk-pF15" class="pl-pay" type="number" min="0" inputmode="numeric"></div><div><label>⭐ مميز — شهر</label><input id="mk-pF30" class="pl-pay" type="number" min="0" inputmode="numeric"></div></div>
-            <label style="display:block;margin:8px 2px 4px">طرق الدفع لباقات السوق (كل طريقة في خانة مستقلة)</label>
-            <div id="mk-pm" class="pm-box"></div>
-            <div class="plc-t" style="margin:14px 2px 6px;font-size:14px">🧹 التنظيف التلقائي الأسبوعي</div>
-            <div class="plc-row"><div><label>حذف الإعلان المنتهي / المُباع / المرفوض بعد (أيام)</label><input id="mk-delDays" class="pl-pay" type="number" min="3" max="30" inputmode="numeric"></div><div style="display:flex;align-items:flex-end"><button class="btn btn-view" style="width:100%" onclick="window._mkSweepNow()">🧹 تنظيف الآن</button></div></div>
-            <div class="st-mute" id="mk-sweep-info" style="margin:4px 2px"></div>
-            <div class="st-mute" style="margin:4px 2px 10px;line-height:1.8">يعمل تلقائياً مرة كل أسبوع عند فتحك للوحة التحكم. يُنبَّه البائع والمشترون بموعد الحذف أولاً، ثم يُحذف الإعلان مع صوره وتفاوضاته بعد المهلة، وتُحذف صور إيصالات الباقات بعد 30 يوماً من مراجعتها (السجل يبقى). تقييمات الأعضاء لا تُحذف.</div>
-            <div class="st-mute" style="margin:6px 2px;line-height:1.8">الإعلان المميز إعلان مستقل لا يُحسب من عدد الإعلانات المتاحة للعضو، ويظهر أولاً في السوق طوال مدة الباقة. «⭐ تمييز» اليدوي و«➕ إعلان إضافي للعضو» ما زالا متاحين على كل إعلان.</div>
-            <button class="btn btn-approve" style="width:100%;margin-top:10px;min-height:44px" onclick="window._mkSaveSettings()">💾 حفظ إعدادات السوق</button>
-          </div>
+        <div class="sg">
+          <div class="sg-h"><i>⚙️</i><div><b>التشغيل</b><small>من يرى السوق ومن يستطيع التواصل</small></div></div>
+          <label class="sw-row"><span><b>السوق ظاهر</b><small>عند الإخفاء يختفي تبويب السوق ولا يمكن نشر إعلانات</small></span><input type="checkbox" id="mk-toggle" class="sw"></label>
+          <label class="sw-row"><span><b>👥 دخول الزوار</b><small>يرى الزائر تفاصيل السيارة بدون بيانات البائع، ويطلب التواصل باسمه ورقمه — التفاوض بعد موافقة البائع فقط</small></span><input type="checkbox" id="mk-vis" class="sw"></label>
         </div>
+        <div class="sg st-ed">
+          <div class="sg-h"><i>📋</i><div><b>الإعلانات</b><small>الحدود الأساسية لكل عضو</small></div></div>
+          <div class="srow"><span><b>عدد الإعلانات المجانية</b><small>لكل عضو في نفس الوقت (1 – 5)</small></span><div class="sin"><input id="mk-slots" type="number" min="1" max="5" inputmode="numeric"><em>إعلان</em></div></div>
+          <div class="srow"><span><b>مدة عرض الإعلان</b><small>بعدها ينتهي ويمكن تجديده (7 – 90)</small></span><div class="sin"><input id="mk-days" type="number" min="7" max="90" inputmode="numeric"><em>يوم</em></div></div>
+        </div>
+        <div class="sg st-ed">
+          <div class="sg-h"><i>💎</i><div><b>الباقات المدفوعة</b><small>اكتب 0 لإخفاء الباقة عن الأعضاء</small></div></div>
+          <div class="srow"><span><b>➕ إعلان إضافي</b><small>خانة إعلان تُضاف لعدد إعلاناته</small></span><div class="sin"><input id="mk-pExtra" type="number" min="0" inputmode="numeric"><em>ج.م</em></div></div>
+          <div class="srow"><span><b>⭐ مميز — أسبوع</b><small>يظهر أولاً في السوق 7 أيام</small></span><div class="sin"><input id="mk-pF7" type="number" min="0" inputmode="numeric"><em>ج.م</em></div></div>
+          <div class="srow"><span><b>⭐ مميز — 15 يوماً</b></span><div class="sin"><input id="mk-pF15" type="number" min="0" inputmode="numeric"><em>ج.م</em></div></div>
+          <div class="srow"><span><b>⭐ مميز — شهر</b></span><div class="sin"><input id="mk-pF30" type="number" min="0" inputmode="numeric"><em>ج.م</em></div></div>
+          <div class="sg-note">الإعلان المميز مستقل ولا يُحسب من الإعلانات المجانية. «⭐ تمييز» و«➕ إعلان إضافي» اليدويان متاحان على كل إعلان.</div>
+        </div>
+        <div class="sg st-ed">
+          <div class="sg-h"><i>💳</i><div><b>طرق الدفع للباقات</b><small>كل طريقة في خانة مستقلة — تظهر للعضو عند شراء باقة</small></div></div>
+          <div id="mk-pm" class="pm-box"></div>
+        </div>
+        <div class="sg st-ed">
+          <div class="sg-h"><i>🧹</i><div><b>التنظيف التلقائي</b><small>مرة كل أسبوع عند فتحك للوحة التحكم</small></div></div>
+          <div class="srow"><span><b>حذف المنتهي والمُباع والمرفوض بعد</b><small>يُنبَّه البائع والمشترون أولاً (3 – 30)</small></span><div class="sin"><input id="mk-delDays" type="number" min="3" max="30" inputmode="numeric"><em>يوم</em></div></div>
+          <div class="st-mute" id="mk-sweep-info" style="margin:8px 2px 0"></div>
+          <div class="sg-note">يُحذف الإعلان مع صوره وتفاوضاته بعد المهلة، وتُحذف صور إيصالات الباقات بعد 30 يوماً، وطلبات الزوار المعلّقة أو المرفوضة بعد 30 يوماً.</div>
+          <button class="btn btn-view sg-btn" onclick="window._mkSweepNow()">🧹 تنظيف الآن</button>
+        </div>
+        <div class="sg-save"><button class="btn btn-approve" onclick="window._mkSaveSettings()">💾 حفظ إعدادات السوق</button></div>
       </div>
     </div>
 
