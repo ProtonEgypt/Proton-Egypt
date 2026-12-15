@@ -241,7 +241,8 @@ window.submitApplication=async function(){
   }
   if(!model){showError('يرجى اختيار موديل السيارة');return;}
   if(!year){showError('يرجى اختيار سنة الصنع');return;}
-  if(!plate){showError('يرجى إدخال رقم اللوحة');return;}
+  if(!plate||!window._plateOk('reg-plate')){showError('يرجى إدخال رقم اللوحة: حرف واحد على الأقل ورقم واحد على الأقل');return;}
+  if(document.getElementById('lic-status')&&/wait/.test(document.getElementById('lic-status').className)){showError('⏳ انتظر لحظة حتى يكتمل تجهيز صورة الرخصة');return;}
   if(!window._licenseBase64){showError('صورة الرخصة إلزامية — يرجى رفع صورة واضحة');document.getElementById('license-required-msg').style.display='block';return;}
   setLoading(true);
   try{
@@ -259,7 +260,7 @@ window.submitApplication=async function(){
       try { await setDoc(doc(db,'phone_index',_phoneKey(phone)),{kind:'member',at:serverTimestamp()}); }
       catch(_pi){ if(_isPermErr(_pi)){showError('لا يمكن التسجيل بهذا الرقم — مسجل مسبقاً أو غير مسموح به. للاستفسار تواصل مع الإدارة');setLoading(false);return;} throw _pi; }
     }
-    const licenseData=await compressImage(window._licenseBase64);
+    let licenseData=await compressImage(window._licenseBase64,1100); if(licenseData.length>850000) licenseData=await compressImage(window._licenseBase64,800);
     const _rb=crypto.getRandomValues(new Uint8Array(8)), _ra='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     const reqRef='REQ-'+Array.from(_rb).map(function(b){return _ra[b%_ra.length];}).join('');
     const _v2 = await _rulesV2();
@@ -403,27 +404,6 @@ window.updateSettingsYears=function(){
   if(!opt||!opt.value)return;
   for(var y=parseInt(opt.dataset.end);y>=parseInt(opt.dataset.start);y--)
     yr.innerHTML+='<option value="'+y+'">'+y+'</option>';
-};
-window.previewLicense = function(e) {
-  var file = e.target.files[0];
-  if (!file) return;
-  if (file.size > 5*1024*1024) { showError("الصورة يجب أن تكون أقل من 5MB"); return; }
-  if (file.size < 10*1024)     { showError("الصورة صغيرة جداً — تأكد من وضوح الرخصة"); return; }
-  var reader = new FileReader();
-  reader.onload = function(ev) {
-    window._licenseBase64 = ev.target.result;
-    document.getElementById("preview-img").src = ev.target.result;
-    document.getElementById("upload-preview").style.display = "block";
-    document.getElementById("upload-placeholder").style.display = "none";
-    document.getElementById("license-required-msg").style.display = "none";
-  };
-  reader.readAsDataURL(file);
-};
-window.clearLicense = function() {
-  window._licenseBase64 = "";
-  document.getElementById("preview-img").src = "";
-  document.getElementById("upload-preview").style.display = "none";
-  document.getElementById("upload-placeholder").style.display = "block";
 };
 window._licenseBase64='';
 
@@ -1302,6 +1282,7 @@ window.requestMemberDataChange = async function() {
     var newPhone = document.getElementById('msettings-newphone').value.trim().replace(/\D/g,'');
     var newModel = document.getElementById('msettings-newmodel') ? document.getElementById('msettings-newmodel').value.trim() : '';
     var newPlate = document.getElementById('msettings-newplate') ? document.getElementById('msettings-newplate').value.trim() : '';
+    if (newPlate && !window._plateOk('msettings-newplate')) { var _pe = document.getElementById('msettings-data-error'); if (_pe) { _pe.textContent = '⚠️ اللوحة الجديدة ناقصة: حرف واحد على الأقل ورقم واحد على الأقل'; _pe.classList.add('show'); } return; }
     var newYear  = document.getElementById('msettings-newyear')  ? document.getElementById('msettings-newyear').value.trim()  : '';
     var errEl    = document.getElementById('msettings-data-error');
     var sucEl    = document.getElementById('msettings-data-success');
@@ -1340,7 +1321,7 @@ window.requestMemberDataChange = async function() {
       document.getElementById('msettings-newphone').value = '';
       if(document.getElementById('msettings-newmodel')){document.getElementById('msettings-newmodel').selectedIndex=0;}
     if(document.getElementById('msettings-newyear')){document.getElementById('msettings-newyear').innerHTML='<option value="">— اختر الموديل أولاً —</option>';}
-      if(document.getElementById('msettings-newplate')) document.getElementById('msettings-newplate').value = '';
+      if(document.getElementById('msettings-newplate')) { document.getElementById('msettings-newplate').value = ''; window._plateClear && window._plateClear('msettings-newplate'); }
   
       var labels = {name:'الاسم',phone:'الهاتف',model:'الموديل',plate:'اللوحة',year:'السنة'};
       var changesSummary = Object.entries(pending).map(([k,v])=>(labels[k]||k)+': '+v).join(' | ');
@@ -1395,7 +1376,8 @@ window._loadMemberSub = async function() {
   else stEl.innerHTML = window._subHero({ tone: m.founder ? 'found' : 'ok', icon: m.founder ? '⭐' : '✅', title:'اشتراكك ساري', sub:'متبقٍ ' + days + ' يوم — حتى ' + lbl, pct:pct, start:start, end:end });
   var showPay = days <= 30 || m.plan === 'unpaid';
   document.getElementById('msub-pay').style.display = showPay ? 'block' : 'none';
-  if (showPay) document.getElementById('msub-payinfo').textContent = '💵 قيمة الاشتراك: ' + (p.memberPrice || '—') + ' جنيه لمدة ' + (p.memberMonths || 12) + ' شهر' + (p.payInfo ? '\n' + p.payInfo : '');
+  if (showPay) { document.getElementById('msub-payinfo').innerHTML = window._planPriceHtml(p, 'member') + window._pmCardsHtml(p.payMethods, p.payInfo); window._pmFillMethods(document.getElementById('msub-method'), p.payMethods);
+    var ma = document.getElementById('msub-amount'); if (ma && p.memberPrice) ma.placeholder = String(p.memberPrice); }
   if (days <= 14 || m.plan === 'unpaid') {
     banner.style.display = 'block';
     banner.className = (m.plan === 'unpaid' || days < 0) ? 'msub-banner msub-banner-exp' : 'msub-banner';
@@ -1423,6 +1405,7 @@ window._subHero = function(o) {
   return '<div class="sub-hero sh-' + o.tone + '"><div class="sh-icon">' + o.icon + '</div><div class="sh-body"><div class="sh-title">' + o.title + '</div><div class="sh-sub">' + o.sub + '</div>'
     + (o.pct != null ? '<div class="sh-bar"><i style="width:' + o.pct + '%"></i></div>' : '') + dts + '</div></div>';
 };
+
 window._copySubInfo = function(id) {
   var txt = (document.getElementById(id) || {}).textContent || '';
   var ok = function(){ showToast('✅ تم نسخ بيانات الدفع'); };
@@ -1968,6 +1951,14 @@ body #mkt-pub-btn .pb-tx b{font-size:14.5px;font-weight:900;color:#F1E3B8}
 body #mkt-pub-btn .pb-tx small{font-size:11.5px;font-weight:600;color:rgba(255,255,255,.55)}
 body #mkt-pub-btn .pb-go{font-size:22px;color:#E2C472;line-height:1}
 </style>
+<style>
+/* r29: بطاقات طرق الدفع */
+.pmc-sum{font-size:13.5px;color:var(--text,#ddd);margin-bottom:8px;line-height:1.8}.pmc-sum b{color:#E2C472}.pmc-sum small{display:block;font-size:11.5px;color:rgba(255,255,255,.5)}
+.pmc{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;background:rgba(0,0,0,.25);border:1px solid rgba(201,168,76,.22);margin-top:8px;white-space:normal}
+.pmc i{font-style:normal;font-size:20px;flex:0 0 auto}.pmc-d{flex:1;min-width:0;line-height:1.5}.pmc-d b{display:block;font-size:12.5px;color:#E2C472}
+.pmc-d span{display:block;font-size:15px;color:#fff;font-weight:800;letter-spacing:.4px;word-break:break-all}.pmc-d small{font-size:11.5px;color:#aaa}
+.pmc-cp{flex:0 0 auto;border:1px solid rgba(201,168,76,.35);background:rgba(201,168,76,.08);color:#E2C472;border-radius:10px;padding:6px 10px;font-family:Cairo,sans-serif;font-size:12px;font-weight:800;cursor:pointer}
+</style>
 </head>
 <body>
 <div class="glow g1"></div><div class="glow g2"></div>
@@ -2038,9 +2029,10 @@ body #mkt-pub-btn .pb-go{font-size:22px;color:#E2C472;line-height:1}
       </div>
       <div class="sec-head">صورة رخصة السيارة <span class="req">* إلزامية</span></div>
       <div class="fg full" style="margin-bottom:16px">
-        <div class="upload-area" style="min-height:160px">
-          <input type="file" accept="image/jpeg,image/jpg,image/png" onchange="previewLicense(event)">
-          <div id="upload-placeholder">
+        <input type="file" id="lic-file" accept="image/*" style="display:none" onchange="previewLicense(event)">
+        <input type="file" id="lic-cam" accept="image/*" capture="environment" style="display:none" onchange="previewLicense(event)">
+        <div class="upload-area lic" style="min-height:160px">
+          <div id="upload-placeholder" onclick="window._licPick(false)">
             <div style="direction:rtl;background:linear-gradient(145deg,#e8e0d0,#d4c9b0);border-radius:8px;padding:10px 12px;margin-bottom:10px;position:relative;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,0.4)">
               <div style="position:absolute;inset:0;background:repeating-linear-gradient(45deg,transparent,transparent 4px,rgba(0,0,0,0.03) 4px,rgba(0,0,0,0.03) 8px);pointer-events:none"></div>
               <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:6px">
@@ -2059,14 +2051,15 @@ body #mkt-pub-btn .pb-go{font-size:22px;color:#E2C472;line-height:1}
             </div>
             <p style="font-size:12px;color:var(--gold);margin-bottom:4px;font-weight:700">📸 صوّر الوجه الأمامي لرخصة التسيير</p>
             <p style="font-size:11px;color:var(--text-muted);margin-bottom:4px">تأكد من وضوح: رقم اللوحة • تاريخ الانتهاء • نوع الرخصة</p>
-            <small style="color:rgba(255,255,255,0.3);font-size:10px">JPG · PNG · حتى 5MB</small>
+            <small style="color:rgba(255,255,255,0.3);font-size:10px">اضغط هنا أو استخدم الأزرار بالأسفل · JPG · PNG</small>
           </div>
           <div id="upload-preview" style="display:none">
             <img id="preview-img" src="" alt="" style="width:100%;max-height:200px;object-fit:contain;border-radius:8px;border:1px solid rgba(201,168,76,0.4)">
-            <p style="font-size:12px;color:var(--gold);margin-top:8px;font-weight:700">✓ تم رفع صورة الرخصة</p>
+            <p class="lic-st ok" id="lic-status">✓ تم تجهيز صورة الرخصة</p>
             <button onclick="window.clearLicense()" style="margin-top:6px;background:rgba(255,50,50,0.15);border:1px solid rgba(255,50,50,0.3);color:#ff8080;padding:6px 16px;border-radius:8px;font-size:12px;cursor:pointer;font-family:Cairo,sans-serif">✕ إزالة الصورة</button>
           </div>
         </div>
+        <div class="lic-btns"><button type="button" class="pri" onclick="window._licPick(true)">📷 تصوير الرخصة</button><button type="button" onclick="window._licPick(false)">🖼️ اختيار من المعرض</button></div>
         <div class="license-req-msg" id="license-required-msg">⚠️ صورة الرخصة مطلوبة ولا يمكن تقديم الطلب بدونها</div>
       </div>
       <button class="submit-btn" id="submit-btn" onclick="window.submitApplication()">📨 إرسال طلب العضوية</button>
@@ -3823,7 +3816,7 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
         if (selMode) return h + '</div>';
         if (o.status === 'awaiting_payment') {
           h += '<div class="mst-paybox"><div>حوّل <b>' + money(fin || o.total) + '</b> عبر ' + _e(PAY[o.payMethod] || '') + ' إلى:</div>'
-            + '<pre>' + _e((S.plans && S.plans.payInfo) || 'تواصل مع الإدارة لبيانات الدفع') + '</pre>'
+            + ((S.plans && S.plans.payMethods && S.plans.payMethods.length) ? '<div class="mst-pmc">' + window._pmCardsHtml(S.plans.payMethods, '') + '</div>' : '<pre>' + _e((S.plans && S.plans.payInfo) || 'تواصل مع الإدارة لبيانات الدفع') + '</pre>')
             + '<input id="mst-ref-' + _e(o.id) + '" maxlength="60" placeholder="رقم العملية / رقم المحوِّل منه">'
             + '<button class="submit-btn" onclick="window._mstPay(\'' + _e(o.id) + '\')">✅ تم الدفع</button></div>';
         }
@@ -4813,7 +4806,7 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
     PY = { img: '', item: k, price: price };
     sheet('<div class="mst-dname">' + it[0] + '</div><div class="mst-form">'
       + '<div class="mkt-negst">' + (k === 'extra' ? 'خانة إعلان إضافية تُضاف لعدد إعلاناتك المتاحة.' : 'إعلان مستقل لا يُحسب من إعلاناتك المتاحة، يظهر في أول السوق بعلامة ⭐ لمدة <b>' + it[2] + ' يوماً</b> من تاريخ نشره بعد موافقة الإدارة.') + '<br>المبلغ المطلوب: <b style="color:#E2C472">' + money(price) + '</b></div>'
-      + (c.payInfo ? '<div class="mkt-payinfo" id="mkt-payinfo">' + _e(c.payInfo) + '</div><button class="submit-btn mkt-sec" onclick="window._mktCopyPay()">📋 نسخ بيانات الدفع</button>' : '')
+      + (c.payMethods && c.payMethods.length ? window._pmCardsHtml(c.payMethods, '') : (c.payInfo ? '<div class="mkt-payinfo" id="mkt-payinfo">' + _e(c.payInfo) + '</div><button class="submit-btn mkt-sec" onclick="window._mktCopyPay()">📋 نسخ بيانات الدفع</button>' : ''))
       + '<div class="mkt-two"><div><label>طريقة الدفع *</label><select id="mkb-method"><option value="instapay">إنستاباي</option><option value="vodafone">فودافون كاش</option></select></div><div><label>رقم العملية (اختياري)</label><input id="mkb-ref" maxlength="60" dir="ltr"></div></div>'
       + '<label>صورة إيصال التحويل *</label><div id="mkb-prev" class="mkt-ph"></div><label class="mkt-pick">📎 اختر صورة الإيصال<input type="file" accept="image/*" style="display:none" onchange="window._mktPickPay(this)"></label>'
       + '<div id="mkb-err" class="mst-err"></div><button class="submit-btn" id="mkb-send" onclick="window._mktPaySend()">📤 إرسال الطلب للمراجعة</button></div>');
@@ -5230,5 +5223,145 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
 #mkt-pub-btn{display:block;width:calc(100% - 28px);margin:0 14px 10px;padding:12px;border-radius:14px;border:1px solid rgba(201,168,76,.45);background:linear-gradient(135deg,rgba(201,168,76,.16),rgba(201,168,76,.04));color:#E2C472;font-family:'Cairo',sans-serif;font-size:14px;font-weight:900;cursor:pointer}
 </style>
 
+
+<script>
+// ══ r29: لوحة السيارة — 4 خانات حروف + 4 خانات أرقام (الحد الأقصى، وليس إلزامياً ملء الكل) ══
+// القيمة تُحفظ بنفس الصيغة القديمة في الحقل الأصلي (مخفي): «أ ب ج 1234»
+(function(){
+  var AR = '٠١٢٣٤٥٦٧٨٩', MAP = { 'ا':'أ','إ':'أ','آ':'أ','ي':'ى','ئ':'ى','ة':'ه','ؤ':'و' };
+  function normL(c){ c = MAP[c] || c; return /^[ء-ي]$/.test(c) ? c : ''; }
+  function normD(c){ c = String(c == null ? '' : c); if (c.length !== 1) return ''; var i = AR.indexOf(c); if (i >= 0) return String(i); c = String(c).replace(/[۰-۹]/g, function(x){ return '۰۱۲۳۴۵۶۷۸۹'.indexOf(x); }); return /^[0-9]$/.test(c) ? c : ''; }
+  function boxes(w){ return Array.prototype.slice.call(w.querySelectorAll('.plate-c')); }
+  function sync(w){
+    var h = document.getElementById(w.getAttribute('data-for')); if (!h) return;
+    var L = boxes(w).filter(function(b){ return b.dataset.k === 'L'; }).map(function(b){ return b.value; }).filter(Boolean);
+    var D = boxes(w).filter(function(b){ return b.dataset.k === 'D'; }).map(function(b){ return normD(b.value); }).filter(Boolean);
+    h.value = (L.join(' ') + (L.length && D.length ? ' ' : '') + D.join('')).trim();
+    w.classList.toggle('ok', L.length > 0 && D.length > 0);
+  }
+  function fillFrom(w, str){
+    var L = [], D = []; String(str || '').split('').forEach(function(c){ var d = normD(c); if (d) { if (D.length < 4) D.push(d); return; } var l = normL(c); if (l && L.length < 4) L.push(l); });
+    var bs = boxes(w), li = 0, di = 0;
+    bs.forEach(function(b){ if (b.dataset.k === 'L') b.value = L[li++] || ''; else b.value = D[di] != null ? AR[+D[di++]] : ''; });
+    sync(w);
+  }
+  window._plateInit = function(id, opt){
+    var inp = document.getElementById(id); if (!inp || inp.dataset.plate) return;
+    inp.dataset.plate = '1'; var old = inp.value; inp.type = 'hidden';
+    var w = document.createElement('div'); w.className = 'plate'; w.setAttribute('data-for', id);
+    var cell = function(k, i){ return '<input class="plate-c" data-k="' + k + '" data-i="' + i + '" maxlength="2" autocomplete="off" ' + (k === 'D' ? 'inputmode="numeric" placeholder="٠"' : 'placeholder="' + 'أبجد'[i] + '"') + '>'; };
+    w.innerHTML = '<div class="plate-top"><span>مصر</span><span>EGYPT</span></div><div class="plate-body"><div class="plate-g" dir="rtl">' + [0,1,2,3].map(function(i){ return cell('L', i); }).join('') + '</div><i class="plate-sep"></i><div class="plate-g" dir="ltr">' + [0,1,2,3].map(function(i){ return cell('D', i); }).join('') + '</div></div>';
+    inp.parentNode.insertBefore(w, inp.nextSibling);
+    var hint = document.createElement('div'); hint.className = 'plate-hint'; hint.textContent = (opt && opt.hint) || 'الحروف يميناً والأرقام يساراً — حتى 4 حروف و 4 أرقام (اترك الخانات الزائدة فارغة)';
+    w.parentNode.insertBefore(hint, w.nextSibling);
+    var order = function(){ var bs = boxes(w); return bs.filter(function(b){ return b.dataset.k === 'L'; }).concat(bs.filter(function(b){ return b.dataset.k === 'D'; })); };
+    boxes(w).forEach(function(b){
+      b.addEventListener('input', function(){
+        var v = b.value;
+        var c = v.slice(-1), n = b.dataset.k === 'L' ? normL(c) : normD(c);
+        b.value = n ? (b.dataset.k === 'D' ? AR[+n] : n) : '';
+        sync(w);
+        if (n) { var seq2 = order(), nx = seq2[seq2.indexOf(b) + 1]; if (nx) { nx.focus(); nx.select && nx.select(); } }
+      });
+      b.addEventListener('keydown', function(e){
+        if (e.key === 'Backspace' && !b.value) { var seq = order(), pv = seq[seq.indexOf(b) - 1]; if (pv) { e.preventDefault(); pv.value = ''; pv.focus(); sync(w); } }
+      });
+      b.addEventListener('paste', function(e){ var t = (e.clipboardData || window.clipboardData).getData('text'); if (t) { e.preventDefault(); fillFrom(w, t); } });
+      b.addEventListener('focus', function(){ setTimeout(function(){ try { b.select(); } catch(_s) {} }, 0); });
+    });
+    if (old) fillFrom(w, old);
+  };
+  window._plateOk = function(id){ var h = document.getElementById(id); var v = h ? h.value : ''; return /[ء-ي]/.test(v) && /[0-9]/.test(v); };
+  window._plateClear = function(id){ var w = document.querySelector('.plate[data-for="' + id + '"]'); if (!w) return; boxes(w).forEach(function(b){ b.value = ''; }); sync(w); };
+  function boot(){ window._plateInit('reg-plate'); window._plateInit('msettings-newplate', { hint: 'اتركها فارغة إن لم ترد تغيير اللوحة — حتى 4 حروف و 4 أرقام' }); }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
+})();
+
+// ══ r29: صورة الرخصة — اختيار سريع (كاميرا / معرض) ومعاينة فورية وتصغير قبل الحفظ ══
+window._licPick = function(cam){
+  var i = document.getElementById(cam ? 'lic-cam' : 'lic-file'); if (i) { i.value = ''; i.click(); }
+};
+window.previewLicense = function(e){
+  var file = e && e.target && e.target.files && e.target.files[0]; if (!file) return;
+  if (!/^image\//.test(file.type || 'image/')) { showError('اختر صورة (JPG أو PNG)'); return; }
+  if (file.size > 25 * 1024 * 1024) { showError('الصورة كبيرة جداً — الحد الأقصى 25MB'); return; }
+  if (file.size < 10 * 1024) { showError('الصورة صغيرة جداً — تأكد من وضوح الرخصة'); return; }
+  var url = URL.createObjectURL(file), st = document.getElementById('lic-status');
+  document.getElementById('preview-img').src = url;
+  document.getElementById('upload-preview').style.display = 'block';
+  document.getElementById('upload-placeholder').style.display = 'none';
+  document.getElementById('license-required-msg').style.display = 'none';
+  window._licenseBase64 = ''; if (st) { st.className = 'lic-st wait'; st.textContent = '⏳ جارٍ تجهيز الصورة…'; }
+  var img = new Image();
+  img.onload = function(){
+    try {
+      var s = Math.min(1, 1400 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+      c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      window._licenseBase64 = c.toDataURL('image/jpeg', 0.8);
+      if (st) { st.className = 'lic-st ok'; st.textContent = '✓ تم تجهيز صورة الرخصة'; }
+    } catch(err) { if (st) { st.className = 'lic-st bad'; st.textContent = '⚠️ تعذّر تجهيز الصورة — اختر صورة أخرى'; } }
+    setTimeout(function(){ try { URL.revokeObjectURL(url); } catch(_r) {} }, 5000);
+  };
+  img.onerror = function(){ if (st) { st.className = 'lic-st bad'; st.textContent = '⚠️ صيغة الصورة غير مدعومة — اختر JPG أو PNG'; } window.clearLicense(); };
+  img.src = url;
+};
+window.clearLicense = function(){
+  window._licenseBase64 = '';
+  document.getElementById('preview-img').src = '';
+  document.getElementById('upload-preview').style.display = 'none';
+  document.getElementById('upload-placeholder').style.display = 'block';
+  ['lic-file','lic-cam'].forEach(function(i){ var x = document.getElementById(i); if (x) x.value = ''; });
+};
+</script>
+<style>
+/* r29: لوحة السيارة */
+.plate{direction:rtl;max-width:340px;margin:2px auto 0;border-radius:12px;overflow:hidden;border:2px solid #d8d8d8;background:#fbfbfb;box-shadow:0 6px 18px rgba(0,0,0,.35)}
+.plate.ok{border-color:#C9A84C}
+.plate-top{display:flex;justify-content:space-between;align-items:center;background:#1f6fd1;color:#fff;font-size:11px;font-weight:900;letter-spacing:1px;padding:3px 12px}
+.plate-body{display:flex;align-items:stretch;justify-content:center;gap:6px;padding:8px 8px}
+.plate-g{display:flex;gap:5px;flex:1;justify-content:center}
+.plate-sep{width:2px;background:#bbb;border-radius:2px}
+.plate-c{width:100%;max-width:42px;min-width:0;height:48px;box-sizing:border-box;text-align:center;font-size:21px;font-weight:900;color:#111;background:#fff;border:1.5px solid #cfcfcf;border-radius:8px;font-family:'Cairo',sans-serif;outline:none;padding:0;caret-color:#C9A84C}
+.plate-c:focus{border-color:#C9A84C;box-shadow:0 0 0 3px rgba(201,168,76,.3)}
+.plate-c::placeholder{color:#d4d4d4;font-weight:700}
+.plate-hint{font-size:11.5px;color:var(--text-muted,#999);text-align:center;margin-top:7px;line-height:1.7}
+/* r29: صورة الرخصة */
+.lic-btns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.lic-btns button{border:1px solid rgba(201,168,76,.45);background:rgba(201,168,76,.1);color:#E2C472;border-radius:12px;padding:12px 6px;font-family:'Cairo',sans-serif;font-size:13.5px;font-weight:800;cursor:pointer}
+.lic-btns button.pri{background:linear-gradient(135deg,#B08030,#E2C472);color:#111;border-color:transparent}
+.upload-area.lic{cursor:pointer}
+.lic-st{font-size:12.5px;font-weight:800;margin-top:8px}.lic-st.wait{color:#F5A623}.lic-st.ok{color:#2ecc71}.lic-st.bad{color:#ff8a7a}
+</style>
+<script>
+// ══ r29: عرض طرق الدفع كبطاقات مستقلة (مع نسخ كل رقم) + قيمة الاشتراك بالشهر والمدة ══
+window._PM_T = { instapay:['⚡','InstaPay'], vodafone:['🔴','فودافون كاش'], etisalat:['🟢','اتصالات كاش'], orange:['🟠','أورنج كاش'], we:['🟣','WE Pay'], bank:['🏦','تحويل بنكي'], other:['💳','أخرى'] };
+window._pmEsc = function(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); };
+window._pmCardsHtml = function(list, text){
+  if (!(list && list.length)) return text ? '<div style="white-space:pre-line">' + window._pmEsc(text) + '</div>' : '';
+  return list.map(function(m, i){ var T = window._PM_T[m.t] || window._PM_T.other;
+    return '<div class="pmc"><i>' + T[0] + '</i><div class="pmc-d"><b>' + T[1] + '</b><span dir="' + (m.t === 'other' ? 'rtl' : 'ltr') + '">' + window._pmEsc(m.v) + '</span>' + (m.n ? '<small>باسم ' + window._pmEsc(m.n) + '</small>' : '') + '</div>'
+      + '<button type="button" class="pmc-cp" onclick="window._pmCopy(this)" data-v="' + window._pmEsc(m.v) + '">📋 نسخ</button></div>'; }).join('');
+};
+window._pmCopy = function(b){
+  var v = b.getAttribute('data-v') || ''; var ok = function(){ var o = b.textContent; b.textContent = '✅ تم'; setTimeout(function(){ b.textContent = o; }, 1400); };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(v).then(ok).catch(function(){});
+  else { try { var ta = document.createElement('textarea'); ta.value = v; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); ok(); } catch(e) {} }
+};
+window._planPriceHtml = function(p, k){
+  var total = parseInt(p[k + 'Price'], 10) || 0, mo = Math.max(1, parseInt(p[k + 'Months'], 10) || 12);
+  var monthly = p[k + 'Mode'] === 'month' && p[k + 'Monthly'] ? p[k + 'Monthly'] : Math.round(total / mo * 10) / 10;
+  if (!total) return '<div class="pmc-sum">💵 قيمة الاشتراك: تواصل مع الإدارة</div>';
+  var mon = mo === 12 ? 'سنة' : (mo === 1 ? 'شهر' : mo + ' أشهر');
+  return '<div class="pmc-sum">💵 قيمة الاشتراك: <b>' + total.toLocaleString('ar-EG') + ' جنيه</b> لمدة ' + mon
+    + (mo > 1 ? '<small>≈ ' + monthly.toLocaleString('ar-EG') + ' جنيه شهرياً' + (p[k + 'Mode'] === 'month' ? ' — يمكنك الدفع لعدد أشهر أقل وتُحسب المدة حسب المبلغ' : '') + '</small>' : '') + '</div>';
+};
+window._pmFillMethods = function(sel, list){
+  if (!sel || !(list && list.length)) return;
+  var seen = {}, opts = list.map(function(m){ var T = window._PM_T[m.t] || window._PM_T.other; var lbl = m.t === 'other' ? 'أخرى' : T[1]; if (seen[lbl]) return ''; seen[lbl] = 1; return '<option value="' + window._pmEsc(T[1] === 'أخرى' ? 'أخرى' : T[1]) + '">' + T[0] + ' ' + T[1] + '</option>'; }).join('');
+  if (!seen['أخرى']) opts += '<option value="أخرى">💳 أخرى</option>';
+  sel.innerHTML = opts;
+};
+</script>
 </body>
 </html>

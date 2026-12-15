@@ -2828,6 +2828,78 @@ window.rejectReset = async function(docId) {
 // الحساب بلا subEnd = تجريبي/قديم → ساري دائماً (في القواعد والواجهة)
 const _PLAN_DEFAULTS = { memberMonths:12, memberPrice:0, vendorMonths:12, vendorPrice:0,
   founderMembers:500, founderMemberMonths:12, founderVendors:10, founderVendorMonths:6, payInfo:'', adminWhats:'' };
+
+// ══ r29: طرق الدفع (خانة مستقلة لكل طريقة) + أسلوب التسعير (شهري / مدة كاملة) + شركات الشحن ══
+window._PM_T = { instapay:['⚡','InstaPay','رقم الموبايل أو @instapay'], vodafone:['🔴','فودافون كاش','01xxxxxxxxx'], etisalat:['🟢','اتصالات كاش','011xxxxxxxx'], orange:['🟠','أورنج كاش','012xxxxxxxx'], we:['🟣','WE Pay','015xxxxxxxx'], bank:['🏦','تحويل بنكي','رقم الحساب / IBAN'], other:['💳','أخرى','البيانات'] };
+window._pmFromText = function(t){ return String(t || '').split(/\n/).map(function(l){ return l.trim(); }).filter(Boolean).map(function(l){ return { t:'other', v:l.slice(0, 80), n:'' }; }); };
+window._pmText = function(list){ return (list || []).map(function(m){ var T = window._PM_T[m.t] || window._PM_T.other; return (m.t === 'other' ? '' : T[1] + ': ') + m.v + (m.n ? ' — باسم ' + m.n : ''); }).join('\n'); };
+window._pmRender = function(id, list){
+  var box = document.getElementById(id); if (!box) return;
+  box.innerHTML = '<div class="pm-rows"></div><button type="button" class="pm-add" onclick="window._pmAdd(\'' + id + '\')">➕ إضافة طريقة دفع</button>';
+  (list && list.length ? list : [{ t:'instapay', v:'', n:'' }]).forEach(function(m){ window._pmAdd(id, m, true); });
+};
+window._pmAdd = function(id, m, silent){
+  var rows = document.querySelector('#' + id + ' .pm-rows'); if (!rows) return;
+  if (!silent && rows.children.length >= 8) { showToast('⚠️ الحد الأقصى 8 طرق دفع', 'error'); return; }
+  m = m || { t:'vodafone', v:'', n:'' };
+  var r = document.createElement('div'); r.className = 'pm-row';
+  r.innerHTML = '<div class="pm-top"><select class="pm-t" onchange="window._pmHint(this);window._pmChanged(\'' + id + '\')">' + Object.keys(window._PM_T).map(function(k){ return '<option value="' + k + '"' + (k === m.t ? ' selected' : '') + '>' + window._PM_T[k][0] + ' ' + window._PM_T[k][1] + '</option>'; }).join('') + '</select>'
+    + '<button type="button" class="pm-del" title="حذف" onclick="this.closest(\'.pm-row\').remove();window._pmChanged(\'' + id + '\')">🗑️</button></div>'
+    + '<input class="pm-v" dir="ltr" maxlength="80" oninput="window._pmChanged(\'' + id + '\')"><input class="pm-n" maxlength="60" placeholder="اسم صاحب الحساب (اختياري)" oninput="window._pmChanged(\'' + id + '\')">';
+  rows.appendChild(r); r.querySelector('.pm-v').value = m.v || ''; r.querySelector('.pm-n').value = m.n || ''; window._pmHint(r.querySelector('.pm-t'));
+  if (!silent) { r.querySelector('.pm-v').focus(); window._pmChanged(id); }
+};
+window._pmHint = function(sel){ var T = window._PM_T[sel.value] || window._PM_T.other; var v = sel.closest('.pm-row').querySelector('.pm-v'); v.placeholder = T[2]; v.dir = sel.value === 'other' ? 'rtl' : 'ltr'; };
+window._pmGet = function(id){
+  return Array.prototype.map.call(document.querySelectorAll('#' + id + ' .pm-row'), function(r){
+    return { t: r.querySelector('.pm-t').value, v: String(r.querySelector('.pm-v').value || '').trim().slice(0, 80), n: String(r.querySelector('.pm-n').value || '').trim().slice(0, 60) };
+  }).filter(function(m){ return m.v; });
+};
+window._pmChanged = function(id){ if (id === 'pl-pm') { try { window._plPreview(); } catch(e) {} } };
+window._pmCards = function(list){
+  if (!list || !list.length) return '<div class="pm-empty">لم تُضف طرق دفع بعد</div>';
+  return list.map(function(m){ var T = window._PM_T[m.t] || window._PM_T.other; return '<div class="pm-card"><i>' + T[0] + '</i><div><b>' + esc(T[1]) + '</b><span dir="' + (m.t === 'other' ? 'rtl' : 'ltr') + '">' + esc(m.v) + '</span>' + (m.n ? '<small>باسم ' + esc(m.n) + '</small>' : '') + '</div></div>'; }).join('');
+};
+// أسلوب التسعير
+window._plMode = { member:'total', vendor:'total' };
+window._plSetMode = function(k, m, keepVal){
+  var pr = document.getElementById('pl-' + k + 'Price'), mo = parseInt((document.getElementById('pl-' + k + 'Months') || {}).value, 10) || 12;
+  if (!keepVal && pr && pr.value !== '' && window._plMode[k] !== m) { var v = parseFloat(pr.value) || 0; pr.value = m === 'month' ? Math.round(v / mo) : Math.round(v * mo); }
+  window._plMode[k] = m;
+  document.querySelectorAll('.pl-mode[data-k="' + k + '"] button').forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-m') === m); });
+  var l = document.getElementById('pl-' + k + 'Price-l'); if (l) l.textContent = m === 'month' ? 'سعر الشهر الواحد' : 'سعر المدة كاملة';
+  try { window._plPreview(); } catch(e) {}
+};
+window._plCalc = function(k){
+  var n = function(id){ var v = parseInt((document.getElementById(id) || {}).value, 10); return isNaN(v) ? 0 : v; };
+  var pr = n('pl-' + k + 'Price'), mo = Math.max(1, n('pl-' + k + 'Months') || 12), mode = window._plMode[k];
+  var total = mode === 'month' ? pr * mo : pr, monthly = mode === 'month' ? pr : (mo ? Math.round(pr / mo * 10) / 10 : 0);
+  return { total: total, monthly: monthly, months: mo, mode: mode };
+};
+window._plPriceText = function(c){
+  if (!c.total) return 'مجاني';
+  var mon = c.months === 12 ? 'سنة' : (c.months === 1 ? 'شهر' : c.months + ' أشهر');
+  return c.total.toLocaleString('ar-EG') + ' جنيه / ' + mon + (c.months > 1 ? ' (≈ ' + c.monthly.toLocaleString('ar-EG') + ' جنيه شهرياً)' : '');
+};
+// شركات الشحن — إدخال + إضافة + حذف
+window._courRender = function(){
+  var h = document.getElementById('st-si-couriers'), L = document.getElementById('st-cour-list'); if (!h || !L) return;
+  var list = String(h.value || '').split(/\n|،|,/).map(function(s){ return s.trim(); }).filter(Boolean);
+  L.innerHTML = list.length ? list.map(function(c, i){ return '<span class="cour-chip">🚚 ' + esc(c) + '<button type="button" onclick="window._courDel(' + i + ')" title="حذف">✕</button></span>'; }).join('') : '<div class="pm-empty">لا توجد شركات شحن — أضف أول شركة</div>';
+};
+window._courAdd = function(){
+  var i = document.getElementById('st-cour-in'), h = document.getElementById('st-si-couriers'); if (!i || !h) return;
+  var v = String(i.value || '').trim().replace(/[\n,،]/g, ' ').slice(0, 40); if (!v) { i.focus(); return; }
+  var list = String(h.value || '').split(/\n/).map(function(s){ return s.trim(); }).filter(Boolean);
+  if (list.some(function(x){ return x === v; })) { showToast('⚠️ الشركة موجودة بالفعل', 'error'); return; }
+  if (list.length >= 15) { showToast('⚠️ الحد الأقصى 15 شركة', 'error'); return; }
+  list.push(v); h.value = list.join('\n'); i.value = ''; i.focus(); window._courRender();
+};
+window._courDel = function(idx){
+  var h = document.getElementById('st-si-couriers'); var list = String(h.value || '').split(/\n|،|,/).map(function(s){ return s.trim(); }).filter(Boolean);
+  list.splice(idx, 1); h.value = list.join('\n'); window._courRender();
+};
+
 window._randId6 = function(prefix, takenList) {
   const taken = new Set(takenList || []);
   for (let i = 0; i < 60; i++) {
@@ -2884,6 +2956,8 @@ window.loadSubscriptionsPage = async function() {
   const set = function(id, v){ const el = document.getElementById(id); if(!el) return; if(el.type === 'checkbox') el.checked = !!v; else el.value = (v == null ? '' : v); };
   set('ft-subscriptions', f.subscriptions); set('ft-store', f.store); set('ft-storeOpen', f.storeOpen !== false); set('ft-market', f.market);
   Object.keys(_PLAN_DEFAULTS).forEach(function(k){ set('pl-' + k, p[k]); });
+  ['member','vendor'].forEach(function(k){ var md = p[k + 'Mode'] === 'month' ? 'month' : 'total'; if (md === 'month') set('pl-' + k + 'Price', p[k + 'Monthly'] || Math.round((p[k + 'Price'] || 0) / Math.max(1, p[k + 'Months'] || 12))); window._plMode[k] = md; window._plSetMode(k, md, true); });
+  window._pmRender('pl-pm', Array.isArray(p.payMethods) && p.payMethods.length ? p.payMethods : window._pmFromText(p.payInfo));
   try {
     const [cm, cv] = await Promise.all([_fsGetDocRaw('counters','members').catch(function(){return null;}), _fsGetDocRaw('counters','vendors').catch(function(){return null;})]);
     const el = document.getElementById('sub-counters');
@@ -2911,10 +2985,12 @@ window.savePlans = async function() {
   const d = {};
   for (const k of Object.keys(_PLAN_DEFAULTS)) {
     const el = document.getElementById('pl-' + k); if (!el) continue;
-    if (k === 'payInfo') d[k] = String(el.value || '').slice(0, 500);
+    if (k === 'payInfo') continue;
     else if (k === 'adminWhats') { d[k] = String(el.value || '').replace(/\D/g, '').slice(0, 15); if (d[k] && d[k].length < 10) { showToast('⚠️ رقم واتساب الإدارة غير صحيح','error'); return; } }
     else { const n = parseInt(el.value, 10); if (isNaN(n) || n < 0) { showToast('⚠️ قيمة غير صحيحة: ' + k,'error'); return; } d[k] = n; }
   }
+  ['member','vendor'].forEach(function(k){ var c = window._plCalc(k); d[k + 'Price'] = c.total; d[k + 'Mode'] = c.mode; d[k + 'Monthly'] = c.mode === 'month' ? c.monthly : 0; });
+  d.payMethods = window._pmGet('pl-pm'); d.payInfo = window._pmText(d.payMethods).slice(0, 500);
   d.updatedAt = new Date();
   try { await _fsSet('app_config','plans', d); await logActivity('تعديل خطط الاشتراك', 'plans', ''); showToast('✅ تم حفظ الخطط والأسعار','success'); }
   catch(e) { showToast('خطأ: ' + e.message,'error'); }
@@ -2981,8 +3057,8 @@ window._plPreview = function() {
   const mon = function(k){ return k === 12 ? 'سنة' : (k === 1 ? 'شهر' : k + ' شهر'); };
   const sm = document.getElementById('pl-sum-m'), sv = document.getElementById('pl-sum-v');
   const mp = n('pl-memberPrice'), mm = n('pl-memberMonths'), vp = n('pl-vendorPrice'), vm = n('pl-vendorMonths');
-  if (sm) sm.textContent = (mp ? mp + ' جنيه / ' + mon(mm) : 'مجاني') + per(mp, mm);
-  if (sv) sv.textContent = (vp ? vp + ' جنيه / ' + mon(vm) : 'مجاني') + per(vp, vm);
+  if (sm) sm.textContent = window._plPriceText(window._plCalc('member'));
+  if (sv) sv.textContent = window._plPriceText(window._plCalc('vendor'));
   document.querySelectorAll('.plc-quick').forEach(function(q){ const v = n(q.getAttribute('data-for')); q.querySelectorAll('button').forEach(function(b){ b.classList.toggle('on', parseInt((b.getAttribute('onclick').match(/,(\d+)\)/)||[])[1],10) === v); }); });
   const fill = function(kind, lim, freeM, unit) {
     const used = window._plCounts[kind] || 0, pct = lim > 0 ? Math.min(100, Math.round(used / lim * 100)) : 0;
@@ -2995,7 +3071,7 @@ window._plPreview = function() {
   fill('m', n('pl-founderMembers'), n('pl-founderMemberMonths'), 'عضو');
   fill('v', n('pl-founderVendors'), n('pl-founderVendorMonths'), 'تاجر');
   const pv = document.getElementById('pl-prev');
-  if (pv) pv.textContent = '💵 قيمة الاشتراك: ' + (mp || '—') + ' جنيه لمدة ' + (mm || 12) + ' شهر' + ((document.getElementById('pl-payInfo')||{}).value ? '\n' + document.getElementById('pl-payInfo').value : '');
+  if (pv) { var cm = window._plCalc('member'); pv.innerHTML = '<div class="pm-sum">💵 قيمة الاشتراك: <b>' + window._plPriceText(cm) + '</b></div>' + window._pmCards(window._pmGet('pl-pm')); }
 };
 window._subsTab = function(name, btn) {
   document.querySelectorAll('#page-subscriptions .sx-pane').forEach(function(p){ p.style.display = 'none'; });
@@ -3089,7 +3165,16 @@ window.approvePaymentProof = async function(id) {
   const acc = list.find(function(a){ return a.docId === x.docId; });
   if (!acc) { showToast('الحساب غير موجود','error'); return; }
   const p = await window._getPlans();
-  const months = x.kind === 'vendor' ? p.vendorMonths : p.memberMonths;
+  // r29: مدة التجديد حسب المبلغ المدفوع فعلاً (لا تُمنح المدة كاملة لمن دفع قيمة شهر) — والأدمن يؤكد أو يعدّل
+  const kk = x.kind === 'vendor' ? 'vendor' : 'member';
+  const planM = Math.max(1, parseInt(p[kk + 'Months'], 10) || 12), total = parseInt(p[kk + 'Price'], 10) || 0;
+  const monthly = p[kk + 'Mode'] === 'month' && p[kk + 'Monthly'] ? p[kk + 'Monthly'] : (total ? total / planM : 0);
+  const paid = parseFloat(x.amount) || 0;
+  let sug = planM; if (total && paid < total && monthly) sug = Math.max(1, Math.min(planM, Math.floor((paid + 0.5) / monthly)));
+  const ans = prompt('المبلغ المدفوع: ' + paid + ' جنيه — قيمة الخطة: ' + (total || 'مجانية') + ' جنيه لمدة ' + planM + ' شهر' + (monthly ? ' (≈ ' + Math.round(monthly) + ' شهرياً)' : '') + '\n\nعدد أشهر التجديد المستحقة:', String(sug));
+  if (ans === null) return;
+  const months = parseInt(String(ans).replace(/[٠-٩]/g, function(d){ return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); }), 10);
+  if (!(months >= 1 && months <= 36)) { showToast('⚠️ عدد أشهر غير صحيح (1 – 36)','error'); return; }
   const now = new Date(); const cur = window._tsDate(acc.subEnd);
   const base = (cur && cur > now) ? cur : now;
   const newEnd = window._addMonths(base, months);
@@ -3778,6 +3863,7 @@ window._stFillStoreInfo = function(){
   const s = window._stStoreInfo || {};
   [['st-si-name','name'],['st-si-phone','phone'],['st-si-addr','address'],['st-si-cr','cr'],['st-si-tax','tax'],['st-si-note','note'],['st-si-couriers','couriers']].forEach(function(p){ const el = document.getElementById(p[0]); if (el) el.value = s[p[1]] || ''; });
   const lw = document.getElementById('st-si-low'); if (lw) lw.value = s.lowStock != null ? s.lowStock : 2;
+  window._courRender();
 };
 window._stSetStatus = async function(id, st){
   const o = (window._stOrders || []).find(function(x){ return x.docId === id; }); if (!o) return;
@@ -4238,7 +4324,7 @@ window.loadMarketPage = async function(){
   const c = window._mkCfg; const s1 = document.getElementById('mk-slots'), s2 = document.getElementById('mk-days');
   if (s1) s1.value = c.adSlots != null ? c.adSlots : 2; if (s2) s2.value = c.adDays || 30;
   ['pExtra','pF7','pF15','pF30'].forEach(function(k){ const el = document.getElementById('mk-' + k); if (el) el.value = c[k] || ''; });
-  const pi = document.getElementById('mk-payInfo'); if (pi) pi.value = c.payInfo || '';
+  window._pmRender('mk-pm', Array.isArray(c.payMethods) && c.payMethods.length ? c.payMethods : window._pmFromText(c.payInfo));
   const dd = document.getElementById('mk-delDays'); if (dd) dd.value = c.delDays || 7;
   const ls = document.getElementById('mk-sweep-info'); if (ls) ls.textContent = c.lastSweep ? 'آخر تنظيف: ' + _mkDate(c.lastSweep) + ' — حُذف ' + (c.lastSweepDel || 0) + ' إعلان' : 'لم يتم التنظيف بعد';
   await window._mkLoad();
@@ -4431,11 +4517,11 @@ window._mkSaveSettings = async function(){
     const vis = !!(document.getElementById('mk-vis') || {}).checked;
     await _fsPatch('app_config','features', { market: on, marketVisitors: vis, updatedAt: new Date() });
     const pr = {}; ['pExtra','pF7','pF15','pF30'].forEach(function(k){ pr[k] = Math.max(0, Math.min(100000, parseInt((document.getElementById('mk-' + k) || {}).value) || 0)); });
-    const payInfo = String((document.getElementById('mk-payInfo') || {}).value || '').trim().slice(0, 400);
+    const payMethods = window._pmGet('mk-pm'); const payInfo = window._pmText(payMethods).slice(0, 400);
     const delDays = Math.max(3, Math.min(30, parseInt((document.getElementById('mk-delDays') || {}).value) || 7));
     const keep = {}; ['lastSweep','lastSweepDel'].forEach(function(k){ if (window._mkCfg && window._mkCfg[k] != null) keep[k] = window._mkCfg[k]; });
-    await _fsSet('app_config','market', Object.assign({ adSlots: slots, adDays: days, payInfo: payInfo, delDays: delDays, updatedAt: new Date() }, pr, keep));
-    window._mkCfg = Object.assign({ adSlots: slots, adDays: days, payInfo: payInfo, delDays: delDays }, pr, keep);
+    await _fsSet('app_config','market', Object.assign({ adSlots: slots, adDays: days, payInfo: payInfo, payMethods: payMethods, delDays: delDays, updatedAt: new Date() }, pr, keep));
+    window._mkCfg = Object.assign({ adSlots: slots, adDays: days, payInfo: payInfo, payMethods: payMethods, delDays: delDays }, pr, keep);
     try { await logActivity('إعدادات سوق السيارات', 'market', (on ? 'ظاهر' : 'مخفي') + ' · الزوار ' + (vis ? 'مفعّل' : 'مغلق') + ' · ' + slots + ' إعلان · ' + days + ' يوم'); } catch(_l) {}
     showToast('✅ تم حفظ إعدادات السوق', 'success');
     await window.loadMarketPage();
@@ -5560,6 +5646,26 @@ nav{position:relative;z-index:100;background:linear-gradient(180deg,rgba(18,16,1
   75% { transform: rotate(-15deg); }
 }
 </style>
+<style>
+/* r29: طرق الدفع / أسلوب التسعير / شركات الشحن */
+.pm-box{margin:6px 0 4px}.pm-rows{display:flex;flex-direction:column;gap:10px}
+.pm-row{background:rgba(255,255,255,.03);border:1px solid rgba(201,168,76,.22);border-radius:14px;padding:10px;display:flex;flex-direction:column;gap:8px}
+.pm-top{display:flex;gap:8px}.pm-top select{flex:1}
+.pm-row select,.pm-row input{width:100%;box-sizing:border-box;background:rgba(0,0,0,.25);border:1px solid rgba(201,168,76,.22);border-radius:10px;padding:10px 12px;color:#eee;font-family:Cairo,sans-serif;font-size:14px;outline:none}
+.pm-row select option{background:#15110a}
+.pm-del{flex:0 0 44px;border:1px solid rgba(231,76,60,.4);background:rgba(231,76,60,.1);border-radius:10px;cursor:pointer;font-size:16px}
+.pm-add{margin-top:10px;width:100%;border:1px dashed rgba(201,168,76,.45);background:rgba(201,168,76,.06);color:#E2C472;border-radius:12px;padding:11px;font-family:Cairo,sans-serif;font-weight:800;font-size:14px;cursor:pointer}
+.pm-card{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.04);border:1px solid rgba(201,168,76,.2);margin-top:8px}
+.pm-card i{font-style:normal;font-size:20px}.pm-card b{display:block;font-size:13px;color:#E2C472}.pm-card span{display:block;font-size:15px;color:#fff;font-weight:800;letter-spacing:.5px}.pm-card small{font-size:11.5px;color:#aaa}
+.pm-sum{font-size:13.5px;color:#ddd}.pm-sum b{color:#E2C472}.pm-empty{font-size:12.5px;color:#888;padding:8px 2px}
+.pl-mode{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:4px 0 10px}.pl-mode span{grid-column:1/-1;font-size:12px;color:#aaa}
+.pl-mode button{border:1px solid rgba(201,168,76,.25);background:transparent;color:#ccc;border-radius:11px;padding:8px 6px;font-family:Cairo,sans-serif;font-weight:800;font-size:12.5px;cursor:pointer}
+.pl-mode button.on{background:linear-gradient(135deg,#B08030,#E2C472);color:#111;border-color:transparent}
+.cour-in{display:flex;gap:8px}.cour-in input{flex:1}.cour-in button{flex:0 0 auto;border:none;border-radius:12px;padding:0 16px;background:linear-gradient(135deg,#B08030,#E2C472);color:#111;font-family:Cairo,sans-serif;font-weight:900;cursor:pointer}
+.cour-list{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 4px}
+.cour-chip{display:inline-flex;align-items:center;gap:6px;padding:6px 6px 6px 12px;border-radius:20px;background:rgba(201,168,76,.1);border:1px solid rgba(201,168,76,.3);color:#eee;font-size:13px;font-weight:700}
+.cour-chip button{width:22px;height:22px;border-radius:50%;border:none;background:rgba(231,76,60,.25);color:#ffb3a8;cursor:pointer;font-size:11px;line-height:22px;padding:0}
+</style>
 </head>
 <body>
 <div class="glow-circle glow-1"></div>
@@ -5714,7 +5820,7 @@ nav{position:relative;z-index:100;background:linear-gradient(180deg,rgba(18,16,1
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r28 · 2026-12-16</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r29 · 2026-12-16</div>
         </div>
 
         <div class="dv-sec">
@@ -6434,8 +6540,8 @@ select.dv-input{background:#17121f;}
             <div class="plc-t" style="margin:14px 2px 6px;font-size:14px">💎 أسعار الباقات المدفوعة (ج.م — اتركها 0 لإخفاء الباقة)</div>
             <div class="plc-row"><div><label>➕ إعلان إضافي</label><input id="mk-pExtra" class="pl-pay" type="number" min="0" inputmode="numeric"></div><div><label>⭐ مميز — أسبوع</label><input id="mk-pF7" class="pl-pay" type="number" min="0" inputmode="numeric"></div></div>
             <div class="plc-row"><div><label>⭐ مميز — 15 يوماً</label><input id="mk-pF15" class="pl-pay" type="number" min="0" inputmode="numeric"></div><div><label>⭐ مميز — شهر</label><input id="mk-pF30" class="pl-pay" type="number" min="0" inputmode="numeric"></div></div>
-            <label style="display:block;margin:8px 2px 4px">بيانات الدفع التي تظهر للعضو (أرقام إنستاباي / فودافون كاش)</label>
-            <textarea id="mk-payInfo" class="pl-pay" rows="3" maxlength="400" placeholder="مثال: إنستاباي: name@instapay — فودافون كاش: 010xxxxxxxx"></textarea>
+            <label style="display:block;margin:8px 2px 4px">طرق الدفع لباقات السوق (كل طريقة في خانة مستقلة)</label>
+            <div id="mk-pm" class="pm-box"></div>
             <div class="plc-t" style="margin:14px 2px 6px;font-size:14px">🧹 التنظيف التلقائي الأسبوعي</div>
             <div class="plc-row"><div><label>حذف الإعلان المنتهي / المُباع / المرفوض بعد (أيام)</label><input id="mk-delDays" class="pl-pay" type="number" min="3" max="30" inputmode="numeric"></div><div style="display:flex;align-items:flex-end"><button class="btn btn-view" style="width:100%" onclick="window._mkSweepNow()">🧹 تنظيف الآن</button></div></div>
             <div class="st-mute" id="mk-sweep-info" style="margin:4px 2px"></div>
@@ -6504,7 +6610,7 @@ select.dv-input{background:#17121f;}
             <div class="plc-row"><div><label>العنوان</label><input id="st-si-addr" class="pl-pay" maxlength="200"></div><div><label>الرقم الضريبي</label><input id="st-si-tax" class="pl-pay" maxlength="40" dir="ltr" placeholder="اختياري"></div></div>
             <label>ملاحظة أسفل البيان (اختياري)</label><input id="st-si-note" class="pl-pay" maxlength="300" placeholder="مثال: الأسعار شاملة الضريبة">
             <label>حد التنبيه الافتراضي لانخفاض المخزون</label><input id="st-si-low" class="pl-pay" type="number" min="0" inputmode="numeric" placeholder="2">
-            <label>شركات الشحن (كل شركة في سطر)</label><textarea id="st-si-couriers" class="pl-pay" rows="3" maxlength="600" placeholder="بوسطة&#10;أرامكس&#10;مندوب المتجر"></textarea>
+            <label>شركات الشحن</label><div class="cour-in"><input id="st-cour-in" class="pl-pay" maxlength="40" placeholder="اسم الشركة — مثال: بوسطة" onkeydown="if(event.key==='Enter'){event.preventDefault();window._courAdd();}"><button type="button" onclick="window._courAdd()">➕ إضافة</button></div><div id="st-cour-list" class="cour-list"></div><input type="hidden" id="st-si-couriers">
             <button class="btn btn-approve" style="width:100%;margin-top:10px;min-height:44px" onclick="window._stSaveStoreInfo()">💾 حفظ بيانات المتجر</button>
           </div>
         </div>
@@ -6568,8 +6674,9 @@ select.dv-input{background:#17121f;}
           <!-- r13.1: خطة الأعضاء -->
           <div class="plc">
             <div class="plc-head"><div class="plc-ic">👤</div><div><div class="plc-t">اشتراك الأعضاء</div><div class="plc-s" id="pl-sum-m">—</div></div></div>
+            <div class="pl-mode" data-k="member"><span>طريقة التسعير:</span><button type="button" data-m="total" class="on" onclick="window._plSetMode('member','total')">📦 سعر المدة كاملة</button><button type="button" data-m="month" onclick="window._plSetMode('member','month')">📅 سعر الشهر</button></div>
             <div class="plc-row">
-              <div class="pf"><span class="pf-l">السعر</span><div class="pf-box"><input id="pl-memberPrice" type="number" min="0" inputmode="numeric" oninput="window._plPreview()"><em>جنيه</em></div></div>
+              <div class="pf"><span class="pf-l" id="pl-memberPrice-l">سعر المدة كاملة</span><div class="pf-box"><input id="pl-memberPrice" type="number" min="0" inputmode="numeric" oninput="window._plPreview()"><em>جنيه</em></div></div>
               <div class="pf"><span class="pf-l">المدة</span><div class="pf-box"><input id="pl-memberMonths" type="number" min="1" inputmode="numeric" oninput="window._plPreview()"><em>شهر</em></div></div>
             </div>
             <div class="plc-quick" data-for="pl-memberMonths"><button type="button" onclick="window._plSet('pl-memberMonths',1)">شهر</button><button type="button" onclick="window._plSet('pl-memberMonths',3)">3 أشهر</button><button type="button" onclick="window._plSet('pl-memberMonths',6)">6 أشهر</button><button type="button" onclick="window._plSet('pl-memberMonths',12)">سنة</button></div>
@@ -6587,8 +6694,9 @@ select.dv-input{background:#17121f;}
           <!-- r13.1: خطة التجار -->
           <div class="plc">
             <div class="plc-head"><div class="plc-ic">🏪</div><div><div class="plc-t">اشتراك التجار</div><div class="plc-s" id="pl-sum-v">—</div></div></div>
+            <div class="pl-mode" data-k="vendor"><span>طريقة التسعير:</span><button type="button" data-m="total" class="on" onclick="window._plSetMode('vendor','total')">📦 سعر المدة كاملة</button><button type="button" data-m="month" onclick="window._plSetMode('vendor','month')">📅 سعر الشهر</button></div>
             <div class="plc-row">
-              <div class="pf"><span class="pf-l">السعر</span><div class="pf-box"><input id="pl-vendorPrice" type="number" min="0" inputmode="numeric" oninput="window._plPreview()"><em>جنيه</em></div></div>
+              <div class="pf"><span class="pf-l" id="pl-vendorPrice-l">سعر المدة كاملة</span><div class="pf-box"><input id="pl-vendorPrice" type="number" min="0" inputmode="numeric" oninput="window._plPreview()"><em>جنيه</em></div></div>
               <div class="pf"><span class="pf-l">المدة</span><div class="pf-box"><input id="pl-vendorMonths" type="number" min="1" inputmode="numeric" oninput="window._plPreview()"><em>شهر</em></div></div>
             </div>
             <div class="plc-quick" data-for="pl-vendorMonths"><button type="button" onclick="window._plSet('pl-vendorMonths',1)">شهر</button><button type="button" onclick="window._plSet('pl-vendorMonths',3)">3 أشهر</button><button type="button" onclick="window._plSet('pl-vendorMonths',6)">6 أشهر</button><button type="button" onclick="window._plSet('pl-vendorMonths',12)">سنة</button></div>
@@ -6605,8 +6713,8 @@ select.dv-input{background:#17121f;}
 
           <!-- r13.1: بيانات الدفع -->
           <div class="plc">
-            <div class="plc-head"><div class="plc-ic">💵</div><div><div class="plc-t">بيانات الدفع</div><div class="plc-s">تظهر للأعضاء والتجار عند التجديد</div></div></div>
-            <textarea id="pl-payInfo" class="pl-pay" rows="3" maxlength="500" placeholder="مثال:&#10;InstaPay: 01xxxxxxxxx — باسم ...&#10;فودافون كاش: 01xxxxxxxxx" oninput="window._plPreview()"></textarea>
+            <div class="plc-head"><div class="plc-ic">💵</div><div><div class="plc-t">طرق الدفع</div><div class="plc-s">كل طريقة في خانة مستقلة — تظهر للأعضاء والتجار عند التجديد وفي طلبات المتجر</div></div></div>
+            <div id="pl-pm" class="pm-box"></div>
             <div class="pl-prev-t">معاينة كما تظهر للعضو:</div>
             <div class="pl-prev" id="pl-prev"></div>
           </div>

@@ -704,3 +704,25 @@ Constraint unchanged: Firebase Spark only, no paid services, no Cloud Functions.
   - `#mkt-pub-btn` becomes a card (pb-ic / pb-tx / pb-go), set in `_mktInitTab`.
   - Verify card uses mc-ico, mc-title, mc-desc and mc-hint.
 - Tests: /tmp/vt/calc.py, ui28.py, pub.py.
+
+### r29 (2026-12-16) — plate boxes, license picker, payment methods, pricing mode, couriers (no rules change)
+- **Plate (apply):**
+  - `window._plateInit(id)` turns `#reg-plate` and `#msettings-newplate` into hidden inputs plus a plate widget: 4 letter boxes on the right and 4 digit boxes on the left, with a blue مصر/EGYPT band.
+  - Boxes are optional up to 4+4. Supports auto-advance, backspace-back and paste-parse.
+  - Stored format is unchanged: «أ ب ج 1234» (Western digits). `_plateOk` requires at least 1 letter and 1 digit; `_plateClear`.
+- **License picker:**
+  - The file input no longer overlays the area; the old «حذف» button inside it had been opening the picker.
+  - Hidden `#lic-file` and `#lic-cam` (capture) are opened by `_licPick(cam)`, with buttons «📷 تصوير الرخصة» / «🖼️ اختيار من المعرض».
+  - Instant preview via objectURL, then canvas downscale to 1400 px JPEG 0.8, with `#lic-status` wait/ok/bad. Submit blocks while processing.
+  - Accepts files up to 25 MB. Submit compresses to 1100 px (falls back to 800 if over 850 KB; it was 400 px before).
+- **Payment methods:**
+  - `plans.payMethods` = [{t: instapay|vodafone|etisalat|orange|we|bank|other, v, n}] (max 8). The `plans.payInfo` text is still derived for compatibility.
+  - Admin widget `_pmRender/_pmAdd/_pmGet` (ids `pl-pm`, `mk-pm`). Legacy `payInfo` lines migrate to type 'other'.
+  - Member and vendor show cards with per-number copy: `_pmCardsHtml`, `_planPriceHtml`, `_pmFillMethods` (plain script in apply; head script in vendor). Store awaiting_payment and market packages use the cards too.
+  - The market select still uses instapay/vodafone only, because the rules restrict `market_pay.method`.
+- **Pricing mode:**
+  - `plans.{member,vendor}Mode` 'total'|'month' and `{k}Monthly`. `{k}Price` is ALWAYS stored as the total for `{k}Months`, so existing consumers are unchanged.
+  - Admin toggle `_plSetMode` converts the value; summary via `_plCalc`/`_plPriceText`.
+  - **Bug fixed:** `approvePaymentProof` used to grant the full plan months whatever was paid. It now suggests months = floor(paid / monthly) capped at plan months, in a prompt the admin can edit (1–36).
+- **Couriers:** `#st-cour-in` + «➕ إضافة» (Enter also adds) + chips with ✕. Hidden `#st-si-couriers` keeps the newline storage. `_courRender`/`_courAdd`/`_courDel`; duplicates and a max of 15 are blocked.
+- Tests: /tmp/vt/plate.py, adm29.py, paydisp.py.

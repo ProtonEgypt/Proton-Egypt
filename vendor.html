@@ -355,6 +355,44 @@ body .manual-input{text-align:center;font-size:17px;letter-spacing:2px;min-heigh
 @media (max-width:360px){body .tabs-wrap.tabs-grid:not(.mdash-tabs) .tab-btn .tb-tx,body .nav-tabs .nav-tab-btn .tb-tx{font-size:10.5px}}
 body .nav-tabs{grid-template-columns:repeat(3,minmax(0,1fr));max-width:none}
 </style>
+<script>
+// ══ r29: عرض طرق الدفع كبطاقات مستقلة (مع نسخ كل رقم) + قيمة الاشتراك بالشهر والمدة ══
+window._PM_T = { instapay:['⚡','InstaPay'], vodafone:['🔴','فودافون كاش'], etisalat:['🟢','اتصالات كاش'], orange:['🟠','أورنج كاش'], we:['🟣','WE Pay'], bank:['🏦','تحويل بنكي'], other:['💳','أخرى'] };
+window._pmEsc = function(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); };
+window._pmCardsHtml = function(list, text){
+  if (!(list && list.length)) return text ? '<div style="white-space:pre-line">' + window._pmEsc(text) + '</div>' : '';
+  return list.map(function(m, i){ var T = window._PM_T[m.t] || window._PM_T.other;
+    return '<div class="pmc"><i>' + T[0] + '</i><div class="pmc-d"><b>' + T[1] + '</b><span dir="' + (m.t === 'other' ? 'rtl' : 'ltr') + '">' + window._pmEsc(m.v) + '</span>' + (m.n ? '<small>باسم ' + window._pmEsc(m.n) + '</small>' : '') + '</div>'
+      + '<button type="button" class="pmc-cp" onclick="window._pmCopy(this)" data-v="' + window._pmEsc(m.v) + '">📋 نسخ</button></div>'; }).join('');
+};
+window._pmCopy = function(b){
+  var v = b.getAttribute('data-v') || ''; var ok = function(){ var o = b.textContent; b.textContent = '✅ تم'; setTimeout(function(){ b.textContent = o; }, 1400); };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(v).then(ok).catch(function(){});
+  else { try { var ta = document.createElement('textarea'); ta.value = v; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); ok(); } catch(e) {} }
+};
+window._planPriceHtml = function(p, k){
+  var total = parseInt(p[k + 'Price'], 10) || 0, mo = Math.max(1, parseInt(p[k + 'Months'], 10) || 12);
+  var monthly = p[k + 'Mode'] === 'month' && p[k + 'Monthly'] ? p[k + 'Monthly'] : Math.round(total / mo * 10) / 10;
+  if (!total) return '<div class="pmc-sum">💵 قيمة الاشتراك: تواصل مع الإدارة</div>';
+  var mon = mo === 12 ? 'سنة' : (mo === 1 ? 'شهر' : mo + ' أشهر');
+  return '<div class="pmc-sum">💵 قيمة الاشتراك: <b>' + total.toLocaleString('ar-EG') + ' جنيه</b> لمدة ' + mon
+    + (mo > 1 ? '<small>≈ ' + monthly.toLocaleString('ar-EG') + ' جنيه شهرياً' + (p[k + 'Mode'] === 'month' ? ' — يمكنك الدفع لعدد أشهر أقل وتُحسب المدة حسب المبلغ' : '') + '</small>' : '') + '</div>';
+};
+window._pmFillMethods = function(sel, list){
+  if (!sel || !(list && list.length)) return;
+  var seen = {}, opts = list.map(function(m){ var T = window._PM_T[m.t] || window._PM_T.other; var lbl = m.t === 'other' ? 'أخرى' : T[1]; if (seen[lbl]) return ''; seen[lbl] = 1; return '<option value="' + window._pmEsc(T[1] === 'أخرى' ? 'أخرى' : T[1]) + '">' + T[0] + ' ' + T[1] + '</option>'; }).join('');
+  if (!seen['أخرى']) opts += '<option value="أخرى">💳 أخرى</option>';
+  sel.innerHTML = opts;
+};
+</script>
+<style>
+/* r29: بطاقات طرق الدفع */
+.pmc-sum{font-size:13.5px;color:var(--text,#ddd);margin-bottom:8px;line-height:1.8}.pmc-sum b{color:#E2C472}.pmc-sum small{display:block;font-size:11.5px;color:rgba(255,255,255,.5)}
+.pmc{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;background:rgba(0,0,0,.25);border:1px solid rgba(201,168,76,.22);margin-top:8px;white-space:normal}
+.pmc i{font-style:normal;font-size:20px;flex:0 0 auto}.pmc-d{flex:1;min-width:0;line-height:1.5}.pmc-d b{display:block;font-size:12.5px;color:#E2C472}
+.pmc-d span{display:block;font-size:15px;color:#fff;font-weight:800;letter-spacing:.4px;word-break:break-all}.pmc-d small{font-size:11.5px;color:#aaa}
+.pmc-cp{flex:0 0 auto;border:1px solid rgba(201,168,76,.35);background:rgba(201,168,76,.08);color:#E2C472;border-radius:10px;padding:6px 10px;font-family:Cairo,sans-serif;font-size:12px;font-weight:800;cursor:pointer}
+</style>
 </head>
 <body>
 <div class="glow g1"></div>
@@ -1351,7 +1389,8 @@ async function loadVendorSub() {
   else stEl.innerHTML = _vHero({ tone: _vendor.founder ? 'found' : 'ok', icon: _vendor.founder ? '⭐' : '✅', title:'اشتراك المتجر ساري', sub:'متبقٍ ' + days + ' يوم — حتى ' + lbl, pct:pct, start:st, end:end });
   const showPay = days <= 30 || _vendor.plan === 'unpaid';
   document.getElementById('vsub-pay').style.display = showPay ? 'block' : 'none';
-  if (showPay) document.getElementById('vsub-payinfo').textContent = '💵 قيمة الاشتراك: ' + (p.vendorPrice || '—') + ' جنيه لمدة ' + (p.vendorMonths || 12) + ' شهر' + (p.payInfo ? '\n' + p.payInfo : '');
+  if (showPay) { document.getElementById('vsub-payinfo').innerHTML = window._planPriceHtml(p, 'vendor') + window._pmCardsHtml(p.payMethods, p.payInfo); window._pmFillMethods(document.getElementById('vsub-method'), p.payMethods);
+    var va = document.getElementById('vsub-amount'); if (va && p.vendorPrice) va.placeholder = String(p.vendorPrice); }
   try {
     const hs = await _fbGetDocs(_fbQuery(_fbCollection(db,'payment_proofs'), _fbWhere('kind','==','vendor'), _fbWhere('docId','==',_vendor.docId)));
     const rows = []; hs.forEach(function(d){ rows.push(d.data()); });
