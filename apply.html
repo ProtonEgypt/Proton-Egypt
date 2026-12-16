@@ -245,6 +245,8 @@ window.submitApplication=async function(){
   if(document.getElementById('lic-status')&&/wait/.test(document.getElementById('lic-status').className)){showError('⏳ انتظر لحظة حتى يكتمل تجهيز صورة الرخصة');return;}
   if(!window._licenseBase64){showError('صورة الرخصة إلزامية — يرجى رفع صورة واضحة');document.getElementById('license-required-msg').style.display='block';return;}
   setLoading(true);
+  let _pk = '', _pHeld = false;
+  const _plateRelease = async function(){ if (_pHeld && _pk) { _pHeld = false; try { await deleteDoc(doc(db,'plate_index',_pk)); } catch(_pr) {} } };
   try{
     const _v3 = await _rulesV3();
     if(!_v3){
@@ -257,8 +259,19 @@ window.submitApplication=async function(){
       // r15: رقم محظور نهائياً لا يسجّل مرة أخرى (والقواعد تمنعه أيضاً عند إنشاء phone_index)
       let _ban=false; try{ const _bk=_phoneKey(phone).slice(-10); if(_bk.length>=7){ const _b=await getDoc(doc(db,'banned_phones',_bk)); _ban=_b.exists(); } }catch(_bp){}
       if(_ban){showError('لا يمكن التسجيل بهذا الرقم — مسجل مسبقاً أو غير مسموح به. للاستفسار تواصل مع الإدارة');setLoading(false);return;}
+      // r41: رقم اللوحة لحساب واحد فقط — فحص ثم حجز (القواعد تمنع حجز لوحة محجوزة)
+      _pk = window._plateKey(plate);
+      if (_pk) {
+        let _pOn = true, _pTaken = false;
+        try { const _ps = await getDoc(doc(db,'plate_index',_pk)); _pTaken = _ps.exists(); } catch(_pg) { _pOn = false; }
+        if (_pTaken) { setLoading(false); window._plateTakenBox(plate, { name:name, phone:phone }); return; }
+        if (_pOn) {
+          try { await setDoc(doc(db,'plate_index',_pk),{kind:'member',uid:_auth.currentUser.uid,mdoc:'',at:serverTimestamp()}); _pHeld = true; }
+          catch(_pc) { if(_isPermErr(_pc)){ setLoading(false); window._plateTakenBox(plate, { name:name, phone:phone }); return; } }
+        }
+      }
       try { await setDoc(doc(db,'phone_index',_phoneKey(phone)),{kind:'member',at:serverTimestamp()}); }
-      catch(_pi){ if(_isPermErr(_pi)){showError('لا يمكن التسجيل بهذا الرقم — مسجل مسبقاً أو غير مسموح به. للاستفسار تواصل مع الإدارة');setLoading(false);return;} throw _pi; }
+      catch(_pi){ await _plateRelease(); if(_isPermErr(_pi)){showError('لا يمكن التسجيل بهذا الرقم — مسجل مسبقاً أو غير مسموح به. للاستفسار تواصل مع الإدارة');setLoading(false);return;} throw _pi; }
     }
     let licenseData=await window._peFit(window._licenseBase64,[1200,1000,850,700,600],250000); if(!licenseData) licenseData=await compressImage(window._licenseBase64,700);
     const _rb=crypto.getRandomValues(new Uint8Array(8)), _ra='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -266,7 +279,9 @@ window.submitApplication=async function(){
     const _v2 = await _rulesV2();
     const _mData = {id:'',reqRef,name,phone,model,year,plate,status:'pending',source:'member-form',createdAt:serverTimestamp(),date:new Date().toISOString().split('T')[0]};
     if(!_v2) _mData.licenseData = licenseData; // القواعد القديمة فقط
-    const _mRef = await addDoc(collection(db,'members'),_mData);
+    let _mRef;
+    try { _mRef = await addDoc(collection(db,'members'),_mData); } catch(_ma) { await _plateRelease(); throw _ma; }
+    if (_pHeld) { for (let _t=0; _t<2; _t++) { try { await updateDoc(doc(db,'plate_index',_pk),{mdoc:_mRef.id}); break; } catch(_pu) {} } }
     if(_v2){
       // صورة الرخصة في مجموعة خاصة لا يقرؤها إلا الأدمن
       for(let _t=0;_t<2;_t++){ try{ await setDoc(doc(db,'member_private',_mRef.id),{licenseData:licenseData,createdAt:serverTimestamp()}); break; }catch(_pe){} }
@@ -1337,6 +1352,15 @@ window.requestMemberDataChange = async function() {
     if (newModel) pending.model = newModel;
     if (newPlate) pending.plate = newPlate;
     if (newYear)  pending.year  = newYear;
+    if (newPlate) {
+      const _npk = window._plateKey(newPlate);
+      if (_npk && _npk !== window._plateKey(m.plate || '')) {
+        try {
+          const _ps = await getDoc(doc(db,'plate_index',_npk));
+          if (_ps.exists() && _ps.data().mdoc !== m.docId) { errEl.textContent = '⚠️ رقم اللوحة هذا مسجل من قبل في حساب آخر — لا يمكن استخدامه. تواصل مع الأدمن لحل المشكلة'; errEl.classList.add('show'); window._plateTakenBox(newPlate, { name:m.name, phone:m.phone, pid:m.id }); return; }
+        } catch(_pg) {}
+      }
+    }
     if (newLic) {
       try { await setDoc(doc(db,'member_lic_req',m.docId), { licenseData: newLic, createdAt: serverTimestamp() }); pending.license = true; }
       catch(le) {
@@ -5363,8 +5387,55 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
     if (old) fillFrom(w, old);
   };
   window._plateOk = function(id){ var h = document.getElementById(id); var v = h ? h.value : ''; return /[ء-ي]/.test(v) && /[0-9]/.test(v); };
+  // r41: مفتاح موحّد للّوحة (يتجاهل الفروق: أ/ا، ى/ي، ة/ه، الأرقام العربية، المسافات، الأصفار في البداية)
+  window._plateKey = function(s){
+    var L = '', D = '', M = { 'أ':'ا','إ':'ا','آ':'ا','ٱ':'ا','ى':'ي','ئ':'ي','ة':'ه','ؤ':'و' };
+    String(s || '').split('').forEach(function(ch){
+      var i = '٠١٢٣٤٥٦٧٨٩'.indexOf(ch); if (i < 0) i = '۰۱۲۳۴۵۶۷۸۹'.indexOf(ch);
+      if (i >= 0) { D += i; return; } if (/[0-9]/.test(ch)) { D += ch; return; }
+      var c = M[ch] || ch; if (/^[ء-ي]$/.test(c)) L += c;
+    });
+    D = D.replace(/^0+/, '');
+    return (L && D) ? (L + '_' + D) : '';
+  };
+  window._plateTakenBox = function(plate, who){
+    var o = document.getElementById('plate-taken-box'); if (o) o.remove();
+    who = who || {};
+    o = document.createElement('div'); o.id = 'plate-taken-box';
+    o.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.78);display:flex;align-items:center;justify-content:center;padding:18px;direction:rtl;font-family:Cairo,sans-serif';
+    var bs = 'display:block;width:100%;padding:12px;border-radius:12px;font-family:Cairo,sans-serif;font-size:14px;font-weight:800;cursor:pointer;margin-top:8px';
+    o.innerHTML = '<div style="max-width:380px;width:100%;background:#1a1410;border:1px solid rgba(229,115,115,.55);border-radius:18px;padding:20px;text-align:center;color:#EDE0C4">'
+      + '<div style="font-size:40px;line-height:1">🚫</div>'
+      + '<div style="font-size:16px;font-weight:900;color:#ff8a80;margin:8px 0 6px">رقم اللوحة مسجل من قبل</div>'
+      + '<div id="ptb-plate" style="display:inline-block;direction:rtl;background:#fff;color:#111;border-radius:8px;padding:4px 14px;font-weight:900;font-size:16px;margin:4px 0 10px;border-top:5px solid #1f6fd1"></div>'
+      + '<div style="font-size:13px;line-height:1.9;color:rgba(237,224,196,.85)">هذه اللوحة مسجلة بالفعل في حساب آخر، ولا يمكن تسجيل نفس اللوحة في أكثر من حساب أو برقم هاتف آخر.<br>إذا كانت السيارة ملكك أو انتقلت ملكيتها إليك، <b style="color:#E2C472">تواصل مع الأدمن لحل المشكلة</b>.</div>'
+      + '<button type="button" id="ptb-wa" style="' + bs + ';border:1px solid rgba(37,211,102,.5);background:rgba(37,211,102,.12);color:#5ee08f">💬 تواصل مع الأدمن (واتساب)</button>'
+      + '<button type="button" id="ptb-x" style="' + bs + ';border:1px solid rgba(255,255,255,.18);background:transparent;color:#ccc">إغلاق</button></div>';
+    document.body.appendChild(o);
+    document.getElementById('ptb-plate').textContent = plate;
+    document.getElementById('ptb-x').onclick = function(){ o.remove(); };
+    o.addEventListener('click', function(e){ if (e.target === o) o.remove(); });
+    document.getElementById('ptb-wa').onclick = async function(){
+      var n = ''; try { n = typeof window._getAdminWhats === 'function' ? await window._getAdminWhats() : ''; } catch(e) {}
+      n = String(n || '').replace(/\D/g, '');
+      if (n.length < 8) { window.alert('رقم واتساب الإدارة غير متاح حالياً — تواصل عبر جروب المجموعة'); return; }
+      if (n.charAt(0) === '0') n = '2' + n;
+      var msg = 'مرحباً، أحاول ' + (who.pid ? 'تعديل لوحة سيارتي في حسابي ' + who.pid : 'التسجيل') + ' في Proton Egypt Official Group، لكن رقم اللوحة «' + plate + '» يظهر أنه مسجل من قبل.'
+        + (who.name ? '\nالاسم: ' + who.name : '') + (who.phone ? '\nالهاتف: ' + who.phone : '') + '\nأرجو المساعدة في حل المشكلة.';
+      window.open('https://wa.me/' + n + '?text=' + encodeURIComponent(msg), '_blank', 'noopener');
+    };
+  };
   window._plateClear = function(id){ var w = document.querySelector('.plate[data-for="' + id + '"]'); if (!w) return; boxes(w).forEach(function(b){ b.value = ''; }); sync(w); };
-  function boot(){ window._plateInit('reg-plate'); window._plateInit('msettings-newplate', { hint: 'اتركها فارغة إن لم ترد تغيير اللوحة — حتى 4 حروف و 4 أرقام' }); }
+  function note(id, txt){
+    var w = document.querySelector('.plate[data-for="' + id + '"]'); if (!w || document.getElementById(id + '-pnote')) return;
+    var h = w.nextSibling && w.nextSibling.className === 'plate-hint' ? w.nextSibling : w;
+    var n = document.createElement('div'); n.id = id + '-pnote';
+    n.style.cssText = 'margin:8px 0 4px;padding:9px 11px;border-radius:10px;background:rgba(201,168,76,.08);border:1px solid rgba(201,168,76,.3);color:#E2C472;font-size:12px;line-height:1.8;text-align:right';
+    n.textContent = txt; h.parentNode.insertBefore(n, h.nextSibling);
+  }
+  function boot(){ window._plateInit('reg-plate'); window._plateInit('msettings-newplate', { hint: 'اتركها فارغة إن لم ترد تغيير اللوحة — حتى 4 حروف و 4 أرقام' });
+    note('reg-plate', '🔒 تنبيه مهم: رقم اللوحة يُسجَّل لحساب واحد فقط، ولا يمكن تسجيله مرة أخرى بحساب جديد أو برقم هاتف آخر. اكتبه بدقة كما هو في رخصة السيارة.');
+    note('msettings-newplate', '🔒 لا يمكن استخدام لوحة مسجلة في حساب آخر. عند موافقة الأدمن تنتقل اللوحة الجديدة لحسابك.'); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })();
 

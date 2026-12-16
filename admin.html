@@ -1073,7 +1073,7 @@ async function executeFactoryReset() {
   const collections = ['notifications','sessions','offer_requests','offers','ratings','payment_proof_images','payment_proofs',
     'store_orders','reports','ban_appeals','banned_phones','card_tokens','public_cards','request_status','phone_index',
     'member_private','member_secrets','vendor_secrets','members','vendors','counters','fcm_tokens','activity_log','store_stock_moves',
-    'market_photos','market_details','market_private','market_negs','market_daily','market_trust','market_pay_img','market_pay','market_vlink','market_visitors','market_ads','member_maint','member_lic_req','offer_images']
+    'market_photos','market_details','market_private','market_negs','market_daily','market_trust','market_pay_img','market_pay','market_vlink','market_visitors','market_ads','member_maint','member_lic_req','offer_images','plate_index']
     .concat(keepStore ? [] : ['store_item_images','store_item_costs','store_items']);
   const log = []; let total = 0, failed = 0;
   for(const col of collections) {
@@ -1108,7 +1108,7 @@ async function executeFactoryReset() {
 // r30.4: النسخة الاحتياطية (الإصدار 2) — كل بيانات التطبيق بما فيها الصور والمتجر والسوق والزوار والصيانة.
 // معرّف المستند يُحفظ في _id منفصلاً (لأن بعض المستندات فيها حقل اسمه docId مثل مستندات الدفع).
 // لا تُنسخ: الجلسات ورموز الإشعارات (مرتبطة بالجهاز) وحسابات الإدارة.
-window._BK_COLS = ['app_config','settings','counters','members','member_secrets','member_private','member_maint','member_lic_req','vendors','vendor_secrets',
+window._BK_COLS = ['app_config','settings','counters','members','member_secrets','member_private','member_maint','member_lic_req','plate_index','vendors','vendor_secrets',
   'offers','offer_images','offer_requests','ratings','notifications','public_cards','card_tokens','request_status','phone_index','reports','banned_phones','ban_appeals',
   'payment_proofs','payment_proof_images','activity_log',
   'store_items','store_item_images','store_item_costs','store_orders','store_stock_moves',
@@ -1591,6 +1591,7 @@ async function loadAll(mode) {
       renderPendingOffers();
       updateStats();
       _LT.at = _t0;
+      if (window._currentRole === 'admin') setTimeout(function(){ try { window._plateSync(false); } catch(_ps) {} }, 1500);
       // r25: التنظيف الأسبوعي للسوق (في الخلفية — يتحقق بنفسه من مرور أسبوع)
       if (window._currentRole === 'admin' && !window._mkSweepTried) { window._mkSweepTried = true; setTimeout(function(){ try { window._mkSweep && window._mkSweep(false).then(function(r){ if (r && (r.del || r.warn)) showToast('🧹 تنظيف السوق: حُذف ' + r.del + ' إعلان منتهٍ · نُبّه ' + r.warn, 'success'); }).catch(function(){}); } catch(_sw) {} }, 6000); }
     } catch(e) { showToast(t('error')+': '+e.message,'error'); }
@@ -2246,8 +2247,17 @@ window.approveMemberDataChange = async function(docId) {
         mData.licenseData = lr.licenseData; mData._licNone = 0;
         try { await _fsDelete('member_lic_req', docId); } catch(_d) {}
       }
+      let _oldPk = '', _newPk = '';
+      if (pc.plate) {
+        const _pErr = await _plateCheckFor(pc.plate, docId);
+        if (_pErr) { showToast(_pErr, 'error'); showLoading(false); return; }
+        _oldPk = window._plateKey(mData.plate || ''); _newPk = window._plateKey(pc.plate);
+        if (_newPk) await _plateHold(_newPk, docId);
+        pc.plateFree = false;
+      }
       const updates = { ...pc, changeStatus: 'approved', pendingChanges: {} };
       await _fsPatch('members',docId, updates);
+      if (_oldPk && _oldPk !== _newPk) { try { const _od = await _plateGet(_oldPk); if (_od && _od.mdoc === docId) await _plateDrop(_oldPk); } catch(_pd) {} }
       await logActivity('قبول تعديل بيانات', mData.id, 'تم قبول التعديل');
       // ── إشعار Firestore للعضو ──
       try {
@@ -2662,12 +2672,117 @@ window.viewRequest = function(docId) {
 }
 window.approveMember = approveMember;
 
+// ── r41: فهرس اللوحات — كل لوحة لحساب واحد فقط ─────────────────────
+window._plateKey = window._plateKey || function(s){
+  var L = '', D = '', M = { 'أ':'ا','إ':'ا','آ':'ا','ٱ':'ا','ى':'ي','ئ':'ي','ة':'ه','ؤ':'و' };
+  String(s || '').split('').forEach(function(ch){
+    var i = '٠١٢٣٤٥٦٧٨٩'.indexOf(ch); if (i < 0) i = '۰۱۲۳۴۵۶۷۸۹'.indexOf(ch);
+    if (i >= 0) { D += i; return; } if (/[0-9]/.test(ch)) { D += ch; return; }
+    var c = M[ch] || ch; if (/^[ء-ي]$/.test(c)) L += c;
+  });
+  D = D.replace(/^0+/, '');
+  return (L && D) ? (L + '_' + D) : '';
+};
+function _pkDec(id){ try { return decodeURIComponent(id); } catch(e) { return id; } }
+async function _plateGet(k){ if (!k) return null; try { return await _fsGetDocRaw('plate_index', encodeURIComponent(k), true); } catch(e) { return undefined; } }
+async function _plateHold(k, mdoc){ if (!k) return; await _fsSet('plate_index', encodeURIComponent(k), { kind:'member', uid:'admin', mdoc: mdoc, at: new Date() }); if (window._plateIdx) window._plateIdx[k] = { mdoc: mdoc }; }
+async function _plateDrop(k){ if (!k) return; await _fsDelete('plate_index', encodeURIComponent(k)); if (window._plateIdx) delete window._plateIdx[k]; }
+// تحرير لوحة عضو (رفض/حذف) — لا تُحرَّر لوحة عضو محظور
+async function _plateFree(m){
+  if (!m || m.status === 'banned') return;
+  const k = window._plateKey(m.plate || ''); if (!k) return;
+  const d = await _plateGet(k);
+  if (d && (d.mdoc === m.docId || !d.mdoc)) { try { await _plateDrop(k); } catch(e) {} }
+}
+// يُرجع رسالة خطأ إن كانت اللوحة مسجلة لعضو آخر
+async function _plateCheckFor(plate, docId){
+  const k = window._plateKey(plate || ''); if (!k) return '';
+  const d = await _plateGet(k);
+  if (d === undefined) return '';
+  if (d && d.mdoc && d.mdoc !== docId) {
+    const o = (window._members || []).find(x => x.docId === d.mdoc);
+    return '⚠️ رقم اللوحة «' + plate + '» مسجل لعضو آخر' + (o ? ' (' + (o.id || '') + ' — ' + (o.name || '') + ')' : '') + ' — حرّر اللوحة من حسابه أولاً إن كانت ملكيتها انتقلت';
+  }
+  return '';
+}
+// مزامنة الفهرس مع الأعضاء: إضافة الناقص، إصلاح المؤقت، حذف اليتيم، رصد المكرر
+window._plateSync = async function(force){
+  if (window._currentRole !== 'admin') return;
+  try { if (!force) { const last = +(localStorage.getItem('pe_plate_sync') || 0); if (Date.now() - last < 6 * 3600 * 1000 && window._plateIdx) return; } } catch(e) {}
+  let rows; try { rows = await _fsGetCollection('plate_index', true); } catch(e) { return; }
+  const idx = {}; rows.forEach(r => { idx[_pkDec(r.docId)] = r; });
+  const byKey = {}, members = (window._members || []).filter(m => m && m.status !== 'rejected' && !m.plateFree);
+  members.forEach(m => { const k = window._plateKey(m.plate || ''); if (k) (byKey[k] = byKey[k] || []).push(m); });
+  const dups = [], ids = new Set(members.map(m => m.docId));
+  let added = 0, fixed = 0, removed = 0;
+  for (const k of Object.keys(byKey)) {
+    const list = byKey[k].slice().sort((a, b) => String(a.createdAt || a.date || '').localeCompare(String(b.createdAt || b.date || '')));
+    if (list.length > 1) dups.push({ key: k, members: list });
+    const cur = idx[k];
+    if (cur && cur.mdoc && list.some(m => m.docId === cur.mdoc)) continue;
+    try { await _plateHold(k, list[0].docId); if (cur) fixed++; else added++; idx[k] = { mdoc: list[0].docId }; } catch(e) {}
+  }
+  for (const k of Object.keys(idx)) {
+    if (byKey[k]) continue;
+    const r = idx[k], at = r.at ? new Date(r.at).getTime() : 0;
+    const orphan = r.mdoc ? !ids.has(r.mdoc) : (Date.now() - at > 60 * 60 * 1000);
+    if (orphan) { try { await _plateDrop(k); delete idx[k]; removed++; } catch(e) {} }
+  }
+  window._plateIdx = {}; Object.keys(idx).forEach(k => { window._plateIdx[k] = { mdoc: idx[k].mdoc || '' }; });
+  window._plateDups = dups;
+  try { localStorage.setItem('pe_plate_sync', String(Date.now())); } catch(e) {}
+  _plateRenderDups();
+  if (force) showToast('✅ تمت مزامنة اللوحات — مضافة ' + added + ' · مصححة ' + fixed + ' · محذوفة ' + removed + (dups.length ? ' · مكررة ' + dups.length : ''), dups.length ? 'error' : 'success');
+};
+function _plateRenderDups(){
+  let box = document.getElementById('plate-dups');
+  const host = document.querySelector('#page-members .section');
+  if (!host) return;
+  if (!box) { box = document.createElement('div'); box.id = 'plate-dups'; host.insertBefore(box, host.firstChild); }
+  const d = window._plateDups || [];
+  if (!d.length || window._currentRole !== 'admin') { box.style.display = 'none'; box.innerHTML = ''; return; }
+  box.style.cssText = 'display:block;margin:0 0 12px;padding:12px;border-radius:12px;border:1px solid rgba(229,115,115,.5);background:rgba(229,115,115,.08);font-size:12.5px;line-height:1.9';
+  box.innerHTML = '<b style="color:#ff8a80">⚠️ لوحات مكررة بين أكثر من حساب (' + d.length + ')</b><div style="color:var(--text-muted);font-size:11.5px">سُجّلت قبل تفعيل منع التكرار. اللوحة محجوزة لأقدم حساب؛ راجع الحسابات وعدّل أو احذف الحساب الخطأ.</div>'
+    + d.map(g => '<div style="margin-top:6px;padding-top:6px;border-top:1px dashed rgba(255,255,255,.12)"><b>' + esc(g.members[0].plate || g.key) + '</b>: '
+      + g.members.map(m => '<a href="javascript:void(0)" onclick="viewMemberDetails(\'' + jsq(m.docId) + '\')" style="color:var(--gold)">' + esc((m.id || 'طلب') + ' — ' + (m.name || '')) + '</a>').join(' · ') + '</div>').join('');
+}
+// سطر حالة اللوحة في تفاصيل العضو + تحرير يدوي (نقل ملكية)
+window._plateDetail = async function(m){
+  const span = document.getElementById('detail-plate'); if (!span || !m) return;
+  let st = document.getElementById('detail-plate-st');
+  if (!st) { st = document.createElement('div'); st.id = 'detail-plate-st'; st.style.cssText = 'font-size:11px;margin-top:4px;line-height:1.7'; span.parentNode.appendChild(st); }
+  const k = window._plateKey(m.plate || '');
+  if (!k) { st.innerHTML = '<span style="color:var(--text-muted)">— لوحة غير مكتملة (لا تُفهرس)</span>'; return; }
+  st.innerHTML = '<span style="color:var(--text-muted)">⏳ فحص اللوحة…</span>';
+  let d = window._plateIdx ? window._plateIdx[k] : null;
+  if (!d) { const g = await _plateGet(k); d = g ? { mdoc: g.mdoc || '' } : g; }
+  if (document.getElementById('detail-plate') !== span) return;
+  const dup = (window._plateDups || []).find(g => g.key === k);
+  let h;
+  if (m.plateFree && !(d && d.mdoc === m.docId)) h = '<span style="color:#ffb74d">🔓 اللوحة محررة من هذا الحساب (نقل ملكية)</span>' + (d && d.mdoc ? '<br><span style="color:var(--text-muted)">مسجلة الآن لحساب آخر</span>' : '');
+  else if (d === undefined) h = '<span style="color:var(--text-muted)">تعذّر فحص اللوحة</span>';
+  else if (!d) h = '<span style="color:#ffb74d">⚪ غير مسجلة في فهرس اللوحات</span>';
+  else if (d.mdoc === m.docId) h = '<span style="color:#81c784">🔒 اللوحة مسجلة لهذا الحساب</span>';
+  else { const o = (window._members || []).find(x => x.docId === d.mdoc); h = '<span style="color:#ff8a80">⚠️ اللوحة مسجلة لحساب آخر: ' + esc(o ? (o.id || '') + ' — ' + (o.name || '') : (d.mdoc || 'طلب قيد التسجيل')) + '</span>'; }
+  if (dup) h += '<br><span style="color:#ff8a80">⚠️ مكررة مع: ' + esc(dup.members.filter(x => x.docId !== m.docId).map(x => (x.id || 'طلب') + ' ' + (x.name || '')).join('، ')) + '</span>';
+  if (window._currentRole === 'admin' && d && d.mdoc === m.docId) h += '<br><button type="button" class="btn" style="padding:3px 10px;font-size:11px;margin-top:4px" onclick="window._plateRelease(\'' + jsq(m.docId) + '\')">🔓 تحرير اللوحة</button>';
+  st.innerHTML = h;
+};
+window._plateRelease = async function(docId){
+  const m = (window._members || []).find(x => x.docId === docId); if (!m) return;
+  const k = window._plateKey(m.plate || ''); if (!k) return;
+  if (!confirm('تحرير اللوحة «' + (m.plate || '') + '» من حساب ' + (m.id || '') + '؟\nبعدها يمكن تسجيلها في حساب آخر (مثلاً عند نقل ملكية السيارة).')) return;
+  try { await _fsPatch('members', docId, { plateFree: true }); m.plateFree = true; await _plateDrop(k); await logActivity('تحرير لوحة', m.id || docId, 'تحرير اللوحة ' + (m.plate || '')); showToast('🔓 تم تحرير اللوحة', 'success'); window._plateDetail(m); }
+  catch(e) { showToast('تعذّر تحرير اللوحة: ' + e.message, 'error'); }
+};
+
 // ── رفض عضو ─────────────────────────────────────────────────
 async function rejectMember(docId) {
   if(window._currentRole!=='admin' && window._currentRole!=='assistant'){ showToast('⛔ غير مسموح','error'); return; }
   showLoading(true);
   try {
     const _mBefore = window._members.find(x=>x.docId===docId);
+    await _plateFree(_mBefore);
     await _fsDelete('members',docId);
     await logActivity('رفض عضو', _mBefore?.id||docId, 'تم رفض وحذف طلب العضوية');
     showToast('تم الرفض والحذف النهائي','success');
@@ -2694,7 +2809,7 @@ window.bulkDelete = async function() {
   const sel = getSelected(); if(!sel.length){ showToast(t('selectOne'),'error'); return; }
   if(!confirm(t('confirmDelete')+' ('+sel.length+')')) return;
   showLoading(true);
-  for(const docId of sel) await _fsDelete('members',docId);
+  for(const docId of sel) { await _plateFree(window._members.find(x=>x.docId===docId)); await _fsDelete('members',docId); }
   showToast('🗑️ تم الحذف','success'); await loadAll(); showLoading(false);
 };
 
@@ -2712,6 +2827,7 @@ window.viewMemberDetails = function(docId) {
   document.getElementById('detail-model').textContent = m.model;
   document.getElementById('detail-year').textContent  = m.year;
   document.getElementById('detail-plate').textContent = m.plate;
+  try { window._plateDetail(m); } catch(_pd) {}
   document.getElementById('detail-email').textContent = m.email||'—';
   document.getElementById('detail-date').textContent  = m.date;
   const sm={active:t('active'),frozen:t('frozen'),pending:t('pending')};
@@ -5170,6 +5286,7 @@ window.deleteMemberOnRequest = async function(docId) {
     try { await _fsDelete('member_private', docId); } catch(_p) {}
     try { await _fsDelete('member_maint', docId); } catch(_mm) {}
     try { await _fsDelete('member_lic_req', docId); } catch(_lr) {}
+    await _plateFree(m);
     await _fsDelete('members', docId);
     await logActivity('حذف بيانات عضو بطلبه', m.id||docId, 'تنفيذ طلب حذف البيانات');
     try { await window.deleteNotifByRef('member_deletion_request', m.id); } catch(_n) {}
@@ -5345,6 +5462,8 @@ window.registerMemberFB = async function() {
     ]);
     const phoneExists = [..._pM, ..._pV].some(d => d.phone === phone);
     if(phoneExists){ showToast('⚠️ رقم الهاتف مسجل مسبقاً','error'); showLoading(false); return; }
+    const _pErr = await _plateCheckFor(plate, '');
+    if(_pErr){ showToast(_pErr,'error'); showLoading(false); return; }
     let licenseData='';
     if(window._licenseBase64) licenseData = await _aFit(window._licenseBase64, [1200, 1000, 850, 700, 600], 250000);
     const _v2 = await _rulesV2();
@@ -5355,6 +5474,7 @@ window.registerMemberFB = async function() {
     };
     if(!_v2) _newM.licenseData = licenseData;
     const _created = await _fsCreate('members', _newM);
+    try { const _nid = _created && _created.name ? _created.name.split('/').pop() : ''; const _k = window._plateKey(plate); if (_nid && _k) await _plateHold(_k, _nid); } catch(_ph) {}
     if(_v2 && licenseData && _created && _created.name){
       await _fsSet('member_private', _created.name.split('/').pop(), { licenseData: licenseData, createdAt: new Date() });
     }
@@ -6258,7 +6378,7 @@ textarea.pl-pay{min-height:90px}
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r40.1 · 2026-12-16</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r41 · 2026-12-17</div>
         </div>
 
         <div class="dv-sec">
@@ -6914,6 +7034,7 @@ select.dv-input{background:#17121f;}
           <span class="bulk-label" data-t="bulkActions">الإجراءات الجماعية:</span>
           <button class="btn btn-freeze" onclick="bulkFreeze()" data-t="freeze">❄️ تجميد/تفعيل</button>
           <button class="btn btn-delete" onclick="bulkDelete()" data-t="deleteBtn">🗑️ حذف</button>
+          <button class="btn" onclick="window._plateSync(true)" title="تسجيل لوحات الأعضاء الحاليين في الفهرس ورصد المكرر">🔒 مزامنة اللوحات</button>
           <button class="btn btn-view"   onclick="toggleSelectAll()" data-t="selectAll">☑️ تحديد الكل</button>
         </div>
         <div class="tbl-scroll"><table class="members-table">
@@ -7892,7 +8013,7 @@ window.loadStatistics = async function() {
 const FIRESTORE_RULES_TEMPLATE = `rules_version = '2';
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r40, 2026-12-16)
+// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r41, 2026-12-17)
 // مجانية بالكامل (خطة Spark): لا Cloud Functions ولا أي خدمة مدفوعة.
 //
 // الفكرة:
@@ -8798,6 +8919,26 @@ service cloud.firestore {
             && !exists(/databases/$(database)/documents/banned_phones/$(phone)));
     }
 
+    // r41: فهرس اللوحات — كل لوحة لحساب واحد فقط (المفتاح موحّد: حروف_أرقام)
+    match /plate_index/{key} {
+      allow get: if signedIn();
+      allow list, write: if isAdmin() || isStaff();
+      allow create: if signedIn()
+        && key.size() <= 40 && key.matches('^[^_/]+_[1-9][0-9]{0,5}$')
+        && request.resource.data.keys().hasOnly(['kind', 'uid', 'mdoc', 'at'])
+        && request.resource.data.kind == 'member'
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.mdoc == ''
+        && request.resource.data.at == request.time;
+      allow update: if signedIn()
+        && resource.data.uid == request.auth.uid && resource.data.mdoc == ''
+        && onlyChanged(['mdoc'])
+        && request.resource.data.mdoc is string
+        && get(/databases/$(database)/documents/members/$(request.resource.data.mdoc)).data.status == 'pending';
+      allow delete: if signedIn()
+        && resource.data.uid == request.auth.uid && resource.data.mdoc == '';
+    }
+
     // سجل النشاط: يضيف إليه الجميع ويقرؤه الأدمن فقط
     // ── r12: الاشتراكات ─────────────────────────────────────────
     // عدّاد القبول (لتحديد المؤسسين): يزيد بواحد فقط
@@ -8851,7 +8992,7 @@ service cloud.firestore {
     match /{coll}/{docId} {
       allow create: if isAdmin() && coll in ['app_config', 'settings', 'counters', 'members', 'member_secrets', 'member_private', 'member_maint', 'member_lic_req', 'offer_images',
         'vendors', 'vendor_secrets', 'offers', 'offer_requests', 'ratings', 'notifications', 'public_cards', 'card_tokens', 'request_status',
-        'phone_index', 'reports', 'banned_phones', 'ban_appeals', 'payment_proofs', 'payment_proof_images', 'activity_log',
+        'phone_index', 'plate_index', 'reports', 'banned_phones', 'ban_appeals', 'payment_proofs', 'payment_proof_images', 'activity_log',
         'store_items', 'store_item_images', 'store_item_costs', 'store_orders', 'store_stock_moves',
         'market_ads', 'market_details', 'market_photos', 'market_private', 'market_negs', 'market_trust', 'market_daily',
         'market_pay', 'market_pay_img', 'market_visitors', 'market_vlink'];
