@@ -758,3 +758,16 @@ Constraint unchanged: Firebase Spark only, no paid services, no Cloud Functions.
   - Green glow = on, red glow = off; the knob is on the left in RTL.
   - The title gets a «نشط / غير نشط» badge via `b::after` plus `:has(input:checked)`, and the row border is tinted to match.
 - No ids or handlers changed.
+
+### r30.4 (2026-12-16) — factory reset / backup / restore audit
+- **Factory reset:** verified against all 43 rule collections. It deletes everything except admins, staff, app_config and settings, and keeps store_items/images/costs only if «الإبقاء على منتجات المتجر» is ticked.
+  - Market (all 11 market_*), visitors, vlinks and member_maint are included.
+  - The modal text now lists the market photos, visitor requests and the maintenance calculator.
+- **Backup v2:** `window._BK_COLS` lists 39 collections, every rule collection except admins, staff, sessions and fcm_tokens.
+  - Images are included: store_item_images, market_photos, payment_proof_images, market_pay_img.
+  - Format: { version: 2, date, counts, errors, data: { col: [{ _id, f }] } }.
+- **Old bug:** `_fsParseDoc` lets a field named `docId` (payment_proofs.docId = account doc) overwrite the document id. v1 backups therefore restored payment proofs under the account id and dropped the account link. v2 keeps `_id` separate and is read with `_bkFetchAll`.
+- **Restore:** admin only, confirm dialog, creates missing documents only, progress toast every 25 documents. Activity is logged and failures are counted separately. Still reads legacy v1 files.
+- **Rules:** new `match /{coll}/{docId} { allow create: if isAdmin() && coll in [the backup collections] }`.
+  - Before this, admin restore could not create docs in member_maint, market_*, store_orders, payment_proofs, reports, ban_appeals or counters (n≠1), and those failures were silently counted as «موجود مسبقاً».
+- Test: /tmp/vt/bk.py (round-trip with a mock REST).

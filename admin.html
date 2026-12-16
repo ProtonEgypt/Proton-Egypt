@@ -1104,35 +1104,44 @@ async function executeFactoryReset() {
   }, failed ? 400 : 2500);
 }
 
-window.doBackup = async function() {
-  try {
-    showToast('جارٍ تحضير النسخة الاحتياطية...', 'info');
-    const cols = ['members','vendors','offers','offer_requests','activity_log','ratings','settings','notifications','member_secrets','vendor_secrets','member_private','public_cards','request_status','phone_index',
-      'payment_proofs','counters','card_tokens','reports','banned_phones','ban_appeals','store_items','store_item_costs','store_orders','store_stock_moves','market_ads','market_details','market_private','market_negs','market_trust','market_pay','member_maint','app_config'];
-    const backup = { version: 1, date: new Date().toISOString(), data: {} };
-    for (const col of cols) {
-      backup.data[col] = [];
-      try {
-        // REST API بدلاً من SDK لتجنب مشكلة blob:// origin
-        const docs = await _fsGetCollection(col, true);
-        docs.forEach(d => backup.data[col].push(d));
-      } catch(e) { /* تجاهل الأخطاء لكل collection على حدة */ }
-    }
-    const json = JSON.stringify(backup, null, 2);
-    const blob = new Blob([json], { type: 'application/json' });
-    const url  = URL.createObjectURL(blob);
-    const a2   = document.createElement('a');
-    a2.href = url;
-    a2.download = 'proton-backup-' + new Date().toISOString().split('T')[0] + '.json';
-    document.body.appendChild(a2);
-    a2.click();
-    document.body.removeChild(a2);
-    URL.revokeObjectURL(url);
-    showToast('✅ تم حفظ النسخة الاحتياطية بنجاح', 'success');
-  } catch(e) {
-    showToast('❌ حدث خطأ أثناء الحفظ: ' + e.message, 'error');
-  }
+// r30.4: النسخة الاحتياطية (الإصدار 2) — كل بيانات التطبيق بما فيها الصور والمتجر والسوق والزوار والصيانة.
+// معرّف المستند يُحفظ في _id منفصلاً (لأن بعض المستندات فيها حقل اسمه docId مثل مستندات الدفع).
+// لا تُنسخ: الجلسات ورموز الإشعارات (مرتبطة بالجهاز) وحسابات الإدارة.
+window._BK_COLS = ['app_config','settings','counters','members','member_secrets','member_private','member_maint','vendors','vendor_secrets',
+  'offers','offer_requests','ratings','notifications','public_cards','card_tokens','request_status','phone_index','reports','banned_phones','ban_appeals',
+  'payment_proofs','payment_proof_images','activity_log',
+  'store_items','store_item_images','store_item_costs','store_orders','store_stock_moves',
+  'market_ads','market_details','market_photos','market_private','market_negs','market_trust','market_daily','market_pay','market_pay_img','market_visitors','market_vlink'];
+async function _bkFetchAll(col){
+  const out = []; let pt = null; const h = await _fsAuthHeaders();
+  do { let url = _FS_BASE + '/' + col + '?key=' + _FS_KEY + '&pageSize=300'; if (pt) url += '&pageToken=' + encodeURIComponent(pt);
+    const res = await fetch(url, { headers: h }); if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    (data.documents || []).forEach(function(d){ const o = {}; if (d.fields) Object.keys(d.fields).forEach(function(k){ o[k] = _fsParseVal(d.fields[k]); }); out.push({ _id: d.name.split('/').pop(), f: o }); });
+    pt = data.nextPageToken || null; } while (pt);
+  return out;
 }
+window.doBackup = async function() {
+  if (window._currentRole !== 'admin') { showToast('⛔ للأدمن فقط','error'); return; }
+  showLoading(true);
+  try {
+    const backup = { version: 2, app: 'proton-egypt', date: new Date().toISOString(), counts: {}, errors: {}, data: {} };
+    let total = 0;
+    for (const col of window._BK_COLS) {
+      try { const docs = await _bkFetchAll(col); backup.data[col] = docs; backup.counts[col] = docs.length; total += docs.length; }
+      catch(e) { backup.errors[col] = e.message; }
+    }
+    const json = JSON.stringify(backup);
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob), a2 = document.createElement('a');
+    a2.href = url; a2.download = 'proton-backup-' + new Date().toISOString().replace(/[:T]/g, '-').slice(0, 16) + '.json';
+    document.body.appendChild(a2); a2.click(); document.body.removeChild(a2); setTimeout(function(){ URL.revokeObjectURL(url); }, 4000);
+    const errN = Object.keys(backup.errors).length;
+    try { await logActivity('نسخة احتياطية', 'backup', total + ' مستند — ' + Math.round(json.length / 1024) + ' KB' + (errN ? ' — تعذّر ' + errN + ' مجموعة' : '')); } catch(_l) {}
+    showToast(errN ? '⚠️ تم الحفظ (' + total + ' مستند) — تعذّرت قراءة: ' + Object.keys(backup.errors).join('، ') : '✅ تم حفظ النسخة الاحتياطية — ' + total + ' مستند (' + Math.round(json.length / 1024) + ' KB)', errN ? 'error' : 'success');
+  } catch(e) { showToast('❌ حدث خطأ أثناء الحفظ: ' + e.message, 'error'); }
+  showLoading(false);
+};
 
 window.triggerRestoreBackup = function() {
   document.getElementById('restore-file-input').value = '';
@@ -1142,6 +1151,7 @@ window.triggerRestoreBackup = function() {
 window.doRestoreBackup = async function(event) {
   const file = event.target.files[0];
   if (!file) return;
+  if (window._currentRole !== 'admin') { showToast('⛔ للأدمن فقط','error'); return; }
   try {
     showToast('جارٍ قراءة الملف...', 'info');
     const text = await file.text();
@@ -1150,26 +1160,31 @@ window.doRestoreBackup = async function(event) {
       showToast('❌ الملف غير صالح أو تالف', 'error');
       return;
     }
-    const cols = Object.keys(backup.data);
-    let restored = 0, skipped = 0;
+    // r30.4: الإصدار 2 = { _id, f } — الإصدار 1 القديم = حقول مسطّحة مع docId
+    const v2 = backup.version >= 2;
+    const okCols = new Set(window._BK_COLS);
+    const cols = Object.keys(backup.data).filter(function(c){ return okCols.has(c); });
+    const nDocs = cols.reduce(function(a, c){ return a + (Array.isArray(backup.data[c]) ? backup.data[c].length : 0); }, 0);
+    if (!confirm('استعادة ' + nDocs + ' مستند من نسخة ' + String(backup.date || '').slice(0, 10) + '؟\n\nتُضاف المستندات غير الموجودة فقط — ولا يُستبدل أي مستند موجود حالياً.')) return;
+    showLoading(true);
+    let restored = 0, skipped = 0, failedN = 0, done = 0;
     for (const col of cols) {
       const items = backup.data[col];
       if (!Array.isArray(items)) continue;
       // جلب الـ IDs الموجودة مرة واحدة لكل collection (REST)
       let existingIds = [];
       try {
-        const existingDocs = await _fsGetCollection(col);
-        existingIds = existingDocs.map(d => d.docId || d._id || d.id).filter(Boolean);
+        existingIds = (await _bkFetchAll(col)).map(function(d){ return d._id; });
       } catch(_ge) {}
       for (const item of items) {
         try {
-          const _id = item.docId || item._id;
-          if (!_id || !/^[A-Za-z0-9_-]{1,128}$/.test(String(_id))) { skipped++; continue; }
+          done++; if (done % 25 === 0) showToast('⏳ جارٍ الاستعادة… ' + done + ' / ' + nDocs, 'info');
+          const _id = v2 ? item._id : (item._id || item.docId);
+          if (!_id || !/^[A-Za-z0-9_.-]{1,128}$/.test(String(_id))) { skipped++; continue; }
           if (existingIds.includes(_id)) { skipped++; continue; }
           // كتابة عبر Firestore REST API (الحقل id = رقم العضوية/التاجر ويجب أن يبقى)
-          const docData = Object.assign({}, item);
-          delete docData._id;
-          delete docData.docId;
+          const docData = v2 ? Object.assign({}, item.f || {}) : Object.assign({}, item);
+          if (!v2) { delete docData._id; delete docData.docId; }
           const writeUrl = _FS_BASE + '/' + col + '/' + _id + '?key=' + _FS_KEY;
           // تحويل البيانات لصيغة Firestore REST
           function toFsValue(v) {
@@ -1195,13 +1210,16 @@ window.doRestoreBackup = async function(event) {
             headers: await _fsHeaders(),
             body: JSON.stringify({ fields })
           });
-          if (resp.ok) { restored++; } else { skipped++; }
-        } catch(_ri) { skipped++; }
+          if (resp.ok) { restored++; } else { failedN++; }
+        } catch(_ri) { failedN++; }
       }
     }
-    showToast('✅ تمت الاستعادة: ' + restored + ' سجل جديد، ' + skipped + ' موجود مسبقاً', 'success');
+    showLoading(false);
+    try { await logActivity('استعادة نسخة احتياطية', 'restore', restored + ' جديد — ' + skipped + ' موجود — ' + failedN + ' فشل'); } catch(_l) {}
+    showToast((failedN ? '⚠️ ' : '✅ ') + 'تمت الاستعادة: ' + restored + ' مستند جديد، ' + skipped + ' موجود مسبقاً' + (failedN ? '، تعذّر ' + failedN : ''), failedN ? 'error' : 'success');
     loadAll();
   } catch(e) {
+    showLoading(false);
     showToast('❌ خطأ في الاستعادة: ' + e.message, 'error');
   }
 }
@@ -5863,7 +5881,7 @@ textarea.pl-pay{min-height:90px}
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r30.3 · 2026-12-16</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r30.4 · 2026-12-16</div>
         </div>
 
         <div class="dv-sec">
@@ -6388,7 +6406,7 @@ select.dv-input{background:#17121f;}
       <div id="fr-step1">
         <p style="font-size:13px;color:#FF6B6B;margin-bottom:16px;text-align:center;line-height:1.7">
           سيتم حذف <strong>جميع البيانات</strong> نهائياً:<br>
-          الأعضاء • التجار • العروض • الطلبات • التقييمات • الاشتراكات ومستندات الدفع • البلاغات والحظر والاعتراضات • طلبات المتجر • سوق السيارات (الإعلانات والتفاوضات والتقييمات وطلبات الباقات) • الإشعارات • السجل
+          الأعضاء • التجار • العروض • الطلبات • التقييمات • الاشتراكات ومستندات الدفع • البلاغات والحظر والاعتراضات • طلبات المتجر • سوق السيارات (الإعلانات والصور والتفاوضات والتقييمات وطلبات الباقات وطلبات تواصل الزوار) • بيانات حاسبة الصيانة • الإشعارات • السجل
         </p>
         <p style="font-size:12px;color:var(--text-muted);margin-bottom:12px;text-align:center;line-height:1.7">يبقى: حسابات الإدارة والمساعدين والإعدادات والأسعار والقواعد. وتُطفأ مفاتيح الاشتراكات والمتجر والسوق.</p>
         <label style="display:flex;gap:8px;align-items:center;justify-content:center;font-size:12.5px;color:#ddd;margin-bottom:12px;cursor:pointer"><input type="checkbox" id="fr-keep-store" style="accent-color:#C9A84C"> الإبقاء على منتجات المتجر (الكتالوج)</label>
@@ -7477,7 +7495,7 @@ window.loadStatistics = async function() {
 const FIRESTORE_RULES_TEMPLATE = `rules_version = '2';
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r28, 2026-12-16)
+// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r30.4, 2026-12-16)
 // مجانية بالكامل (خطة Spark): لا Cloud Functions ولا أي خدمة مدفوعة.
 //
 // الفكرة:
@@ -8384,6 +8402,15 @@ service cloud.firestore {
     }
 
     // أي مجموعة غير مذكورة ممنوعة (users و backup_metadata القديمتان غير مستخدمتين)
+    // r30.4: استعادة النسخة الاحتياطية — الأدمن يُنشئ أي مستند محذوف بنفس معرّفه في مجموعات التطبيق فقط (لا يستبدل الموجود؛ الإنشاء فقط)
+    match /{coll}/{docId} {
+      allow create: if isAdmin() && coll in ['app_config', 'settings', 'counters', 'members', 'member_secrets', 'member_private', 'member_maint',
+        'vendors', 'vendor_secrets', 'offers', 'offer_requests', 'ratings', 'notifications', 'public_cards', 'card_tokens', 'request_status',
+        'phone_index', 'reports', 'banned_phones', 'ban_appeals', 'payment_proofs', 'payment_proof_images', 'activity_log',
+        'store_items', 'store_item_images', 'store_item_costs', 'store_orders', 'store_stock_moves',
+        'market_ads', 'market_details', 'market_photos', 'market_private', 'market_negs', 'market_trust', 'market_daily',
+        'market_pay', 'market_pay_img', 'market_visitors', 'market_vlink'];
+    }
     match /{document=**} {
       allow read, write: if false;
     }
