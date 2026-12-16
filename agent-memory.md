@@ -771,3 +771,17 @@ Constraint unchanged: Firebase Spark only, no paid services, no Cloud Functions.
 - **Rules:** new `match /{coll}/{docId} { allow create: if isAdmin() && coll in [the backup collections] }`.
   - Before this, admin restore could not create docs in member_maint, market_*, store_orders, payment_proofs, reports, ban_appeals or counters (n≠1), and those failures were silently counted as «موجود مسبقاً».
 - Test: /tmp/vt/bk.py (round-trip with a mock REST).
+
+### r31 (2026-12-16) — unified image limits (protect Spark free quota)
+Owner decision: all current data is TEST data, so new limits apply strictly (old oversized test images may fail rules on edit — acceptable).
+- Input: original photos accepted up to **10MB** (anything bigger is rejected with «الصورة أكبر من 10MB»). Compression happens in-browser; only the compressed base64 is stored.
+- Helper (quality steps 0.78→0.44, then smaller longest-side): apply `window._peFit(src, sides, maxChars)` + `window._peImgBig(file)` + `window.PE_IMG` (plain script before `</head>`); vendor `_vFit`; admin `_aFit` + `_IMG_MAX_IN`. Market IIFE keeps its own `fit()` (width-based) with new caps.
+- Stored caps (base64 chars, code → rules):
+  - car photo 120000 → rules 130000 each, max 5 (`carPhotosOk`/`carPhotoOk` in rules check every element); picker toasts if files >5 or >10MB are skipped.
+  - market thumb 25000 → rules 30000 (market_ads.thumb, was 80000).
+  - member licence 250000 (sides 1200…600) → member_private.licenseData < 260000 (was 900000). Admin manual registration licence also via `_aFit(…,250000)`.
+  - market licence 250000 → market_private.licence < 260000 (was 400000).
+  - receipts (member `_compressProof`, vendor, market pay) 200000 → payment_proof_images / market_pay_img image < 210000 (was 700000).
+  - store product full 150000 → store_item_images.image < 160000 (admin create/update); thumb 30000 → store_items `storeThumbOk()` < 35000.
+- Market fragment `/home/claude/scripts/market/m_ui.js` synced. Tests: /tmp/vt/img.py (4000×3000 noisy image → all caps met). mk2.py mock now includes `trust`.
+- Estimate: 1000 members' licences ≈ 250MB; 500 active ads (5 photos + thumb) ≈ 300MB → under the 1 GiB Spark storage.

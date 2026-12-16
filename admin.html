@@ -1258,6 +1258,14 @@ window.saveSettings = function() {
 };
 
 // ── ضغط الصورة ──────────────────────────────────────────────
+// r31: ضغط بحد أقصى للحجم المحفوظ (يقلل الجودة ثم المقاس حتى يصل للحد)
+function _aFit(src, sides, max) {
+  return new Promise(function(res){ const i = new Image(); i.onload = function(){ const W = i.naturalWidth || i.width, H = i.naturalHeight || i.height, L = Math.max(W, H, 1);
+    for (const sd of sides) { const s = Math.min(1, sd / L), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(W*s)); c.height = Math.max(1, Math.round(H*s)); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0,0,c.width,c.height); x.drawImage(i,0,0,c.width,c.height);
+      for (let q = 0.78; q >= 0.44; q -= 0.08) { const o = c.toDataURL('image/jpeg', q); if (o.length < max) return res(o); } }
+    res(''); }; i.onerror = function(){ res(''); }; i.src = src; });
+}
+const _IMG_MAX_IN = 10 * 1024 * 1024;
 function compressImage(base64, maxWidth=400) {
   return new Promise(resolve => {
     const img = new Image();
@@ -4232,12 +4240,12 @@ function _stReadFile(f){ return new Promise(function(res, rej){ const r = new Fi
 window._stPickImg = async function(inp){
   const f = inp.files && inp.files[0]; if (!f) return;
   if (!/^image\//.test(f.type)) { showToast('اختر صورة','error'); return; }
+  if (f.size > _IMG_MAX_IN) { showToast('الصورة أكبر من 10MB — اختر صورة أصغر','error'); return; }
   try {
     const b = await _stReadFile(f);
-    const thumb = await compressImage(b, 360);
-    let full = '';
-    for (const w of [1000, 800, 650, 500]) { full = await compressImage(b, w); if (full.length < 450000) break; }
-    if (full.length >= 450000) { showToast('الصورة كبيرة جداً — اختر صورة أصغر','error'); return; }
+    const thumb = await _aFit(b, [360, 300, 240], 30000);
+    const full = await _aFit(b, [1000, 850, 700, 560], 150000);
+    if (!thumb || !full) { showToast('الصورة كبيرة جداً — اختر صورة أصغر','error'); return; }
     _stEditImg = { thumb: thumb, full: full };
     document.getElementById('st-ed-prev').innerHTML = '<img src="' + thumb + '" alt="">';
   } catch(e) { showToast('تعذّر قراءة الصورة','error'); }
@@ -5114,7 +5122,7 @@ window.registerMemberFB = async function() {
     const phoneExists = [..._pM, ..._pV].some(d => d.phone === phone);
     if(phoneExists){ showToast('⚠️ رقم الهاتف مسجل مسبقاً','error'); showLoading(false); return; }
     let licenseData='';
-    if(window._licenseBase64) licenseData = await compressImage(window._licenseBase64);
+    if(window._licenseBase64) licenseData = await _aFit(window._licenseBase64, [1200, 1000, 850, 700, 600], 250000);
     const _v2 = await _rulesV2();
     const _newM = {
       id:'', name, phone, model, year, plate, email,
@@ -5881,7 +5889,7 @@ textarea.pl-pay{min-height:90px}
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r30.4 · 2026-12-16</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r31 · 2026-12-16</div>
         </div>
 
         <div class="dv-sec">
@@ -7377,6 +7385,7 @@ function updateYears(){
 }
 function previewLicense(e){
   const file=e.target.files[0];if(!file)return;
+  if(file.size>_IMG_MAX_IN){showToast('الصورة أكبر من 10MB — اختر صورة أصغر','error');e.target.value='';return;}
   const reader=new FileReader();
   reader.onload=ev=>{
     window._licenseBase64=ev.target.result;
@@ -7495,7 +7504,7 @@ window.loadStatistics = async function() {
 const FIRESTORE_RULES_TEMPLATE = `rules_version = '2';
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r30.4, 2026-12-16)
+// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r31, 2026-12-16)
 // مجانية بالكامل (خطة Spark): لا Cloud Functions ولا أي خدمة مدفوعة.
 //
 // الفكرة:
@@ -7808,7 +7817,7 @@ service cloud.firestore {
         || (signedIn()
             && request.resource.data.keys().hasOnly(['licenseData', 'createdAt'])
             && request.resource.data.licenseData is string
-            && request.resource.data.licenseData.size() < 900000
+            && request.resource.data.licenseData.size() < 260000
             && get(/databases/$(database)/documents/members/$(id)).data.status == 'pending');
     }
 
@@ -7967,18 +7976,37 @@ service cloud.firestore {
       allow list, write: if isAdmin();
     }
 
+    // r31: حدود الصور المحفوظة
+    function storeThumbOk() {
+      return !('thumb' in request.resource.data)
+        || (request.resource.data.thumb is string && request.resource.data.thumb.size() < 35000);
+    }
+    function carPhotoOk(p) {
+      return p is string && p.size() < 130000;
+    }
+    function carPhotosOk(p) {
+      return p.size() >= 1 && p.size() <= 5
+        && carPhotoOk(p[0])
+        && (p.size() < 2 || carPhotoOk(p[1]))
+        && (p.size() < 3 || carPhotoOk(p[2]))
+        && (p.size() < 4 || carPhotoOk(p[3]))
+        && (p.size() < 5 || carPhotoOk(p[4]));
+    }
     // r17: متجر قطع الغيار — الكتالوج للأدمن، والأعضاء يرون المنتجات الظاهرة فقط وقت تشغيل المتجر
     match /store_items/{id} {
       allow read: if isAdmin() || isStaff()
         || (signedIn() && storeOn() && resource.data.active == true);
-      allow create, delete: if isAdmin();
-      allow update: if isAdmin()
+      allow delete: if isAdmin();
+      allow create: if isAdmin() && storeThumbOk();
+      allow update: if (isAdmin() && storeThumbOk())
         || (isStaff() && onlyChanged(['stock', 'updatedAt'])
             && request.resource.data.stock is int && request.resource.data.stock >= 0);
     }
     match /store_item_images/{id} {
       allow get: if isAdmin() || isStaff() || (signedIn() && storeOn());
-      allow list, write: if isAdmin();
+      allow list, delete: if isAdmin();
+      allow create, update: if isAdmin()
+        && request.resource.data.image is string && request.resource.data.image.size() < 160000;
     }
     // الطلب: عضو بجلسة واشتراك ساري والمتجر مفعّل — يقرأ طلباته فقط، ويلغي الجديد أو يرسل بيانات الدفع
     match /store_item_costs/{id} {
@@ -8061,7 +8089,7 @@ service cloud.firestore {
         && adPriceOk(request.resource.data.price)
         && request.resource.data.gov is string && request.resource.data.gov.size() <= 40
         && request.resource.data.seller is string && request.resource.data.seller.size() <= 40
-        && request.resource.data.thumb is string && request.resource.data.thumb.size() < 80000;
+        && request.resource.data.thumb is string && request.resource.data.thumb.size() < 30000;
       allow update: if isAdmin() || isStaff()
         || (isMember() && resource.data.mdoc == mSess().docId
             && ((onlyChanged(['price', 'updatedAt']) && adPriceOk(request.resource.data.price)
@@ -8113,7 +8141,7 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['mdoc', 'photos'])
         && request.resource.data.mdoc == mSess().docId
         && request.resource.data.photos is list
-        && request.resource.data.photos.size() >= 1 && request.resource.data.photos.size() <= 5;
+        && carPhotosOk(request.resource.data.photos);
       allow update: if isAdmin();
       allow delete: if isAdmin() || (isMember() && adOwnId(id));
     }
@@ -8122,7 +8150,7 @@ service cloud.firestore {
       allow create: if isMember() && adOwnId(id)
         && request.resource.data.keys().hasOnly(['mdoc', 'licence', 'chassis'])
         && request.resource.data.mdoc == mSess().docId
-        && request.resource.data.licence is string && request.resource.data.licence.size() < 400000
+        && request.resource.data.licence is string && request.resource.data.licence.size() < 260000
         && request.resource.data.chassis is string && request.resource.data.chassis.matches('^[A-Z0-9]{4,6}$');
       allow update: if isAdmin();
       allow delete: if isAdmin() || (isMember() && adOwnId(id));
@@ -8225,7 +8253,7 @@ service cloud.firestore {
       allow create: if isMember()
         && request.resource.data.keys().hasOnly(['image'])
         && request.resource.data.image is string
-        && request.resource.data.image.size() < 700000
+        && request.resource.data.image.size() < 210000
         && getAfter(/databases/$(database)/documents/market_pay/$(id)).data.status == 'pending'
         && getAfter(/databases/$(database)/documents/market_pay/$(id)).data.mdoc == mSess().docId;
       allow delete: if isAdmin();
@@ -8384,7 +8412,7 @@ service cloud.firestore {
       allow create: if signedIn()
         && request.resource.data.keys().hasOnly(['image'])
         && request.resource.data.image is string
-        && request.resource.data.image.size() < 700000
+        && request.resource.data.image.size() < 210000
         && getAfter(/databases/$(database)/documents/payment_proofs/$(id)).data.status == 'pending';
       allow delete: if isAdmin();
     }

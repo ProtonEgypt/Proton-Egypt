@@ -1409,6 +1409,12 @@ async function loadVendorSub() {
     }).join('');
   } catch(e) {}
 }
+function _vFit(src, sides, max) {
+  return new Promise(function(res){ const i = new Image(); i.onload = function(){ const W = i.naturalWidth || i.width, H = i.naturalHeight || i.height, L = Math.max(W, H, 1);
+    for (const sd of sides) { const s = Math.min(1, sd / L), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(W*s)); c.height = Math.max(1, Math.round(H*s)); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0,0,c.width,c.height); x.drawImage(i,0,0,c.width,c.height);
+      for (let q = 0.78; q >= 0.44; q -= 0.08) { const o = c.toDataURL('image/jpeg', q); if (o.length < max) return res(o); } }
+    res(''); }; i.onerror = function(){ res(''); }; i.src = src; });
+}
 function _vCompress(dataUrl, maxW) {
   return new Promise(function(res){ const i = new Image(); i.onload = function(){ const s = Math.min(1, maxW / i.width), c = document.createElement('canvas'); c.width = i.width*s; c.height = i.height*s; c.getContext('2d').drawImage(i,0,0,c.width,c.height); res(c.toDataURL('image/jpeg', 0.6)); }; i.src = dataUrl; });
 }
@@ -1423,13 +1429,13 @@ async function submitVendorPayment() {
   const file = document.getElementById('vsub-file').files[0];
   if (!amount || amount <= 0) return showErr('⚠️ أدخل المبلغ المدفوع');
   if (!file || !/^image\//.test(file.type)) return showErr('⚠️ اختر صورة الإيصال');
+  if (file.size > 10 * 1024 * 1024) return showErr('⚠️ الصورة أكبر من 10MB — اختر صورة أصغر');
   if (_vHasPendingProof) return showErr('⏳ لديك مستند قيد المراجعة بالفعل — انتظر رد الإدارة');
   const btn = document.getElementById('vsub-btn'); btn.disabled = true; btn.textContent = '⏳ جارٍ الإرسال…';
   try {
     const raw = await new Promise(function(res, rej){ const fr = new FileReader(); fr.onload = function(){ res(fr.result); }; fr.onerror = rej; fr.readAsDataURL(file); });
-    let img = '';
-    for (const w of [1000, 800, 650, 500, 400]) { img = await _vCompress(raw, w); if (img.length < 600000) break; }
-    if (img.length >= 600000) throw new Error('الصورة كبيرة جداً — التقط صورة أوضح بحجم أصغر');
+    const img = await _vFit(raw, [1000, 850, 700, 560], 200000);
+    if (!img) throw new Error('الصورة كبيرة جداً — التقط صورة أوضح بحجم أصغر');
     if (!/^data:image\//.test(img)) throw new Error('تعذّر قراءة الصورة — جرّب صورة أخرى');
     // r12.7: خطوتان مع تحديد الخطوة عند الخطأ
     const r1 = _fbDoc(_fbCollection(db,'payment_proofs'));

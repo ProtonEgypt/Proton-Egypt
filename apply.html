@@ -260,7 +260,7 @@ window.submitApplication=async function(){
       try { await setDoc(doc(db,'phone_index',_phoneKey(phone)),{kind:'member',at:serverTimestamp()}); }
       catch(_pi){ if(_isPermErr(_pi)){showError('لا يمكن التسجيل بهذا الرقم — مسجل مسبقاً أو غير مسموح به. للاستفسار تواصل مع الإدارة');setLoading(false);return;} throw _pi; }
     }
-    let licenseData=await compressImage(window._licenseBase64,1100); if(licenseData.length>850000) licenseData=await compressImage(window._licenseBase64,800);
+    let licenseData=await window._peFit(window._licenseBase64,[1200,1000,850,700,600],250000); if(!licenseData) licenseData=await compressImage(window._licenseBase64,700);
     const _rb=crypto.getRandomValues(new Uint8Array(8)), _ra='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     const reqRef='REQ-'+Array.from(_rb).map(function(b){return _ra[b%_ra.length];}).join('');
     const _v2 = await _rulesV2();
@@ -1444,8 +1444,8 @@ window._showPendingMemberNotifs = function(snap) {
 function _readFileB64(file) { return new Promise(function(res, rej){ var fr = new FileReader(); fr.onload = function(){ res(fr.result); }; fr.onerror = rej; fr.readAsDataURL(file); }); }
 window._compressProof = async function(file) {
   var b = await _readFileB64(file);
-  var widths = [1000, 800, 650, 500, 400], out = '';
-  for (var i = 0; i < widths.length; i++) { out = await compressImage(b, widths[i]); if (out.length < 600000) return out; }
+  var out = await window._peFit(b, [1000, 850, 700, 560], 200000);
+  if (out) return out;
   throw new Error('الصورة كبيرة جداً — التقط صورة أوضح بحجم أصغر');
 };
 window.submitMemberPayment = async function() {
@@ -1458,6 +1458,7 @@ window.submitMemberPayment = async function() {
   var file = document.getElementById('msub-file').files[0];
   if (!amount || amount <= 0) { err.textContent = '⚠️ أدخل المبلغ المدفوع'; err.classList.add('show'); return; }
   if (!file || !/^image\//.test(file.type)) { err.textContent = '⚠️ اختر صورة الإيصال'; err.classList.add('show'); return; }
+  if (window._peImgBig(file)) { err.textContent = '⚠️ ' + window.PE_IMG.MAX_TXT; err.classList.add('show'); return; }
   if (window._memberHasPendingProof) { err.textContent = '⏳ لديك مستند قيد المراجعة بالفعل — انتظر رد الإدارة'; err.classList.add('show'); return; }
   var btn = document.getElementById('msub-btn'); btn.disabled = true; btn.textContent = '⏳ جارٍ الإرسال…';
   try {
@@ -1959,6 +1960,28 @@ body #mkt-pub-btn .pb-go{font-size:22px;color:#E2C472;line-height:1}
 .pmc-d span{display:block;font-size:15px;color:#fff;font-weight:800;letter-spacing:.4px;word-break:break-all}.pmc-d small{font-size:11.5px;color:#aaa}
 .pmc-cp{flex:0 0 auto;border:1px solid rgba(201,168,76,.35);background:rgba(201,168,76,.08);color:#E2C472;border-radius:10px;padding:6px 10px;font-family:Cairo,sans-serif;font-size:12px;font-weight:800;cursor:pointer}
 </style>
+<script>
+/* r31: حدود الصور الموحدة — تقبل الصورة الأصلية حتى 10MB ثم تُضغط تلقائياً قبل الرفع (الحجم المحفوظ هو ما يستهلك الرصيد المجاني) */
+window.PE_IMG = { MAX_IN: 10 * 1024 * 1024, MAX_TXT: 'الصورة أكبر من 10MB — اختر صورة أصغر' };
+window._peImgBig = function(f){ return !!(f && f.size > window.PE_IMG.MAX_IN); };
+window._peFit = function(src, sides, max){
+  return new Promise(function(res){
+    var i = new Image();
+    i.onload = function(){
+      var W = i.naturalWidth || i.width, H = i.naturalHeight || i.height, L = Math.max(W, H, 1);
+      for (var a = 0; a < sides.length; a++) {
+        var s = Math.min(1, sides[a] / L), c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(W * s)); c.height = Math.max(1, Math.round(H * s));
+        var x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(i, 0, 0, c.width, c.height);
+        for (var q = 0.78; q >= 0.44; q -= 0.08) { var o = c.toDataURL('image/jpeg', q); if (o.length < max) return res(o); }
+      }
+      res('');
+    };
+    i.onerror = function(){ res(''); };
+    i.src = src;
+  });
+};
+</script>
 </head>
 <body>
 <div class="glow g1"></div><div class="glow g2"></div>
@@ -4817,7 +4840,8 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
   };
   window._mktPickPay = async function(inp){
     var f = (inp.files || [])[0]; inp.value = ''; if (!f) return;
-    try { PY.img = await fit(await readF(f), [1000, 850, 700, 560, 450], 600000); } catch(e) { PY.img = ''; }
+    if (window._peImgBig(f)) { toast('⚠️ ' + window.PE_IMG.MAX_TXT, 'error'); return; }
+    try { PY.img = await fit(await readF(f), [1000, 850, 700, 560], 200000); } catch(e) { PY.img = ''; }
     $('mkb-prev').innerHTML = PY.img ? '<div><img src="' + PY.img + '" alt=""></div>' : '';
     if (!PY.img) toast('⚠️ تعذّرت قراءة الصورة — جرّب صورة أخرى', 'error');
   };
@@ -4849,13 +4873,16 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
   window._mktPick = async function(inp){
     var fs = Array.prototype.slice.call(inp.files || []).slice(0, 5 - P.photos.length);
     var bad = 0;
-    for (var i = 0; i < fs.length; i++) { try { var p = await fit(await readF(fs[i]), [1000, 850, 700, 560], 170000); if (p) P.photos.push(p); else bad++; } catch(e) { bad++; } }
+    var big = 0, more = (inp.files || []).length - fs.length;
+    for (var i = 0; i < fs.length; i++) { if (window._peImgBig(fs[i])) { big++; continue; } try { var p = await fit(await readF(fs[i]), [1000, 850, 700, 560], 120000); if (p) P.photos.push(p); else bad++; } catch(e) { bad++; } }
     inp.value = ''; drawPh();
     if (bad) toast('⚠️ تعذّرت قراءة ' + bad + ' صورة — جرّب صورة أخرى (JPG أو PNG)', 'error');
+    if (big) toast('⚠️ تم تجاهل ' + big + ' صورة أكبر من 10MB', 'error');
+    if (more > 0) toast('ℹ️ الحد الأقصى 5 صور للإعلان — تم تجاهل ' + more + ' صورة', 'error');
   };
   window._mktDelPh = function(i){ P.photos.splice(i, 1); drawPh(); };
   function drawPh(){ var b = $('mkp-ph'); if (b) b.innerHTML = P.photos.map(function(p, i){ return '<div><img src="' + p + '" alt="">' + (i === 0 ? '<i>الرئيسية</i>' : '') + '<button onclick="window._mktDelPh(' + i + ')">✕</button></div>'; }).join(''); }
-  window._mktPickLic = async function(inp){ var f = inp.files && inp.files[0]; if (!f) return; try { P.lic = await fit(await readF(f), [1100, 900, 700], 300000); } catch(e) { P.lic = ''; } if (!P.lic) toast('⚠️ تعذّرت قراءة صورة الرخصة — جرّب صورة أخرى', 'error'); inp.value = ''; var b = $('mkp-licprev'); if (b) b.innerHTML = P.lic ? '<div><img src="' + P.lic + '" alt=""></div>' : ''; };
+  window._mktPickLic = async function(inp){ var f = inp.files && inp.files[0]; if (!f) return; if (window._peImgBig(f)) { inp.value = ''; toast('⚠️ ' + window.PE_IMG.MAX_TXT, 'error'); return; } try { P.lic = await fit(await readF(f), [1200, 1000, 850, 700], 250000); } catch(e) { P.lic = ''; } if (!P.lic) toast('⚠️ تعذّرت قراءة صورة الرخصة — جرّب صورة أخرى', 'error'); inp.value = ''; var b = $('mkp-licprev'); if (b) b.innerHTML = P.lic ? '<div><img src="' + P.lic + '" alt=""></div>' : ''; };
   window._mktPostSend = async function(){
     var e = $('mkp-err'), say = function(m){ e.textContent = m; e.style.display = m ? 'block' : 'none'; };
     var g = function(id){ return String(($(id) || {}).value || '').trim(); };
@@ -4873,7 +4900,7 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
     var id = P.feat ? featId() : freeSlot(); if (!id) return say('⚠️ وصلت للحد الأقصى من الإعلانات');
     var b = $('mkp-send'); b.disabled = true; b.textContent = '⏳ جارٍ رفع الإعلان…'; say('');
     try {
-      var thumb = await fit(P.photos[0], [360, 300, 240], 60000);
+      var thumb = await fit(P.photos[0], [360, 300, 240], 25000);
       var m = window._memberSession;
       if (P.feat && P.rep9) { await window._mktApi.remove(P.rep9); P.rep9 = ''; }
       await window._mktApi.post(id,
@@ -5284,7 +5311,7 @@ window._licPick = function(cam){
 window.previewLicense = function(e){
   var file = e && e.target && e.target.files && e.target.files[0]; if (!file) return;
   if (!/^image\//.test(file.type || 'image/')) { showError('اختر صورة (JPG أو PNG)'); return; }
-  if (file.size > 25 * 1024 * 1024) { showError('الصورة كبيرة جداً — الحد الأقصى 25MB'); return; }
+  if (window._peImgBig(file)) { showError(window.PE_IMG.MAX_TXT); return; }
   if (file.size < 10 * 1024) { showError('الصورة صغيرة جداً — تأكد من وضوح الرخصة'); return; }
   var url = URL.createObjectURL(file), st = document.getElementById('lic-status');
   document.getElementById('preview-img').src = url;
