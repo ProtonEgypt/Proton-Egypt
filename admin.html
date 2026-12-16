@@ -1875,6 +1875,9 @@ function applyLogFilters() {
   let logs = [...window._allLogs];
   // فلتر نوع النشاط
   if(action) logs = logs.filter(l=>l.action===action);
+  // r34: بحث نصي (رقم عضوية/تاجر، الاسم، التفاصيل، المنفّذ)
+  const _lq = window._fSt('log').q, _lt = logs.length;
+  if(_lq) logs = logs.filter(l=>window._fMatch(_lq,[l.action,l.entityId,l.details,l.adminName]));
   // فلتر الفترة الزمنية
   if(period) {
     const now = Date.now();
@@ -1886,6 +1889,7 @@ function applyLogFilters() {
     });
   }
   renderLogs(logs);
+  window._fUI('log', null, logs.length, _lq ? _lt : logs.length);
 }
 window.applyLogFilters = applyLogFilters;
 
@@ -1925,7 +1929,7 @@ function renderPendingTable() {
   const pending = window._members.filter(m=>m.status==='pending');
   document.getElementById('pending-table').innerHTML = pending.length===0
     ? `<tr><td colspan="6" style="text-align:center;color:var(--text-muted);padding:20px">لا توجد طلبات معلّقة ✓</td></tr>`
-    : pending.map(m=>`<tr>
+    : pending.map(m=>`<tr data-s="${esc(m.plate||'')} ${esc(m.reqRef||'')}">
         <td><div class="member-name">${esc(m.name)}</div><div style="font-size:11px;color:var(--text-muted)">${esc(m.phone)}</div></td>
         <td>${esc(m.model)}</td><td>${esc(m.year)}</td><td>${esc(m.date)}</td>
         <td><span class="status-badge status-pending">${t('pending')}</span></td>
@@ -1933,10 +1937,25 @@ function renderPendingTable() {
       </tr>`).join('');
 }
 
+// r34: بحث (رقم العضوية / الموبايل / الاسم / اللوحة) + فلترة بالحالة — «تحديد الكل» يحدد الظاهر فقط
+window.renderMembersTable = renderMembersTable;
+function _memKind(m){
+  const end = window._tsDate(m.subEnd);
+  return { exp: !!(end && (m.plan === 'unpaid' || end < new Date())), req: !!(m.passwordResetRequest || m.deletionRequest || m.changeStatus === 'pending') };
+}
 function renderMembersTable() {
-  const members = window._members.filter(m=>m.status!=='pending');
-  document.getElementById('all-members-table').innerHTML = members.length===0
-    ? `<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:20px">لا يوجد أعضاء</td></tr>`
+  const all = window._members.filter(m=>m.status!=='pending');
+  const F = window._fSt('mem'), adm = window._currentRole === 'admin';
+  const cnt = { all: all.length, active: 0, frozen: 0, banned: 0, exp: 0, req: 0 };
+  all.forEach(function(m){ if (cnt[m.status] != null) cnt[m.status]++; const k = _memKind(m); if (k.exp) cnt.exp++; if (k.req) cnt.req++; });
+  const list = all.filter(function(m){
+    if (F.f !== 'all') { const k = _memKind(m); if (F.f === 'exp' ? !k.exp : (F.f === 'req' ? !k.req : m.status !== F.f)) return false; }
+    return window._fMatch(F.q, [m.id, m.name, m.model, m.year, m.plate, m.email], [m.phone], !adm);
+  });
+  const members = list.slice(0, F.lim);
+  window._fUI('mem', cnt, list.length, all.length);
+  document.getElementById('all-members-table').innerHTML = (members.length===0
+    ? `<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:20px">${all.length ? 'لا توجد نتائج مطابقة' : 'لا يوجد أعضاء'}</td></tr>`
     : members.map(m=>`<tr>
         <td><input type="checkbox" class="member-cb" data-id="${esc(m.docId)}" style="width:16px;height:16px;accent-color:var(--gold)"></td>
         <td><span class="member-id">${esc(m.id||'—')}</span></td>
@@ -1949,7 +1968,7 @@ function renderMembersTable() {
           ${m.passwordResetRequest ? `<button class="btn btn-approve" onclick="window.resetMemberPassword('${jsq(m.docId)}')" title="طلب Reset كلمة المرور">🔑 Reset</button>` : ''}
           ${m.deletionRequest ? `<button class="btn btn-reject" onclick="window.deleteMemberOnRequest('${jsq(m.docId)}')" title="العضو طلب حذف بياناته">🗑️ طلب حذف</button>` : ''}
         </td>
-      </tr>`).join('');
+      </tr>`).join('')) + window._fMoreRow('mem', 7, list.length - members.length);
 }
 
 // ── VENDORS TABLES ───────────────────────────────────────────
@@ -1960,7 +1979,7 @@ function renderPendingVendors() {
   const tbl = document.getElementById('pending-vendors-table-dash');
   if(tbl) tbl.innerHTML = pending.length===0
     ? `<tr><td colspan="6" style="text-align:center;color:var(--text-muted);padding:20px">لا توجد طلبات معلّقة ✓</td></tr>`
-    : pending.map(v=>`<tr>
+    : pending.map(v=>`<tr data-s="${window._currentRole==='admin'?esc(v.phone||''):''}">
         <td><div class="member-name">${esc(v.storeName)}</div><div style="font-size:11px;color:var(--text-muted)">${esc(v.manager)}</div></td>
         <td>${esc(v.category)}</td><td>${maskPhone(v.phone,window._currentRole)}</td><td>${esc(v.date)}</td>
         <td><span class="status-badge status-pending">${t('pending')}</span></td>
@@ -1971,9 +1990,22 @@ function renderPendingVendors() {
 window.renderActiveVendors = renderActiveVendors;
 function renderActiveVendors() {
   // جدول موحّد: جميع التجار (pending + active + frozen) مع checkbox
-  const allVendors = window._vendors; // كل الحالات
-  document.getElementById('all-vendors-table').innerHTML = allVendors.length===0
-    ? `<tr><td colspan="8" style="text-align:center;color:var(--text-muted);padding:20px">لا يوجد تجار</td></tr>`
+  const all = window._vendors; // كل الحالات
+  // r34: بحث (رقم التاجر / الموبايل / المتجر / المسؤول) + فلترة بالحالة والفئة
+  const F = window._fSt('ven'), adm = window._currentRole === 'admin';
+  const _vExp = function(v){ const end = window._tsDate(v.subEnd); return !!(end && (v.plan === 'unpaid' || end < new Date())); };
+  const cnt = { all: all.length, pending: 0, active: 0, frozen: 0, banned: 0, exp: 0 };
+  all.forEach(function(v){ if (cnt[v.status] != null) cnt[v.status]++; if (_vExp(v)) cnt.exp++; });
+  window._fSelOpts('ven', all.map(function(v){ return v.category; }), 'كل الفئات');
+  const list = all.filter(function(v){
+    if (F.f !== 'all' && (F.f === 'exp' ? !_vExp(v) : v.status !== F.f)) return false;
+    if (F.c && String(v.category || '').trim() !== F.c) return false;
+    return window._fMatch(F.q, [v.id, v.storeName, v.manager, v.category, v.location], [v.phone], !adm);
+  });
+  const allVendors = list.slice(0, F.lim);
+  window._fUI('ven', cnt, list.length, all.length);
+  document.getElementById('all-vendors-table').innerHTML = (allVendors.length===0
+    ? `<tr><td colspan="8" style="text-align:center;color:var(--text-muted);padding:20px">${all.length ? 'لا توجد نتائج مطابقة' : 'لا يوجد تجار'}</td></tr>`
     : allVendors.map(v=>`<tr>
         <td><input type="checkbox" class="vendor-cb" data-id="${esc(v.docId)}" style="width:16px;height:16px;accent-color:var(--gold)"></td>
         <td><span class="member-id">${esc(v.id||'—')}</span></td>
@@ -1988,7 +2020,7 @@ function renderActiveVendors() {
                <button class="btn btn-view" onclick="resetVendorPassword('${jsq(v.docId)}')" style="background:rgba(201,168,76,0.2)">🔑</button>`
           }
         </td>
-      </tr>`).join('');
+      </tr>`).join('')) + window._fMoreRow('ven', 8, list.length - allVendors.length);
 }
 
 function renderResetRequests() {
@@ -2618,7 +2650,7 @@ function setCardData(m) {
 
 // ── بحث البطاقة ─────────────────────────────────────────────
 window.searchCardMember = function() {
-  const q = (document.getElementById('card-search-input').value||'').trim().toUpperCase();
+  const q = window._fDig(document.getElementById('card-search-input').value||'').trim().toUpperCase();
   const resEl = document.getElementById('card-search-results');
   if(!q){ resEl.style.display='none'; return; }
   const members = (window._members||[]).filter(m=>
@@ -3138,14 +3170,14 @@ window._renderSubsKpis = function() {
 window._renderSubsPeople = function() {
   const box = document.getElementById('sx-people-list'); if (!box) return;
   const f = window._subsFilterKey || 'all';
-  const q = String((document.getElementById('sx-search') || {}).value || '').trim().toLowerCase();
+  const q = String((document.getElementById('sx-search') || {}).value || '').trim();
   let acc = _subsAccounts().filter(function(a){
     if (f === 'all') return true;
     if (f === 'active') return a.st.key === 'active' || a.st.key === 'founder' || a.st.key === 'soon';
     if (f === 'founder') return !!a.x.founder;
     return a.st.key === f;
   });
-  if (q) acc = acc.filter(function(a){ return String(a.name||'').toLowerCase().indexOf(q) !== -1 || String(a.id||'').toLowerCase().indexOf(q) !== -1; });
+  if (q) acc = acc.filter(function(a){ return window._fMatch(q, [a.name, a.id, a.x && (a.x.storeName || a.x.manager)], [a.x && a.x.phone], window._currentRole !== 'admin'); });
   const order = { unpaid:0, expired:1, soon:2, active:3, founder:4, test:5 };
   acc.sort(function(a,b){ return (order[a.st.key] - order[b.st.key]) || ((a.st.end||0) - (b.st.end||0)); });
   box.innerHTML = acc.length ? acc.map(function(a){
@@ -3653,7 +3685,7 @@ window._stRenderOrders = function(){
   document.querySelectorAll('#st-ord-flt button').forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-f') === flt); });
   const sets = { all:Object.keys(_ST_ST), todo:['new','payment_sent','return_requested','return_received'], active:['new','payment_sent','awaiting_payment','confirmed','shipped'], returns:['return_requested','return_approved','return_received','returned','return_rejected','refused'], done:['delivered','returned','return_rejected'], cancelled:['cancelled','refused'] };
   // r18: البحث برقم مرجعي (ORD/INV/الكود) أو موبايل/رقم عضوية/اسم العضو — يتجاوز الفلتر
-  const _q = String((document.getElementById('st-q') || {}).value || '').trim().toUpperCase().replace(/^#/, '');
+  const _q = window._fDig(String((document.getElementById('st-q') || {}).value || '')).trim().toUpperCase().replace(/^#/, '');
   const _qd = _q.replace(/\D/g, '');
   const _match = function(o){
     if (!_q) return true;
@@ -4181,12 +4213,12 @@ window._stLoadItems = async function(){
 };
 window._stRenderItems = function(){
   const L = document.getElementById('st-items-list'); if (!L) return;
-  const q = String((document.getElementById('st-items-q') || {}).value || '').trim().toLowerCase();
+  const q = window._fNorm((document.getElementById('st-items-q') || {}).value || '');
   const iflt = window._stItemFlt || 'all';
   const fb = document.getElementById('st-item-flt');
   if (fb) { const nl = (window._stItems || []).filter(function(i){ return _stStockState(i) === 'low'; }).length, no = (window._stItems || []).filter(function(i){ return _stStockState(i) === 'out'; }).length;
     fb.innerHTML = [['all','الكل'],['low','⚠️ منخفض ' + nl],['out','⛔ نفد ' + no]].map(function(x){ return '<button class="' + (x[0] === iflt ? 'on' : '') + '" onclick="window._stSetItemFlt(\'' + x[0] + '\')">' + x[1] + '</button>'; }).join('') + '<button onclick="window._stPrintStock()">🧾 جرد المخزون</button>'; }
-  const list = (window._stItems || []).filter(function(i){ return (iflt === 'all' || _stStockState(i) === iflt) && (!q || (String(i.name) + ' ' + String(i.partNo || '') + ' ' + String(i.loc || '')).toLowerCase().indexOf(q) >= 0); })
+  const list = (window._stItems || []).filter(function(i){ return (iflt === 'all' || _stStockState(i) === iflt) && (!q || window._fNorm(String(i.name) + ' ' + String(i.partNo || '') + ' ' + String(i.loc || '')).indexOf(q) >= 0); })
     .sort(function(a, b){ return String(a.name).localeCompare(String(b.name), 'ar'); });
   const cnt = document.getElementById('st-items-count');
   if (cnt) cnt.textContent = (window._stItems || []).length + ' منتج · ' + (window._stItems || []).filter(function(i){ return i.active; }).length + ' ظاهر';
@@ -4394,13 +4426,13 @@ window._mkShowTab = function(t){
 window._mkSetFlt = function(f){ window._mkFlt = f; window._mkShowTab('all'); };
 window._mkRender = function(){
   const L = document.getElementById('mk-list'); if (!L) return;
-  const t = window._mkTab, f = window._mkFlt, q = String((document.getElementById('mk-q') || {}).value || '').trim().toLowerCase();
+  const t = window._mkTab, f = window._mkFlt, q = window._fNorm((document.getElementById('mk-q') || {}).value || '');
   document.querySelectorAll('#mk-flt button').forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-f') === f); });
   let list = (window._mkAds || []).filter(function(a){
     if (t === 'review') return a.status === 'pending';
     if (f === 'all') return true; if (f === 'expired') return _mkExpired(a); if (f === 'active') return a.status === 'active' && !_mkExpired(a);
     return a.status === f;
-  }).filter(function(a){ return !q || [a.model, a.year, a.gov, a.seller, a.docId].join(' ').toLowerCase().indexOf(q) >= 0; })
+  }).filter(function(a){ return window._fMatch(q, [a.model, a.year, a.gov, a.seller, a.docId]); })
     .sort(function(a, b){ return _mkMs(b.updatedAt || b.createdAt) - _mkMs(a.updatedAt || a.createdAt); });
   if (!list.length) { L.innerHTML = '<div class="st-empty">' + (t === 'review' ? 'لا توجد إعلانات بانتظار المراجعة ✓' : 'لا توجد إعلانات هنا') + '</div>'; return; }
   L.innerHTML = list.map(function(a){
@@ -5750,6 +5782,117 @@ textarea.pl-pay{min-height:90px}
 .ft-row:has(input:checked){border-color:rgba(46,204,113,.35);background:rgba(46,204,113,.04)}
 .ft-row:has(input:not(:checked)){border-color:rgba(231,76,60,.25);background:rgba(231,76,60,.03)}
 </style>
+<style>
+/* r34: شريط البحث والفلترة الموحّد */
+.fbar{margin:0 0 12px}
+.fbar-in{position:relative}
+.fbar-in:before{content:'🔍';position:absolute;right:13px;top:50%;transform:translateY(-50%);font-size:14px;opacity:.65;pointer-events:none}
+.fbar-in input{width:100%;box-sizing:border-box;background:rgba(255,255,255,.05);border:1px solid rgba(201,168,76,.28);border-radius:14px;padding:12px 40px;color:#fff;font-family:'Cairo',sans-serif;font-size:15px;outline:none;min-height:46px}
+.fbar-in input:focus{border-color:#C9A84C;box-shadow:0 0 0 3px rgba(201,168,76,.15)}
+.fbar-in input::placeholder{color:rgba(255,255,255,.38);font-size:13px}
+.fbar-x{position:absolute;left:8px;top:50%;transform:translateY(-50%);width:30px;height:30px;border-radius:50%;border:none;background:rgba(255,255,255,.1);color:#ddd;cursor:pointer;display:none;font-size:13px;line-height:30px;padding:0}
+.fbar.has-q .fbar-x{display:block}
+.fbar-row{display:flex;gap:8px;align-items:center;margin-top:8px}
+.fbar-chips{display:flex;gap:6px;overflow-x:auto;padding:2px 0;scrollbar-width:none;flex:1;min-width:0}
+.fbar-chips::-webkit-scrollbar{display:none}
+.fbar-chips button{flex:0 0 auto;border:1px solid rgba(201,168,76,.25);background:transparent;color:#ccc;border-radius:20px;padding:6px 12px;font-family:'Cairo',sans-serif;font-weight:800;font-size:12px;cursor:pointer;white-space:nowrap}
+.fbar-chips button i{font-style:normal;font-size:11px;opacity:.75;margin-right:5px;background:rgba(255,255,255,.08);border-radius:10px;padding:0 6px}
+.fbar-chips button.on{background:linear-gradient(135deg,#B08030,#E2C472);color:#111;border-color:transparent}
+.fbar-chips button.on i{background:rgba(0,0,0,.15)}
+.fbar-sel{flex:0 0 auto;max-width:42%;background:rgba(255,255,255,.05);border:1px solid rgba(201,168,76,.28);border-radius:20px;color:#eee;font-family:'Cairo',sans-serif;font-size:12px;font-weight:700;padding:6px 10px}
+.fbar-cnt{font-size:11.5px;color:rgba(255,255,255,.5);margin-top:6px;min-height:1px}
+.fbar-cnt b{color:#E2C472}
+.fbar-more td{text-align:center;padding:10px!important}
+.fbar-more button{border:1px dashed rgba(201,168,76,.4);background:rgba(201,168,76,.06);color:#E2C472;border-radius:12px;padding:9px 18px;font-family:'Cairo',sans-serif;font-weight:800;cursor:pointer}
+</style>
+<script>
+/* r34: بحث وفلترة موحّدة لكل القوائم — يعمل على البيانات المحمّلة (بدون أي قراءة إضافية من Firebase) */
+(function(){
+  var AR = /[٠-٩]/g, FA = /[۰-۹]/g;
+  window._fDig = function(s){ return String(s == null ? '' : s).replace(AR, function(d){ return String(d.charCodeAt(0) - 1632); }).replace(FA, function(d){ return String(d.charCodeAt(0) - 1776); }); };
+  window._fNorm = function(s){
+    return window._fDig(s).toLowerCase().replace(/[ً-ٰٟـ]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/\s+/g, ' ').trim();
+  };
+  function vars(d){ var v = [d, d.replace(/^0+/, ''), d.replace(/^(00)?20(?=1)/, '')]; return v.filter(function(x, i){ return x.length >= 3 && v.indexOf(x) === i; }); }
+  // q: نص البحث · texts: نصوص يُبحث فيها · nums: أرقام (موبايل…) تُطابق بالأرقام فقط · exactNums: مطابقة كاملة فقط (للمساعد: الموبايل مخفي عنه)
+  window._fMatch = function(q, texts, nums, exactNums){
+    q = window._fNorm(q); if (!q) return true;
+    var hay = window._fNorm((texts || []).join(' | '));
+    var nd = (nums || []).map(function(x){ return window._fDig(x).replace(/\D/g, ''); }).filter(Boolean);
+    var td = (texts || []).map(function(x){ return window._fDig(x).replace(/\D/g, ''); }).filter(function(x){ return x.length >= 3; });
+    var numHit = function(d){
+      var vs = vars(d); if (!vs.length) return false;
+      if (td.some(function(h){ return vs.some(function(v){ return h.indexOf(v) >= 0; }); })) return true;
+      return nd.some(function(h){ var hv = h.replace(/^(00)?20(?=1)/, '0'); return vs.some(function(v){ return exactNums ? (hv === v || hv === '0' + v || h === v) : (h.indexOf(v) >= 0 || hv.indexOf(v) >= 0); }); });
+    };
+    var compact = q.replace(/[\s+\-().]/g, '');
+    if (/^\d{3,}$/.test(compact)) { if (hay.indexOf(q) >= 0) return true; return numHit(compact); }
+    return q.split(' ').every(function(t){
+      if (hay.indexOf(t) >= 0) return true;
+      var d = t.replace(/\D/g, ''); return d.length >= 3 && d.length === t.replace(/[+\-().]/g, '').length && numHit(d);
+    });
+  };
+  // ── حالة كل شريط بحث ──
+  window._FB = window._FB || {};
+  window._fSt = function(k){ return window._FB[k] || (window._FB[k] = { q: '', f: 'all', c: '', lim: 100, render: null, chips: null, dom: null }); };
+  window._fRun = function(k){ var s = window._fSt(k); if (s.dom) window._fDomApply(k); else if (s.render) { try { s.render(); } catch(e) { console.error(e); } } };
+  var tmr = {};
+  window._fQ = function(k, v){ var s = window._fSt(k); s.q = v; s.lim = 100; var b = document.getElementById('fb-' + k); if (b) b.classList.toggle('has-q', !!String(v).trim()); clearTimeout(tmr[k]); tmr[k] = setTimeout(function(){ window._fRun(k); }, 120); };
+  window._fClear = function(k){ var s = window._fSt(k); s.q = ''; s.lim = 100; var b = document.getElementById('fb-' + k); if (b) { b.classList.remove('has-q'); var i = b.querySelector('input'); if (i) { i.value = ''; i.focus(); } } window._fRun(k); };
+  window._fChip = function(k, f){ var s = window._fSt(k); s.f = f; s.lim = 100; window._fRun(k); };
+  window._fSel = function(k, v){ var s = window._fSt(k); s.c = v; s.lim = 100; window._fRun(k); };
+  window._fMore = function(k){ var s = window._fSt(k); s.lim += 100; window._fRun(k); };
+  // يرسم الأزرار مع أعدادها، والعدّاد
+  window._fUI = function(k, counts, shown, total){
+    var s = window._fSt(k), b = document.getElementById('fb-' + k); if (!b) return;
+    var ch = b.querySelector('.fbar-chips');
+    if (ch && s.chips) ch.innerHTML = s.chips.map(function(c){ var n = counts && counts[c[0]] != null ? '<i>' + counts[c[0]] + '</i>' : ''; return '<button type="button" class="' + (s.f === c[0] ? 'on' : '') + '" onclick="window._fChip(\'' + k + '\',\'' + c[0] + '\')">' + c[1] + n + '</button>'; }).join('');
+    var cn = b.querySelector('.fbar-cnt');
+    if (cn) cn.innerHTML = (s.q || s.f !== 'all' || s.c) ? (shown ? 'النتائج: <b>' + shown + '</b> من ' + total : '<span style="color:#e57373">لا توجد نتائج مطابقة</span>') : (total ? 'الإجمالي: ' + total : '');
+  };
+  // خيارات قائمة منسدلة (مثل الفئة) تُبنى من البيانات
+  window._fSelOpts = function(k, list, allLbl){
+    var s = window._fSt(k), b = document.getElementById('fb-' + k), sel = b && b.querySelector('.fbar-sel'); if (!sel) return;
+    var u = []; list.forEach(function(x){ x = String(x || '').trim(); if (x && u.indexOf(x) < 0) u.push(x); }); u.sort(function(a, c){ return a.localeCompare(c, 'ar'); });
+    if (s.c && u.indexOf(s.c) < 0) s.c = '';
+    var e = function(x){ return String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'); };
+    sel.innerHTML = '<option value="">' + allLbl + '</option>' + u.map(function(x){ return '<option value="' + e(x) + '"' + (x === s.c ? ' selected' : '') + '>' + e(x) + '</option>'; }).join('');
+    sel.style.display = u.length > 1 ? '' : 'none';
+  };
+  // صف «عرض المزيد» للجداول الطويلة
+  window._fMoreRow = function(k, cols, left){ return left > 0 ? '<tr class="fbar-more"><td colspan="' + cols + '"><button type="button" onclick="window._fMore(\'' + k + '\')">⬇️ عرض المزيد (' + left + ' متبقٍ)</button></td></tr>' : ''; };
+  // ── فلتر على القائمة بعد رسمها (للقوائم الأخرى) — يُعاد تطبيقه تلقائياً عند كل تحديث ──
+  // العناصر = الأبناء المباشرون للقائمة، أو محدِّد صريح بالصيغة 'id|selector'
+  function items(c, sel){ return Array.prototype.slice.call(sel ? c.querySelectorAll(sel) : c.children); }
+  window._fDomApply = function(k){
+    var s = window._fSt(k), q = s.q, shown = 0, total = 0;
+    (s.dom || []).forEach(function(ref){
+      var p = String(ref).split('|'), c = document.getElementById(p[0]); if (!c) return;
+      items(c, p[1]).forEach(function(it){
+        var empty = /(^|\s)(st-empty|rpt-empty|sx-empty|loading-spinner)(\s|$)/.test(it.className) || (it.tagName === 'TR' ? (it.children.length === 1 && it.firstElementChild.colSpan > 1) : it.children.length === 0);
+        if (empty) { it.style.display = q ? 'none' : ''; return; }
+        total++;
+        var hit = window._fMatch(q, [it.textContent || '', it.getAttribute('data-s') || '']);
+        it.style.display = hit ? '' : 'none'; if (hit) shown++;
+      });
+    });
+    window._fUI(k, null, shown, total);
+  };
+  window._fBindDom = function(k, ids){
+    var s = window._fSt(k); s.dom = ids;
+    if (!window.MutationObserver) return;
+    ids.forEach(function(ref){ var c = document.getElementById(String(ref).split('|')[0]); if (!c) return; new MutationObserver(function(){ window._fDomApply(k); }).observe(c, { childList: true }); });
+  };
+  // ينشئ شريط البحث داخل <div class="fbar" id="fb-KEY">
+  window._fBar = function(k, ph, chips, sel){
+    var b = document.getElementById('fb-' + k); if (!b) return;
+    var s = window._fSt(k); s.chips = chips || null;
+    b.innerHTML = '<div class="fbar-in"><input type="text" inputmode="search" enterkeyhint="search" autocomplete="off" placeholder="' + ph + '" oninput="window._fQ(\'' + k + '\',this.value)"><button type="button" class="fbar-x" onclick="window._fClear(\'' + k + '\')" aria-label="مسح">✕</button></div>'
+      + (chips || sel ? '<div class="fbar-row">' + (sel ? '<select class="fbar-sel" style="display:none" onchange="window._fSel(\'' + k + '\',this.value)"></select>' : '') + (chips ? '<div class="fbar-chips"></div>' : '') + '</div>' : '')
+      + '<div class="fbar-cnt"></div>';
+  };
+})();
+</script>
 </head>
 <body>
 <div class="glow-circle glow-1"></div>
@@ -5904,7 +6047,7 @@ textarea.pl-pay{min-height:90px}
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r33 · 2026-12-16</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r34 · 2026-12-16</div>
         </div>
 
         <div class="dv-sec">
@@ -6172,6 +6315,7 @@ select.dv-input{background:#17121f;}
         <button id="rpt-tab-banned" onclick="window._rptSetTab('banned')">المحظورون<i>0</i></button>
         <button id="rpt-tab-appeals" onclick="window._rptSetTab('appeals')">الاعتراضات<i>0</i></button>
       </div>
+      <div class="fbar" id="fb-rpt"></div>
       <div id="rpt-list"></div>
       <div class="rpt-man">
         <div style="font-size:12.5px;font-weight:900;color:#f1a7a7;margin-bottom:8px">⛔ حظر يدوي برقم العضوية / التاجر</div>
@@ -6513,11 +6657,13 @@ select.dv-input{background:#17121f;}
       </div>
       <div class="section">
         <div class="section-title">طلبات العضوية المعلّقة</div>
+        <div class="fbar" id="fb-dashm"></div>
         <table class="members-table"><thead><tr><th>الاسم</th><th>الموديل</th><th>السنة</th><th>التاريخ</th><th>الحالة</th><th>إجراء</th></tr></thead>
         <tbody id="pending-table"></tbody></table>
       </div>
       <div class="section">
         <div class="section-title">طلبات التجار المعلّقة</div>
+        <div class="fbar" id="fb-dashv"></div>
         <table class="members-table"><thead><tr><th>المتجر</th><th>الفئة</th><th>الهاتف</th><th>التاريخ</th><th>الحالة</th><th>إجراء</th></tr></thead>
         <tbody id="pending-vendors-table-dash"></tbody></table>
       </div>
@@ -6527,6 +6673,7 @@ select.dv-input{background:#17121f;}
     <div class="page" id="page-members">
       <div class="page-header"><div class="badge">MEMBERS</div><h1 data-t="members">الأعضاء</h1></div>
       <div class="section">
+        <div class="fbar" id="fb-mem"></div>
         <div class="bulk-actions admin-only">
           <span class="bulk-label" data-t="bulkActions">الإجراءات الجماعية:</span>
           <button class="btn btn-freeze" onclick="bulkFreeze()" data-t="freeze">❄️ تجميد/تفعيل</button>
@@ -6545,6 +6692,7 @@ select.dv-input{background:#17121f;}
       <div class="page-header"><div class="badge">VENDORS</div><h1 data-t="vendors">التجار ومقدمو الخدمات</h1></div>
       <div class="section">
         <div class="section-title">جميع التجار ومقدمو الخدمات</div>
+        <div class="fbar" id="fb-ven"></div>
         <div class="bulk-actions admin-only" style="margin-bottom:14px">
           <span class="bulk-label">الإجراءات الجماعية:</span>
           <button class="btn btn-freeze" onclick="bulkFreezeVendors()">❄️ تجميد/تفعيل</button>
@@ -6558,6 +6706,7 @@ select.dv-input{background:#17121f;}
       </div>
       <div class="section">
         <div class="section-title">🔔 طلبات Reset Password <span class="notif-badge" id="reset-badge-2" style="display:inline-block">0</span></div>
+        <div class="fbar" id="fb-vreq"></div>
         <table class="members-table"><thead><tr><th>رقم التاجر</th><th>المتجر</th><th>الهاتف</th><th>التاريخ</th><th>إجراء</th></tr></thead>
         <tbody id="reset-requests-table"></tbody></table>
       </div>
@@ -6576,6 +6725,7 @@ select.dv-input{background:#17121f;}
     <!-- OFFERS ADMIN -->
     <div class="page" id="page-offers-admin">
       <div class="page-header"><div class="badge">OFFERS</div><h1>العروض المعلّقة</h1></div>
+      <div class="fbar" id="fb-offers"></div>
       <div class="section">
         <div class="section-title">عروض التجار بانتظار الموافقة</div>
         <div id="pending-offers-list"><div class="loading-spinner">⏳ جارٍ التحميل…</div></div>
@@ -6607,10 +6757,12 @@ select.dv-input{background:#17121f;}
         <div id="mk-list"><div class="loading-spinner">⏳ جارٍ التحميل…</div></div>
       </div>
       <div class="sx-pane" id="mk-pane-pays" style="display:none">
+        <div class="fbar" id="fb-mkpay"></div>
         <div class="st-mute" style="margin:0 2px 10px;line-height:1.8">طلبات الأعضاء للإعلان الإضافي والإعلان المميز. راجع الإيصال ثم اضغط «قبول»: الإعلان الإضافي يُضاف فوراً لعدد إعلانات العضو، والمميز يُضاف كرصيد يستخدمه العضو عند نشر إعلانه المميز (يبدأ التمييز من تاريخ موافقتك على الإعلان).</div>
         <div id="mk-pays-list"><div class="loading-spinner">⏳ جارٍ التحميل…</div></div>
       </div>
       <div class="sx-pane" id="mk-pane-vis" style="display:none">
+        <div class="fbar" id="fb-mkvis"></div>
         <div class="st-mute" style="margin:0 2px 10px;line-height:1.8">الزوار غير المسجّلين الذين طلبوا التواصل مع بائعين. كل زائر يطلب التواصل من كل بائع على حدة (حتى 3 طلبات يومياً)، والبائع وحده يوافق أو يعتذر. الحظر يمنع الجهاز من أي طلب أو عرض جديد.</div>
         <div id="mk-vis-list"><div class="loading-spinner">⏳ جارٍ التحميل…</div></div>
       </div>
@@ -6733,6 +6885,7 @@ select.dv-input{background:#17121f;}
       </div>
 
       <div class="sx-pane" id="sx-pane-review">
+        <div class="fbar" id="fb-proofs"></div>
         <div id="pay-proofs-list"><div class="loading-spinner">⏳ جارٍ التحميل…</div></div>
       </div>
 
@@ -6751,6 +6904,7 @@ select.dv-input{background:#17121f;}
       </div>
 
       <div class="sx-pane" id="sx-pane-log" style="display:none">
+        <div class="fbar" id="fb-payhist"></div>
         <div id="pay-history-list"></div>
       </div>
 
@@ -6836,6 +6990,7 @@ select.dv-input{background:#17121f;}
             <option value="تسجيل عضو">➕ تسجيل عضو</option>
           </select>
         </div>
+        <div class="fbar" id="fb-log"></div>
         <div id="activity-log-list"><div class="loading-spinner">⏳ جارٍ التحميل…</div></div>
       </div>
     </div>
@@ -6864,6 +7019,7 @@ select.dv-input{background:#17121f;}
           <button class="btn btn-view" onclick="loadRatingsReport()" style="flex-shrink:0">🔄 تحديث</button>
           <button onclick="shareRatingsReport()" style="background:linear-gradient(135deg,#1877f2,#0d5fd1);color:white;border:none;border-radius:10px;padding:10px 16px;font-family:'Cairo',sans-serif;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;flex-shrink:0">📤 نشر على فيسبوك</button>
         </div>
+        <div class="fbar" id="fb-ratings"></div>
         <div id="ratings-report-container"><div class="loading-spinner">⏳ جارٍ التحميل…</div></div>
       </div>
     </div>
@@ -9087,6 +9243,33 @@ window._legacySaveFPPassUnused = async function() {
       say('✅ تم الحفظ');
     } catch(e) { say('تعذّر الحفظ — تحقّق من الاتصال أو استخدم لقطة الشاشة'); }
   };
+})();
+</script>
+<script>
+/* r34: إنشاء أشرطة البحث وربطها بالقوائم */
+(function(){
+  function init(){
+    window._fBar('mem', 'رقم العضوية أو الموبايل أو الاسم أو اللوحة', [['all','الكل'],['active','✅ نشط'],['frozen','❄️ مجمّد'],['banned','⛔ محظور'],['exp','⏳ اشتراك منتهٍ'],['req','🔔 لديه طلب']]);
+    window._fSt('mem').render = function(){ if (typeof window.renderMembersTable === 'function') window.renderMembersTable(); };
+    window._fBar('ven', 'رقم التاجر أو الموبايل أو اسم المتجر أو المسؤول', [['all','الكل'],['active','✅ نشط'],['pending','🕓 معلّق'],['frozen','❄️ مجمّد'],['banned','⛔ محظور'],['exp','⏳ اشتراك منتهٍ']], true);
+    window._fSt('ven').render = function(){ if (typeof window.renderActiveVendors === 'function') window.renderActiveVendors(); };
+    window._fBar('log', 'بحث في السجل: رقم عضوية/تاجر، اسم، تفاصيل…');
+    window._fSt('log').render = function(){ if (typeof window.applyLogFilters === 'function' && window._allLogs) window.applyLogFilters(); };
+    var D = [
+      ['dashm', 'بحث بالاسم أو الموبايل أو اللوحة', ['pending-table']],
+      ['dashv', 'بحث باسم المتجر أو المسؤول أو الفئة', ['pending-vendors-table-dash']],
+      ['vreq', 'بحث في الطلبات برقم العضوية/التاجر أو الاسم', ['reset-requests-table', 'member-reset-table', 'member-data-changes-table']],
+      ['offers', 'بحث في العروض: اسم العرض أو المتجر أو الفئة أو الصنف', ['pending-offers-list', 'active-offers-list']],
+      ['mkpay', 'بحث برقم العضوية أو الاسم أو رقم العملية', ['mk-pays-list']],
+      ['mkvis', 'بحث باسم الزائر أو رقمه أو السيارة', ['mk-vis-list']],
+      ['rpt', 'بحث برقم العضوية/التاجر أو الاسم أو السبب', ['rpt-list']],
+      ['proofs', 'بحث برقم العضوية/التاجر أو الاسم أو رقم العملية', ['pay-proofs-list']],
+      ['payhist', 'بحث في السجل برقم العضوية/التاجر أو الاسم', ['pay-history-list']],
+      ['ratings', 'بحث باسم التاجر أو الفئة', ['ratings-report-container|:scope > div > div']]
+    ];
+    D.forEach(function(d){ window._fBar(d[0], d[1]); window._fBindDom(d[0], d[2]); window._fDomApply(d[0]); });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
 </script>
 </body>
