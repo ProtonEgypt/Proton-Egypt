@@ -1375,10 +1375,10 @@ async function _fsAuthHeaders(){ await _ensureToken(); const ac=await _getAcHead
       try { if (await window._adminRefreshTok()) r = await fetch(url, { headers: await _fsAuthHeaders() }); } catch(_e) {}
       window._fsRetrying = false;
     }
-    if (!quiet && (r.status === 401 || r.status === 403)) { try { window._adminAuthDiag && window._adminAuthDiag(r.status); } catch(_d) {} }
+    if (!quiet && (r.status === 401 || r.status === 403)) { try { window._adminAuthDiag && window._adminAuthDiag(r.status, url); } catch(_d) {} }
     return r;
   }
-  async function _fsGetDocRaw(col,id){const r=await _fsReadFetch(_FS_BASE+'/'+col+'/'+id+'?key='+_FS_KEY);if(r.status===404)return null;if(!r.ok)throw new Error('FS HTTP '+r.status);const d=await r.json();return d.fields?_fsParseDoc(d):null;}
+  async function _fsGetDocRaw(col,id,quiet){const r=await _fsReadFetch(_FS_BASE+'/'+col+'/'+id+'?key='+_FS_KEY,quiet);if(r.status===404)return null;if(!r.ok)throw new Error('FS HTTP '+r.status);const d=await r.json();return d.fields?_fsParseDoc(d):null;}
   // r17.2: استعلام REST بشروط تساوي — يقرأ المستندات المطابقة فقط (توفير قراءات Spark)
   async function _fsQuery(col, eqs, lim){
     const w = (eqs || []).map(function(e){ return { fieldFilter: { field: { fieldPath: e[0] }, op: 'EQUAL', value: _fsVal(e[1]) } }; });
@@ -2532,7 +2532,7 @@ window.viewRequest = function(docId) {
 
       // ── طريقة 2: Firestore REST (طريقة ثانية) ──
       try {
-        const _fbd = await _fsGetDocRaw('app_config','adminAccounts').catch(()=>null);
+        const _fbd = await _fsGetDocRaw('app_config','adminAccounts', true).catch(()=>null); // r40.1: المساعد لا يقرأ هذا المستند — بلا تنبيه
         if (_fbd && (_fbd.accounts||[]).length > 0) {
           const accounts = _fbd.accounts;
           const needsMigration = accounts.some(function(ac){ return ac.pass && !ac.hash; });
@@ -3453,9 +3453,11 @@ window.rejectPaymentProof = async function(id) {
 
 
 // ══ r14.1: تشخيص رفض الصلاحيات في لوحة التحكم (يظهر شريطاً واضحاً بدل لوحة فارغة) ══
-window._adminAuthDiag = async function(status) {
+window._adminAuthDiag = async function(status, url) {
   if (window._diagShown) return; window._diagShown = true;
-  let uid = '', exp = '', prov = '', adminDoc = '—';
+  let uid = '', exp = '', prov = '', adminDoc = '—', where = '';
+  try { const mm = String(url || '').match(/\/documents\/([^?]+)/); if (mm) where = decodeURIComponent(mm[1]).split('/').slice(0, 2).join('/'); } catch(_w) {}
+  const isAsst = window._currentRole === 'assistant';
   try {
     const tok = _adminAnonToken || '';
     const p = JSON.parse(atob(tok.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));
@@ -3463,14 +3465,15 @@ window._adminAuthDiag = async function(status) {
     if (p.exp) exp = new Date(p.exp * 1000).toLocaleTimeString('ar-EG');
   } catch(e) {}
   try {
-    if (uid) { const r = await fetch(_FS_BASE + '/admins/' + uid + '?key=' + _FS_KEY, { headers: await _fsAuthHeaders() }); adminDoc = r.ok ? 'موجود ✅' : (r.status === 404 ? 'غير موجود ❌' : 'HTTP ' + r.status); }
+    if (uid) { const r = await fetch(_FS_BASE + '/' + (isAsst ? 'staff' : 'admins') + '/' + uid + '?key=' + _FS_KEY, { headers: await _fsAuthHeaders() }); adminDoc = r.ok ? 'موجود ✅' : (r.status === 404 ? 'غير موجود ❌' : 'HTTP ' + r.status); }
   } catch(e) {}
   const b = document.createElement('div');
   b.id = 'auth-diag';
   b.style.cssText = 'position:fixed;top:10px;left:10px;right:10px;z-index:9000;background:#1c0c0c;border:1px solid rgba(231,76,60,.55);border-radius:14px;padding:12px 14px;color:#ffb4a8;font-family:Cairo,sans-serif;font-size:12px;line-height:1.8;box-shadow:0 10px 30px rgba(0,0,0,.6)';
   b.innerHTML = '<b style="font-size:13px">⚠️ رفض Firebase قراءة البيانات (HTTP ' + status + ')</b><br>'
     + 'الدخول الآمن: <b>' + (window._adminSecure ? 'مفعّل' : 'غير مفعّل') + '</b> · نوع الدخول: <b>' + (prov || '—') + '</b><br>'
-    + 'المعرّف: <b style="direction:ltr;display:inline-block">' + (uid ? uid.slice(0,8) + '…' : '—') + '</b> · مستند الأدمن: <b>' + adminDoc + '</b> · صلاحية المفتاح حتى: <b>' + (exp || '—') + '</b><br>'
+    + 'المعرّف: <b style="direction:ltr;display:inline-block">' + (uid ? uid.slice(0,8) + '…' : '—') + '</b> · ' + (isAsst ? 'مستند المساعد' : 'مستند الأدمن') + ': <b>' + adminDoc + '</b> · صلاحية المفتاح حتى: <b>' + (exp || '—') + '</b><br>'
+    + (where ? 'المرفوض: <b style="direction:ltr;display:inline-block">' + esc(where) + '</b><br>' : '')
     + '<div style="display:flex;gap:8px;margin-top:8px"><button onclick="window.doLogout()" style="flex:2;padding:9px;border-radius:10px;border:none;background:linear-gradient(135deg,#9A7A32,#C9A84C);color:#111;font-family:Cairo,sans-serif;font-weight:900">🔄 خروج ثم ادخل من جديد</button>'
     + '<button onclick="this.closest(\'#auth-diag\').remove()" style="flex:1;padding:9px;border-radius:10px;border:1px solid rgba(255,255,255,.2);background:transparent;color:#ccc;font-family:Cairo,sans-serif">إخفاء</button></div>';
   document.body.appendChild(b);
@@ -6255,7 +6258,7 @@ textarea.pl-pay{min-height:90px}
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r40 · 2026-12-16</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r40.1 · 2026-12-16</div>
         </div>
 
         <div class="dv-sec">
