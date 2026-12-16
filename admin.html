@@ -1099,8 +1099,9 @@ async function executeFactoryReset() {
   msg.textContent = (failed ? '⚠️ اكتمل مع ' + failed + ' خطأ — أعد المحاولة لحذف المتبقي\n' : '✅ تم الريسيت الكامل — حُذف ' + total + ' مستند\n') + log.join('\n');
   setTimeout(() => {
     if (!failed) closeModal('factory-reset-modal');
+    try { window._syncMirror = null; } catch(_m) {}
     showToast(failed ? '⚠️ الريسيت اكتمل جزئياً — راجع التفاصيل' : '✅ تم إعادة ضبط المصنع بنجاح', failed ? 'error' : 'success');
-    loadAll();
+    loadAll('full');
   }, failed ? 400 : 2500);
 }
 
@@ -1217,7 +1218,7 @@ window.doRestoreBackup = async function(event) {
     showLoading(false);
     try { await logActivity('استعادة نسخة احتياطية', 'restore', restored + ' جديد — ' + skipped + ' موجود — ' + failedN + ' فشل'); } catch(_l) {}
     showToast((failedN ? '⚠️ ' : '✅ ') + 'تمت الاستعادة: ' + restored + ' مستند جديد، ' + skipped + ' موجود مسبقاً' + (failedN ? '، تعذّر ' + failedN : ''), failedN ? 'error' : 'success');
-    loadAll();
+    window._syncMirror = null; loadAll('full');
   } catch(e) {
     showLoading(false);
     showToast('❌ خطأ في الاستعادة: ' + e.message, 'error');
@@ -1347,6 +1348,7 @@ async function _fsAuthHeaders(){ await _ensureToken(); const ac=await _getAcHead
   function _fsFields(obj){const f={};Object.entries(obj).forEach(([k,v])=>{f[k]=_fsVal(v);});return f;}
   // r12.5: عند رفض الصلاحية نجدد توكن الأدمن الآمن مرة ونعيد المحاولة، ثم نرجع رسالة تشخيص واضحة
   async function _fsWrite(url, opts, auth){
+    try { const _p = String(url).split('?')[0].slice(_FS_BASE.length + 1).split('/'); window._ltTouch && window._ltTouch(_p[0], _p[1] || ''); } catch(_t) {}
     let r = await fetch(url, Object.assign({}, opts, { headers: auth ? await _fsAuthHeaders() : await _fsHeaders() }));
     if (r.status === 403 || r.status === 401) {
       let ok = false; try { ok = window._adminSecure && typeof window._adminRefreshTok === 'function' ? await window._adminRefreshTok() : false; } catch(_r) {}
@@ -1390,7 +1392,7 @@ async function _fsAuthHeaders(){ await _ensureToken(); const ac=await _getAcHead
   }
   window._fsQuery = _fsQuery;
   async function _fsGetCollection(collName, quiet){const docs=[];let pt=null;const _h=await _fsAuthHeaders();do{let url=_FS_BASE+'/'+collName+'?key='+_FS_KEY+'&pageSize=300';if(pt)url+='&pageToken='+encodeURIComponent(pt);const res=await _fsReadFetch(url, quiet);if(!res.ok)throw new Error('Firestore HTTP '+res.status+' ('+collName+')');const data=await res.json();(data.documents||[]).forEach(d=>docs.push(_fsParseDoc(d)));pt=data.nextPageToken||null;}while(pt);return docs;}
-  async function _fsDeleteFields(col,id,keys){const mask=keys.map(k=>'updateMask.fieldPaths='+encodeURIComponent(k)).join('&');const r=await fetch(_FS_BASE+'/'+col+'/'+id+'?key='+_FS_KEY+'&'+mask+'&currentDocument.exists=true',{method:'PATCH',headers:await _fsHeaders(),body:JSON.stringify({fields:{}})});if(!r.ok&&r.status!==404&&r.status!==400){const e=await r.json().catch(()=>({}));throw new Error((e.error&&e.error.message)||r.status);}}
+  async function _fsDeleteFields(col,id,keys){try{window._ltTouch&&window._ltTouch(col,id);}catch(_t){}const mask=keys.map(k=>'updateMask.fieldPaths='+encodeURIComponent(k)).join('&');const r=await fetch(_FS_BASE+'/'+col+'/'+id+'?key='+_FS_KEY+'&'+mask+'&currentDocument.exists=true',{method:'PATCH',headers:await _fsHeaders(),body:JSON.stringify({fields:{}})});if(!r.ok&&r.status!==404&&r.status!==400){const e=await r.json().catch(()=>({}));throw new Error((e.error&&e.error.message)||r.status);}}
   // r9: هل قواعد Phase B1 منشورة؟ (في القواعد الجديدة يقرأ الأدمن sessions، وفي القديمة تُرفض)
   let _rulesV2Cache = null;
   async function _rulesV2(){
@@ -1430,8 +1432,13 @@ async function _fsAuthHeaders(){ await _ensureToken(); const ac=await _getAcHead
     const st = { cards:0, cardsDel:0, reqs:0, phones:0, phonesDel:0, errors:0 };
     try {
       let cards, reqs, phones;
+      // r37: نسخة في الذاكرة لما كتبته المزامنة آخر مرة (10 دقائق) بدلاً من قراءة 4 مجموعات كاملة بعد كل إجراء
+      const _mir = window._syncMirror, _mirOk = !report && _mir && (Date.now() - _mir.at) < 10 * 60 * 1000;
+      if (_mirOk) { cards = _mir.cards.slice(); reqs = _mir.reqs.slice(); phones = _mir.phones.slice(); }
+      else {
       try { [cards, reqs, phones] = await Promise.all([_fsGetCollection('public_cards'), _fsGetCollection('request_status'), _fsGetCollection('phone_index')]); }
       catch(_nr) { return report ? { notPublished: true } : null; } // قواعد B2 غير منشورة بعد
+      }
       const members = window._members || [];
       const cardById = {}; cards.forEach(function(c){ cardById[c.id || c.docId] = c; });
       // r15: البطاقة العامة مختصرة (الاسم الأول + الموديل + الحالة + الاشتراك) — البيانات الكاملة في card_tokens/<رمز QR السري>
@@ -1445,7 +1452,8 @@ async function _fsAuthHeaders(){ await _ensureToken(); const ac=await _getAcHead
       });
       // رمز QR السري: يُنشأ مرة لكل عضو ويُحفظ في مستنده (qrToken)، والبطاقة الكاملة في card_tokens/<الرمز>
       let toks = null;
-      try { toks = await _fsGetCollection('card_tokens', true); } catch(_nt) { toks = null; st.tokensOff = true; }
+      if (_mirOk && _mir.toks) toks = _mir.toks.slice();
+      else { try { toks = await _fsGetCollection('card_tokens', true); } catch(_nt) { toks = null; st.tokensOff = true; } }
       if (!toks && !window._tokWarned && window._currentRole === 'admin') { window._tokWarned = true; try { showToast('⚠️ رموز QR الكاملة لم تُنشأ — انشر قواعد Firestore الأخيرة (r15) ثم أعد الدخول', 'error'); } catch(_w) {} }
       if (toks) {
         const TA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -1462,18 +1470,19 @@ async function _fsAuthHeaders(){ await _ensureToken(); const ac=await _getAcHead
         }
         const haveT = {}; toks.forEach(function(x){ haveT[x.docId] = x; });
         for (const k of Object.keys(wantT)) {
-          try { if(!haveT[k] || !_same(haveT[k], wantT[k], TK)) await _fsSet('card_tokens', k, wantT[k]); } catch(e){ st.errors++; }
+          try { if(!haveT[k] || !_same(haveT[k], wantT[k], TK)) { await _fsSet('card_tokens', k, wantT[k]); haveT[k] = Object.assign({ docId:k }, wantT[k]); } } catch(e){ st.errors++; }
         }
         for (const k of Object.keys(haveT)) {
-          if(!wantT[k] && /^[A-Z2-9]{10}$/.test(k)) { try { await _fsDelete('card_tokens', k); } catch(e){ st.errors++; } }
+          if(!wantT[k] && /^[A-Z2-9]{10}$/.test(k)) { try { await _fsDelete('card_tokens', k); delete haveT[k]; } catch(e){ st.errors++; } }
         }
+        st._toks = Object.keys(haveT).map(function(k){ return haveT[k]; });
       }
       for (const id of Object.keys(want)) {
-        try { if(!cardById[id] || !_same(cardById[id], want[id], CK)) { await _fsSet('public_cards', id, want[id]); st.cards++; } } catch(e){ st.errors++; }
+        try { if(!cardById[id] || !_same(cardById[id], want[id], CK)) { await _fsSet('public_cards', id, want[id]); cardById[id] = Object.assign({ docId:id }, want[id]); st.cards++; } } catch(e){ st.errors++; }
       }
       for (const c of cards) {
         const cid = c.id || c.docId;
-        if(_okId(cid) && !want[cid]) { try { await _fsDelete('public_cards', cid); st.cardsDel++; } catch(e){ st.errors++; } }
+        if(_okId(cid) && !want[cid]) { try { await _fsDelete('public_cards', cid); delete cardById[cid]; st.cardsDel++; } catch(e){ st.errors++; } }
       }
       const RK = ['reqRef','mdoc','name','model','year','date','status','id'];
       const reqByRef = {}; reqs.forEach(function(r){ reqByRef[r.reqRef || r.docId] = r; });
@@ -1481,27 +1490,90 @@ async function _fsAuthHeaders(){ await _ensureToken(); const ac=await _getAcHead
       for (const m of members) {
         if(!_okId(m.reqRef)) continue;
         const w = { reqRef:m.reqRef, mdoc:m.docId, name:_first(m.name), model:m.model||'', year:String(m.year||''), date:m.date||'', status:m.status||'pending', id:m.id||'' };
-        try { if(!reqByRef[m.reqRef] || !_same(reqByRef[m.reqRef], w, RK)) { await _fsSet('request_status', m.reqRef, w); st.reqs++; } } catch(e){ st.errors++; }
+        try { if(!reqByRef[m.reqRef] || !_same(reqByRef[m.reqRef], w, RK)) { await _fsSet('request_status', m.reqRef, w); reqByRef[m.reqRef] = Object.assign({ docId:m.reqRef }, w); st.reqs++; } } catch(e){ st.errors++; }
       }
       for (const r of reqs) {
         const ref = r.reqRef || r.docId;
         if(_okId(ref) && r.mdoc && !memberDocs[r.mdoc] && r.status !== 'rejected') {
-          try { await _fsSet('request_status', ref, { reqRef:ref, mdoc:r.mdoc, name:r.name||'', model:r.model||'', year:String(r.year||''), date:r.date||'', status:'rejected', id:'' }); st.reqs++; } catch(e){ st.errors++; }
+          try { const _rj = { reqRef:ref, mdoc:r.mdoc, name:r.name||'', model:r.model||'', year:String(r.year||''), date:r.date||'', status:'rejected', id:'' }; await _fsSet('request_status', ref, _rj); reqByRef[ref] = Object.assign({ docId:ref }, _rj); st.reqs++; } catch(e){ st.errors++; }
         }
       }
       const wantP = {}; members.forEach(function(m){ const k=_pKey(m.phone); if(k.length >= 7) wantP[k] = true; });
       const haveP = {}; phones.forEach(function(p){ haveP[p.docId] = true; });
-      for (const k of Object.keys(wantP)) { if(!haveP[k]) { try { await _fsSet('phone_index', k, { kind:'member', at:new Date() }); st.phones++; } catch(e){ st.errors++; } } }
-      for (const k of Object.keys(haveP)) { if(!wantP[k]) { try { await _fsDelete('phone_index', k); st.phonesDel++; } catch(e){ st.errors++; } } }
+      for (const k of Object.keys(wantP)) { if(!haveP[k]) { try { await _fsSet('phone_index', k, { kind:'member', at:new Date() }); haveP[k] = true; st.phones++; } catch(e){ st.errors++; } } }
+      for (const k of Object.keys(haveP)) { if(!wantP[k]) { try { await _fsDelete('phone_index', k); delete haveP[k]; st.phonesDel++; } catch(e){ st.errors++; } } }
+      // r37: بعد مزامنة بلا أخطاء تصبح النسخة في الذاكرة = ما على الخادم؛ أي خطأ → قراءة كاملة في المرة القادمة
+      if (st.errors) window._syncMirror = null;
+      else window._syncMirror = { at: _mirOk ? _mir.at : Date.now(),
+        cards: Object.keys(cardById).map(function(k){ return cardById[k]; }),
+        reqs: Object.keys(reqByRef).map(function(k){ return reqByRef[k]; }),
+        phones: Object.keys(haveP).map(function(k){ return { docId:k }; }),
+        toks: st._toks || null };
+      delete st._toks;
       return st;
     } finally { _syncRunning = false; }
   }
   window._syncPublicData = _syncPublicData;
   async function _fsGetDoc(collName,docId){const url=_FS_BASE+'/'+collName+'/'+docId+'?key='+_FS_KEY;const res=await fetch(url,{headers:await _fsAuthHeaders()});if(res.status===404)return{exists:()=>false,data:()=>({})};if(!res.ok)throw new Error('Firestore HTTP '+res.status);const d=await res.json();const parsed=_fsParseDoc(d);return{exists:()=>true,data:()=>parsed};}
   
-async function loadAll() {
+// ══ r37: تحديث ذكي — بعد أي إجراء تُقرأ المستندات التي تغيّرت فقط + استعلامات صغيرة لما ينتظر الإدارة ══
+// (بدلاً من قراءة الأعضاء + التجار + العروض كاملة بعد كل موافقة) — قراءة كاملة كل 10 دقائق أو عند أي شك
+const _LT = { at: 0, touched: new Set(), dirtyCols: new Set() };
+window._ltTouch = function(col, id) {
+  if (col !== 'members' && col !== 'vendors' && col !== 'offers') return;
+  if (id) _LT.touched.add(col + '/' + id); else _LT.dirtyCols.add(col);
+};
+const _LT_Q = [['members','status','pending'], ['members','passwordResetRequest',true], ['members','changeStatus','pending'], ['members','deletionRequest',true],
+               ['vendors','status','pending'], ['vendors','resetRequest',true], ['offers','status','pending']];
+function _ltArr(col) { return col === 'members' ? window._members : (col === 'vendors' ? window._vendors : window._offers); }
+function _ltPut(col, id, doc) {
+  const arr = _ltArr(col); if (!arr) return;
+  const i = arr.findIndex(function(x){ return x.docId === id; });
+  if (!doc) { if (i >= 0) arr.splice(i, 1); return; }
+  if (i >= 0) arr[i] = doc; else arr.push(doc);
+}
+async function _loadQuick() {
+  const touched = Array.from(_LT.touched); _LT.touched.clear();
+  const [docs, qres] = await Promise.all([
+    Promise.all(touched.map(function(k){ const p = k.split('/'); return _fsGetDocRaw(p[0], p[1]).then(function(d){ return [p[0], p[1], d]; }); })),
+    Promise.all(_LT_Q.map(function(q){ return _fsQuery(q[0], [[q[1], q[2]]]).then(function(r){ return [q, r]; }); }))
+  ]);
+  docs.forEach(function(d){ _ltPut(d[0], d[1], d[2]); });
+  const seen = {}; touched.forEach(function(k){ seen[k] = 1; });
+  const recheck = {};
+  qres.forEach(function(x){
+    const q = x[0], got = {};
+    x[1].forEach(function(d){ got[d.docId] = 1; seen[q[0] + '/' + d.docId] = 1; _ltPut(q[0], d.docId, d); });
+    // كان ينتظر الإدارة محلياً ولم يعد في نتيجة الاستعلام (مثلاً قبله المساعد من جهاز آخر) → نقرأه وحده
+    (_ltArr(q[0]) || []).forEach(function(d){ if (d[q[1]] === q[2] && !got[d.docId] && !seen[q[0] + '/' + d.docId]) recheck[q[0] + '/' + d.docId] = 1; });
+  });
+  const rk = Object.keys(recheck);
+  if (rk.length > 20) return false;
+  const more = await Promise.all(rk.map(function(k){ const p = k.split('/'); return _fsGetDocRaw(p[0], p[1]).then(function(d){ return [p[0], p[1], d]; }); }));
+  more.forEach(function(d){ _ltPut(d[0], d[1], d[2]); });
+  return true;
+}
+function _loadRender() {
+  renderPendingTable(); renderMembersTable();
+  renderPendingVendors(); renderActiveVendors(); renderResetRequests(); renderMemberResetRequests(); renderMemberDataChanges();
+  renderPendingOffers();
+  updateStats();
+}
+async function loadAll(mode) {
+    const _full = mode === 'full' || !_LT.at || !window._members || !window._vendors || !window._offers
+      || (Date.now() - _LT.at) > 10 * 60 * 1000 || _LT.dirtyCols.size > 0 || _LT.touched.size > 40;
+    if (!_full) {
+      showLoading(true);
+      const _qt = setTimeout(()=>{try{showLoading(false);}catch(_){}},10000);
+      let _ok = false;
+      try { _ok = await _loadQuick(); if (_ok) { _loadRender(); setTimeout(function(){ try { _syncPublicData(false).catch(function(){}); } catch(_sy) {} }, 50); } }
+      catch(e) { console.warn('[r37] quick refresh failed → full', e); }
+      clearTimeout(_qt); showLoading(false);
+      if (_ok) return;
+    }
     showLoading(true);
     const _safeTimer = setTimeout(()=>{try{showLoading(false);}catch(_){}},10000);
+    const _t0 = Date.now(); _LT.touched.clear(); _LT.dirtyCols.clear();
     try {
       const [members, vendors, offers] = await Promise.all([
         _fsGetCollection('members'),
@@ -1517,6 +1589,7 @@ async function loadAll() {
       renderPendingVendors(); renderActiveVendors(); renderResetRequests(); renderMemberResetRequests(); renderMemberDataChanges();
       renderPendingOffers();
       updateStats();
+      _LT.at = _t0;
       // r25: التنظيف الأسبوعي للسوق (في الخلفية — يتحقق بنفسه من مرور أسبوع)
       if (window._currentRole === 'admin' && !window._mkSweepTried) { window._mkSweepTried = true; setTimeout(function(){ try { window._mkSweep && window._mkSweep(false).then(function(r){ if (r && (r.del || r.warn)) showToast('🧹 تنظيف السوق: حُذف ' + r.del + ' إعلان منتهٍ · نُبّه ' + r.warn, 'success'); }).catch(function(){}); } catch(_sw) {} }, 6000); }
     } catch(e) { showToast(t('error')+': '+e.message,'error'); }
@@ -6157,7 +6230,7 @@ textarea.pl-pay{min-height:90px}
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r36 · 2026-12-16</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r37 · 2026-12-16</div>
         </div>
 
         <div class="dv-sec">

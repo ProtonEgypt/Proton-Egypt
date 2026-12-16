@@ -389,7 +389,7 @@ body::before{
   ">
     <span style="font-size:14px">🔔</span> تفعيل الإشعارات
   </button>
-  <div class="footer-txt">PROTON EGYPT OFFICIAL GROUP &copy; 2026 · <span id="app-ver">r36</span></div>
+  <div class="footer-txt">PROTON EGYPT OFFICIAL GROUP &copy; 2026 · <span id="app-ver">r37</span></div>
   <div id="sess-diag" style="display:none;margin:8px auto 0;max-width:340px;font-size:11px;line-height:1.7;color:#F5C26B;background:rgba(229,165,75,.1);border:1px solid rgba(229,165,75,.35);border-radius:10px;padding:6px 10px;text-align:center"></div>
 </div>
 <div id="pwa-banner">
@@ -459,7 +459,7 @@ function _sendLogo(el) {
 }
 // يفتح البوابة (ينشئها أول مرة فقط). onReady يُستدعى بعد التحميل أو فوراً إن كانت محمّلة.
 // r32: صفحات تُحمَّل من الخادم عند الحاجة بدل تضمينها في index.html (نفس الصفحة ونفس طريقة العرض كإطار blob)
-const _REMOTE = { admin: { file: 'admin.html', ver: 'r36', mark: 'FIRESTORE_RULES_TEMPLATE' } };
+const _REMOTE = { admin: { file: 'admin.html', ver: 'r37', mark: 'FIRESTORE_RULES_TEMPLATE' } };
 const _remoteBytes = {}, _remoteWait = {};
 function _remoteMsg(m) { try { const d = document.getElementById('sess-diag'); d.textContent = m; d.style.display = 'block'; setTimeout(function(){ d.style.display = 'none'; }, 15000); } catch(_d) {} }
 async function _fetchRemote(name) {
