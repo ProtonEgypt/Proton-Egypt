@@ -1073,7 +1073,7 @@ async function executeFactoryReset() {
   const collections = ['notifications','sessions','offer_requests','offers','ratings','payment_proof_images','payment_proofs',
     'store_orders','reports','ban_appeals','banned_phones','card_tokens','public_cards','request_status','phone_index',
     'member_private','member_secrets','vendor_secrets','members','vendors','counters','fcm_tokens','activity_log','store_stock_moves',
-    'market_photos','market_details','market_private','market_negs','market_daily','market_trust','market_pay_img','market_pay','market_vlink','market_visitors','market_ads','member_maint']
+    'market_photos','market_details','market_private','market_negs','market_daily','market_trust','market_pay_img','market_pay','market_vlink','market_visitors','market_ads','member_maint','member_lic_req','offer_images']
     .concat(keepStore ? [] : ['store_item_images','store_item_costs','store_items']);
   const log = []; let total = 0, failed = 0;
   for(const col of collections) {
@@ -1108,8 +1108,8 @@ async function executeFactoryReset() {
 // r30.4: النسخة الاحتياطية (الإصدار 2) — كل بيانات التطبيق بما فيها الصور والمتجر والسوق والزوار والصيانة.
 // معرّف المستند يُحفظ في _id منفصلاً (لأن بعض المستندات فيها حقل اسمه docId مثل مستندات الدفع).
 // لا تُنسخ: الجلسات ورموز الإشعارات (مرتبطة بالجهاز) وحسابات الإدارة.
-window._BK_COLS = ['app_config','settings','counters','members','member_secrets','member_private','member_maint','vendors','vendor_secrets',
-  'offers','offer_requests','ratings','notifications','public_cards','card_tokens','request_status','phone_index','reports','banned_phones','ban_appeals',
+window._BK_COLS = ['app_config','settings','counters','members','member_secrets','member_private','member_maint','member_lic_req','vendors','vendor_secrets',
+  'offers','offer_images','offer_requests','ratings','notifications','public_cards','card_tokens','request_status','phone_index','reports','banned_phones','ban_appeals',
   'payment_proofs','payment_proof_images','activity_log',
   'store_items','store_item_images','store_item_costs','store_orders','store_stock_moves',
   'market_ads','market_details','market_photos','market_private','market_negs','market_trust','market_daily','market_pay','market_pay_img','market_visitors','market_vlink'];
@@ -1391,6 +1391,7 @@ async function _fsAuthHeaders(){ await _ensureToken(); const ac=await _getAcHead
     return (arr || []).filter(function(x){ return x && x.document; }).map(function(x){ return _fsParseDoc(x.document); });
   }
   window._fsQuery = _fsQuery;
+  window._fsGetDocRaw = _fsGetDocRaw; window._fsDelete = _fsDelete;
   async function _fsGetCollection(collName, quiet){const docs=[];let pt=null;const _h=await _fsAuthHeaders();do{let url=_FS_BASE+'/'+collName+'?key='+_FS_KEY+'&pageSize=300';if(pt)url+='&pageToken='+encodeURIComponent(pt);const res=await _fsReadFetch(url, quiet);if(!res.ok)throw new Error('Firestore HTTP '+res.status+' ('+collName+')');const data=await res.json();(data.documents||[]).forEach(d=>docs.push(_fsParseDoc(d)));pt=data.nextPageToken||null;}while(pt);return docs;}
   async function _fsDeleteFields(col,id,keys){try{window._ltTouch&&window._ltTouch(col,id);}catch(_t){}const mask=keys.map(k=>'updateMask.fieldPaths='+encodeURIComponent(k)).join('&');const r=await fetch(_FS_BASE+'/'+col+'/'+id+'?key='+_FS_KEY+'&'+mask+'&currentDocument.exists=true',{method:'PATCH',headers:await _fsHeaders(),body:JSON.stringify({fields:{}})});if(!r.ok&&r.status!==404&&r.status!==400){const e=await r.json().catch(()=>({}));throw new Error((e.error&&e.error.message)||r.status);}}
   // r9: هل قواعد Phase B1 منشورة؟ (في القواعد الجديدة يقرأ الأدمن sessions، وفي القديمة تُرفض)
@@ -1599,7 +1600,7 @@ async function loadAll(mode) {
 
   window._lazyLic = function(m, redo){
     if (!m || m.licenseData || m._licT || !m.docId) return; m._licT = 1;
-    _fsGetDocRaw('member_private', m.docId).then(function(p){ if (p && p.licenseData) { m.licenseData = p.licenseData; try { redo(); } catch(_r) {} } }).catch(function(){ m._licT = 0; });
+    _fsGetDocRaw('member_private', m.docId).then(function(p){ if (p && p.licenseData) m.licenseData = p.licenseData; else m._licNone = 1; try { redo(); } catch(_r) {} }).catch(function(){ m._licT = 0; m._licErr = 1; try { redo(); } catch(_r) {} m._licErr = 0; });
   };
 
 // ── STATS ────────────────────────────────────────────────────
@@ -1663,7 +1664,7 @@ function renderPendingOffers() {
                 tOrig+=orig; tAfter+=after;
                 const saved=orig&&after?(orig-after):0;
                 return `<div style="display:flex;justify-content:space-between;align-items:center;padding:4px 0;border-bottom:1px solid rgba(255,255,255,0.04);font-size:12px">
-                  <span style="color:rgba(255,255,255,0.8)">${esc(i.name)}</span>
+                  <span style="color:rgba(255,255,255,0.8)">${i.img?'📷 ':''}${esc(i.name)}</span>
                   <span style="display:flex;align-items:center;gap:4px">
                     ${orig?`<span style="text-decoration:line-through;color:#555;font-size:10px">${orig}ج</span>`:''}
                     ${after?`<span style="color:var(--gold);font-weight:700">${after}ج</span>`:''}
@@ -1679,6 +1680,7 @@ function renderPendingOffers() {
               return `<div style="margin-top:8px;padding:8px;background:rgba(255,255,255,0.03);border-radius:8px;border:1px solid rgba(201,168,76,0.15)">
                 <div style="font-size:10px;color:var(--gold);font-weight:700;margin-bottom:5px">🏷️ الأصناف والأسعار</div>
                 ${rows}${summary}
+                ${o.items.some(i=>i&&i.img)?`<button type="button" class="btn" style="margin-top:8px;width:100%;font-size:12px" onclick="window._offerImgs('${jsq(o.docId)}')">📷 صور الأصناف (${o.items.filter(i=>i&&i.img).length})</button>`:''}
               </div>`;
             })()}
           </div>
@@ -1717,10 +1719,17 @@ async function approveOffer(docId, vendorId) {
 }
 window.approveOffer = approveOffer;
 
+// r40: حذف صور أصناف العرض مع العرض
+async function _delOfferImgs(offerId){
+  const o=(window._offers||[]).find(x=>x.docId===offerId)||{};
+  if(!(o.items||[]).some(i=>i&&i.img)) return;
+  try { const rows=await _fsQuery('offer_images',[['offerId',String(offerId)]],30); for(const r of rows) { try { await _fsDelete('offer_images', r.docId); } catch(_e){} } } catch(_q){}
+}
 async function rejectOffer(docId) {
   if(window._currentRole!=='admin' && window._currentRole!=='assistant'){ showToast('⛔ غير مسموح','error'); return; }
   if(!confirm('هل تريد رفض وحذف هذا العرض؟')) return;
   try {
+    await _delOfferImgs(docId);
     await _fsDelete('offers',docId);
     await logActivity('رفض عرض', docId, 'تم رفض وحذف العرض');
     showToast('✅ تم رفض العرض','success');
@@ -2136,9 +2145,10 @@ function renderMemberDataChanges() {
     ? `<tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:20px">لا توجد طلبات تعديل بيانات ✓</td></tr>`
     : changes.map(m => {
         const pc = m.pendingChanges || {};
-        const labels2={name:'الاسم',phone:'الهاتف',model:'الموديل',plate:'اللوحة',year:'السنة'};
-        const details = Object.entries(pc).map(([k,v]) =>
-          `<span style="color:var(--gold)">${labels2[k]||k}:</span> ${esc(v)}`
+        const labels2={name:'الاسم',phone:'الهاتف',model:'الموديل',plate:'اللوحة',year:'السنة',license:'الرخصة'};
+        const details = Object.entries(pc).map(([k,v]) => k==='license'
+          ? `<span style="color:var(--gold)">${labels2[k]}:</span> <button type="button" class="btn" style="padding:3px 9px;font-size:11px" onclick="window._licCompare('${jsq(m.docId)}')">🖼️ صورة جديدة — قارن</button>`
+          : `<span style="color:var(--gold)">${labels2[k]||k}:</span> ${esc(v)}`
         ).join(' | ');
         return `<tr>
           <td><span class="member-id">${esc(m.id||'—')}</span></td>
@@ -2161,6 +2171,8 @@ function renderMemberDataChanges() {
       if (!Object.keys(pc).length) { showToast('لا توجد تعديلات معلّقة لهذا العضو','info'); return; }
       var labels = {name:'الاسم',phone:'الهاتف',model:'الموديل',plate:'اللوحة',year:'السنة'};
       var rows = Object.entries(pc).map(function(kv){
+        if (kv[0]==='license') return '<tr><td style="color:rgba(201,168,76,0.8);font-weight:700;padding:6px 10px">الرخصة</td>'
+          +'<td colspan="2" style="padding:6px 10px"><button type="button" onclick="window._licCompare(\''+jsq(docId)+'\')" style="background:rgba(201,168,76,.15);border:1px solid rgba(201,168,76,.4);color:#C9A84C;border-radius:8px;padding:4px 10px;font-family:inherit;cursor:pointer">🖼️ قارن الرخصة القديمة بالجديدة</button></td></tr>';
         return '<tr>'
           +'<td style="color:rgba(201,168,76,0.8);font-weight:700;padding:6px 10px">'+(labels[kv[0]]||kv[0])+'</td>'
           +'<td style="color:#fff;padding:6px 10px">'+esc(String(kv[1]))+'</td>'
@@ -2225,14 +2237,22 @@ window.approveMemberDataChange = async function(docId) {
     try {
       const mData = window._members.find(x => x.docId === docId);
       if (!mData || !mData.pendingChanges) { showToast('لم يتم العثور على الطلب','error'); showLoading(false); return; }
-      const pc = mData.pendingChanges || {};
+      const pc = Object.assign({}, mData.pendingChanges || {});
+      const licReq = !!pc.license; delete pc.license;
+      if (licReq) {
+        const lr = await _fsGetDocRaw('member_lic_req', docId);
+        if (!lr || !lr.licenseData) { showToast('⚠️ صورة الرخصة الجديدة غير موجودة — ارفض الطلب واطلب من العضو إعادة الرفع','error'); showLoading(false); return; }
+        await _fsSet('member_private', docId, { licenseData: lr.licenseData, createdAt: new Date() });
+        mData.licenseData = lr.licenseData; mData._licNone = 0;
+        try { await _fsDelete('member_lic_req', docId); } catch(_d) {}
+      }
       const updates = { ...pc, changeStatus: 'approved', pendingChanges: {} };
       await _fsPatch('members',docId, updates);
       await logActivity('قبول تعديل بيانات', mData.id, 'تم قبول التعديل');
       // ── إشعار Firestore للعضو ──
       try {
         const labels = {name:'الاسم',phone:'الهاتف',model:'الموديل',plate:'اللوحة',year:'السنة'};
-        const details = Object.entries(pc).map(([k,v])=>(labels[k]||k)+': '+v).join(' | ');
+        const details = Object.entries(pc).map(([k,v])=>(labels[k]||k)+': '+v).concat(licReq?['صورة الرخصة']:[]).join(' | ');
         await _fsCreate('notifications',{
           target:mData.id, title:'✅ تم قبول طلب تعديل بياناتك',
           body:'تم تطبيق التغييرات: '+details,
@@ -2251,6 +2271,7 @@ window.rejectMemberDataChange = async function(docId) {
     try {
       const mData = window._members.find(x => x.docId === docId);
       if (!mData) { showToast('لم يتم العثور على الطلب','error'); showLoading(false); return; }
+      if ((mData.pendingChanges||{}).license) { try { await _fsDelete('member_lic_req', docId); } catch(_d) {} }
       await _fsPatch('members',docId, { changeStatus: 'rejected', pendingChanges: {} });
       // ── إشعار Firestore للعضو ──
       try {
@@ -2280,9 +2301,7 @@ window.viewRequest = function(docId) {
   document.getElementById('req-plate').textContent = m.plate;
   document.getElementById('req-email').textContent = m.email||'—';
   document.getElementById('req-date').textContent  = m.date;
-  const lic = document.getElementById('req-license');
-  if(m.licenseData){ lic.src=m.licenseData; lic.style.display='block'; }
-  else lic.style.display='none';
+  window._licShow('req-license', m);
   document.getElementById('req-approve-btn').onclick = ()=>{ closeModal('request-modal'); approveMember(docId); };
   document.getElementById('req-reject-btn').onclick  = ()=>{ closeModal('request-modal'); rejectMember(docId); };
   openModal('request-modal');
@@ -2697,8 +2716,7 @@ window.viewMemberDetails = function(docId) {
   document.getElementById('detail-date').textContent  = m.date;
   const sm={active:t('active'),frozen:t('frozen'),pending:t('pending')};
   document.getElementById('detail-status').textContent = sm[m.status]||m.status;
-  const lic=document.getElementById('detail-license');
-  if(m.licenseData){ lic.src=m.licenseData; lic.style.display='block'; } else lic.style.display='none';
+  window._licShow('detail-license', m);
   document.getElementById('detail-card-btn').onclick = ()=>{ closeModal('detail-modal'); viewCard(docId); };
   openModal('detail-modal');
 };
@@ -2879,7 +2897,7 @@ async function approveVendor(docId) {
 async function deleteVendorOffers(vendorId) {
   if(!vendorId) return;
   const _voIds = (window._offers||[]).filter(o=>String(o.vendorId||'')===String(vendorId||'')).map(o=>o.docId);
-  for(const _voDId of _voIds) await _fsDelete('offers',_voDId);
+  for(const _voDId of _voIds) { await _delOfferImgs(_voDId); await _fsDelete('offers',_voDId); }
 }
 
 // ── VENDOR: رفض التاجر ──────────────────────────────────────
@@ -5148,6 +5166,7 @@ window.deleteMemberOnRequest = async function(docId) {
     try { await _fsDelete('member_secrets', docId); } catch(_s) {}
     try { await _fsDelete('member_private', docId); } catch(_p) {}
     try { await _fsDelete('member_maint', docId); } catch(_mm) {}
+    try { await _fsDelete('member_lic_req', docId); } catch(_lr) {}
     await _fsDelete('members', docId);
     await logActivity('حذف بيانات عضو بطلبه', m.id||docId, 'تنفيذ طلب حذف البيانات');
     try { await window.deleteNotifByRef('member_deletion_request', m.id); } catch(_n) {}
@@ -5868,7 +5887,7 @@ nav{position:relative;z-index:100;background:linear-gradient(180deg,rgba(18,16,1
 .detail-item label{font-size:10px;color:var(--text-muted);letter-spacing:1px;text-transform:uppercase;display:block;margin-bottom:4px;}
 .detail-item span{font-size:14px;color:white;font-weight:700;}
 .detail-item.full{grid-column:1/-1;}
-.license-preview{width:100%;border-radius:10px;border:1px solid var(--border);margin-top:10px;max-height:200px;object-fit:contain;}
+.license-preview{width:100%;border-radius:10px;border:1px solid var(--border);margin-top:10px;max-height:260px;object-fit:contain;cursor:zoom-in;background:rgba(0,0,0,.25);}
 .modal-actions{display:flex;gap:10px;margin-top:20px;flex-wrap:wrap;}
 @media(max-width:700px){.stats-row{grid-template-columns:1fr 1fr}.page{padding:12px}nav{padding:10px 10px 12px}#membership-card-el{width:100%}.form-grid{grid-template-columns:1fr}.detail-grid{grid-template-columns:1fr}}
 
@@ -6236,7 +6255,7 @@ textarea.pl-pay{min-height:90px}
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r39 · 2026-12-16</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r40 · 2026-12-16</div>
         </div>
 
         <div class="dv-sec">
@@ -7870,7 +7889,7 @@ window.loadStatistics = async function() {
 const FIRESTORE_RULES_TEMPLATE = `rules_version = '2';
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r33, 2026-12-16)
+// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r40, 2026-12-16)
 // مجانية بالكامل (خطة Spark): لا Cloud Functions ولا أي خدمة مدفوعة.
 //
 // الفكرة:
@@ -8230,6 +8249,35 @@ service cloud.firestore {
             && request.resource.data.keys().hasOnly(['hash', 'updatedAt'])
             && request.resource.data.hash is string
             && request.resource.data.hash.matches('^[0-9a-f]{32}$'));
+    }
+
+    // r40: طلب تغيير الرخصة — العضو يرفع صورة جديدة، والأدمن يراجعها
+    match /member_lic_req/{id} {
+      allow read: if isAdmin() || isStaff();
+      allow delete: if isAdmin();
+      allow create, update: if isAdmin()
+        || (isMember() && mSess().docId == id
+            && request.resource.data.keys().hasOnly(['licenseData', 'createdAt'])
+            && request.resource.data.licenseData is string
+            && request.resource.data.licenseData.size() < 260000);
+    }
+
+    // r40: صور أصناف العرض — مستند لكل صنف {offerId}_{idx}
+    match /offer_images/{id} {
+      allow read: if signedIn();
+      allow create, update: if isAdmin()
+        || (isVendor()
+            && request.resource.data.keys().hasOnly(['offerId', 'vendorId', 'idx', 'image'])
+            && request.resource.data.vendorId == vSess().pid
+            && request.resource.data.idx is int
+            && request.resource.data.idx >= 0 && request.resource.data.idx < 20
+            && id == request.resource.data.offerId + '_' + string(request.resource.data.idx)
+            && request.resource.data.image is string
+            && request.resource.data.image.size() < 90000
+            && get(/databases/$(database)/documents/offers/$(request.resource.data.offerId)).data.vendorId == vSess().pid
+            && (resource == null || resource.data.vendorId == vSess().pid));
+      allow delete: if isAdmin() || isStaff()
+        || (isVendor() && resource.data.vendorId == vSess().pid);
     }
 
     // ── العروض: التاجر يضيف (معلّق) ويعدّل ويحذف عروضه، والموافقة للأدمن ──
@@ -8798,7 +8846,7 @@ service cloud.firestore {
     // أي مجموعة غير مذكورة ممنوعة (users و backup_metadata القديمتان غير مستخدمتين)
     // r30.4: استعادة النسخة الاحتياطية — الأدمن يُنشئ أي مستند محذوف بنفس معرّفه في مجموعات التطبيق فقط (لا يستبدل الموجود؛ الإنشاء فقط)
     match /{coll}/{docId} {
-      allow create: if isAdmin() && coll in ['app_config', 'settings', 'counters', 'members', 'member_secrets', 'member_private', 'member_maint',
+      allow create: if isAdmin() && coll in ['app_config', 'settings', 'counters', 'members', 'member_secrets', 'member_private', 'member_maint', 'member_lic_req', 'offer_images',
         'vendors', 'vendor_secrets', 'offers', 'offer_requests', 'ratings', 'notifications', 'public_cards', 'card_tokens', 'request_status',
         'phone_index', 'reports', 'banned_phones', 'ban_appeals', 'payment_proofs', 'payment_proof_images', 'activity_log',
         'store_items', 'store_item_images', 'store_item_costs', 'store_orders', 'store_stock_moves',
@@ -9492,6 +9540,98 @@ document.addEventListener('input', function(e){
     D.forEach(function(d){ window._fBar(d[0], d[1]); window._fBindDom(d[0], d[2]); window._fDomApply(d[0]); });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+})();
+</script>
+<script>
+/* r40: عارض الصور بملء الشاشة (تكبير/تدوير) + عرض الرخصة + مقارنة طلب تغيير الرخصة + صور أصناف العروض */
+(function(){
+  function el(tag, css, txt){ var e=document.createElement(tag); if(css) e.style.cssText=css; if(txt!=null) e.textContent=txt; return e; }
+  // items: [{src,label,empty}] — أو src واحد
+  window._imgView = function(items, title){
+    if (typeof items === 'string') items = [{ src: items }];
+    items = (items||[]).filter(function(x){ return x; });
+    var old=document.getElementById('_imgv'); if(old) old.remove();
+    var ov=el('div','position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.94);display:flex;flex-direction:column;direction:rtl;font-family:Cairo,sans-serif');
+    ov.id='_imgv';
+    var bar=el('div','display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid rgba(201,168,76,.25);flex-shrink:0');
+    var tt=el('div','flex:1;color:#C9A84C;font-weight:800;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap', title||'🖼️ عرض الصورة');
+    var bcss='background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.18);color:#fff;border-radius:9px;padding:6px 11px;font-size:14px;cursor:pointer;font-family:inherit';
+    var bz=el('button',bcss,'🔍 تكبير'), br=el('button',bcss,'↻ تدوير'), bx=el('button',bcss,'✕');
+    bz.type=br.type=bx.type='button'; bx.setAttribute('aria-label','إغلاق');
+    bar.appendChild(tt); bar.appendChild(bz); bar.appendChild(br); bar.appendChild(bx);
+    var body=el('div','flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:14px;align-items:center;-webkit-overflow-scrolling:touch;touch-action:pan-x pan-y pinch-zoom');
+    var zoom=false, rot=0, imgs=[];
+    items.forEach(function(it){
+      var box=el('div','width:100%;display:flex;flex-direction:column;align-items:center;gap:6px');
+      if (it.label) box.appendChild(el('div','color:#fff;font-size:13px;font-weight:700;align-self:stretch;text-align:center;background:rgba(201,168,76,.12);border-radius:8px;padding:5px', it.label));
+      if (it.src) {
+        var im=el('img','max-width:100%;height:auto;border-radius:8px;transition:transform .2s;transform-origin:center;cursor:zoom-in'); im.src=it.src; im.alt='';
+        im.onclick=function(){ zoom=!zoom; apply(); };
+        imgs.push(im); box.appendChild(im);
+      } else if (it.empty) box.appendChild(el('div','color:rgba(255,255,255,.6);padding:30px 10px;font-size:13px;text-align:center', it.empty));
+      body.appendChild(box);
+    });
+    function apply(){
+      imgs.forEach(function(im){
+        im.style.maxWidth = zoom ? 'none' : '100%';
+        im.style.width = zoom ? (Math.max(window.innerWidth*2, 900)+'px') : '';
+        im.style.transform = 'rotate('+rot+'deg)';
+        im.style.cursor = zoom ? 'zoom-out' : 'zoom-in';
+        im.style.margin = (rot%180) ? '18% 0' : '0';
+      });
+      body.style.alignItems = zoom ? 'flex-start' : 'center';
+      bz.textContent = zoom ? '🔎 تصغير' : '🔍 تكبير';
+    }
+    bz.onclick=function(){ zoom=!zoom; apply(); };
+    br.onclick=function(){ rot=(rot+90)%360; apply(); };
+    function close(){ ov.remove(); document.removeEventListener('keydown', onKey); }
+    function onKey(e){ if(e.key==='Escape') close(); }
+    bx.onclick=close; document.addEventListener('keydown', onKey);
+    ov.appendChild(bar); ov.appendChild(body); document.body.appendChild(ov);
+    return ov;
+  };
+
+  // عرض صورة الرخصة في تفاصيل العضو/الطلب: حالة التحميل + الضغط للعرض الكامل
+  window._licShow = function(imgId, m){
+    var img=document.getElementById(imgId); if(!img || !m) return;
+    var st=document.getElementById(imgId+'-st');
+    if(!st){ st=document.createElement('div'); st.id=imgId+'-st'; st.style.cssText='font-size:12px;color:var(--text-muted);padding:12px;text-align:center;border:1px dashed var(--border);border-radius:10px;margin-top:8px'; img.parentNode.insertBefore(st, img.nextSibling); }
+    var hint=document.getElementById(imgId+'-hint');
+    if(!hint){ hint=document.createElement('div'); hint.id=imgId+'-hint'; hint.style.cssText='font-size:11px;color:var(--gold);text-align:center;margin-top:4px'; hint.textContent='👆 اضغط على الصورة لعرضها بالحجم الكامل'; img.parentNode.insertBefore(hint, st); }
+    img.style.cursor='zoom-in';
+    img.onclick=function(){ if(m.licenseData) window._imgView([{src:m.licenseData}], '🪪 رخصة ' + (m.name||'') + (m.id?(' — '+m.id):'')); };
+    if (m.licenseData) { img.src=m.licenseData; img.style.display='block'; hint.style.display='block'; st.style.display='none'; return; }
+    img.removeAttribute('src'); img.style.display='none'; hint.style.display='none'; st.style.display='block';
+    st.textContent = m._licNone ? '⚠️ لم تُرفع رخصة لهذا العضو' : (m._licErr ? '⚠️ تعذّر تحميل الرخصة — أعد فتح التفاصيل' : '⏳ جارٍ تحميل الرخصة…');
+  };
+
+  // مقارنة الرخصة الحالية بالجديدة (طلب تعديل البيانات)
+  window._licCompare = async function(docId){
+    var m=(window._members||[]).find(function(x){ return x.docId===docId; }) || {};
+    var ttl='🪪 مقارنة الرخصة — ' + (m.name||'') + (m.id?(' '+m.id):'');
+    var ov=window._imgView([{label:'⏳ جارٍ تحميل الصور…'}], ttl);
+    var cur=null, neu=null;
+    try { var p=await window._fsGetDocRaw('member_private', docId); cur=(p&&p.licenseData)||null; } catch(e){}
+    try { var q=await window._fsGetDocRaw('member_lic_req', docId); neu=(q&&q.licenseData)||null; } catch(e){}
+    if (!document.body.contains(ov)) return;
+    window._imgView([
+      {label:'🆕 الرخصة الجديدة (المطلوب اعتمادها)', src:neu, empty:'⚠️ الصورة الجديدة غير موجودة'},
+      {label:'📁 الرخصة الحالية', src:cur, empty:'⚠️ لا توجد رخصة حالية'}
+    ], ttl);
+  };
+
+  // صور أصناف العرض (للأدمن) — تُجلب عند الضغط فقط
+  window._offerImgs = async function(offerId){
+    var o=(window._offers||[]).find(function(x){ return x.docId===offerId; }) || {};
+    var ttl='📷 صور أصناف: ' + (o.title||'');
+    var ov=window._imgView([{label:'⏳ جارٍ تحميل صور الأصناف…'}], ttl);
+    var rows=[]; try { rows=await window._fsQuery('offer_images', [['offerId', String(offerId)]], 30); } catch(e){}
+    if (!document.body.contains(ov)) return;
+    var items=(o.items||[]);
+    rows.sort(function(a,b){ return (a.idx||0)-(b.idx||0); });
+    var list=rows.map(function(r){ var it=items[r.idx]; var nm=it&&typeof it==='object'?(it.name||''):(it||''); return {label:'#'+((r.idx||0)+1)+(nm?(' — '+nm):''), src:r.image}; });
+    window._imgView(list.length?list:[{label:'لا توجد صور', empty:'⚠️ لم تُرفع صور لأصناف هذا العرض'}], ttl);
+  };
 })();
 </script>
 </body>

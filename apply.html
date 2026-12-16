@@ -987,6 +987,28 @@ window.switchMemberDash = function(sectionId, btn) {
   }
 };
 
+// r40: صور أصناف العرض — تُجلب عند الضغط فقط (مرة لكل عرض)
+window._mOfferImgCache = {};
+window._mOfferImgs = async function(offerId, ix) {
+  var o = (window._mOfferMap || {})[offerId] || {}, items = o.items || [];
+  var ttl = '📷 ' + (o.title || 'صور الأصناف');
+  var ov = window._imgView([{ label: '⏳ جارٍ تحميل الصور…' }], ttl);
+  var rows = window._mOfferImgCache[offerId];
+  if (!rows) {
+    try {
+      await _authReady;
+      var snap = await getDocs(query(collection(db, 'offer_images'), where('offerId', '==', offerId)));
+      rows = []; snap.forEach(function(d){ var x = d.data(); if (x && x.image) rows.push({ idx: x.idx || 0, image: x.image }); });
+      rows.sort(function(a, b){ return a.idx - b.idx; });
+      window._mOfferImgCache[offerId] = rows;
+    } catch (e) { rows = null; }
+  }
+  if (!document.body.contains(ov)) return;
+  if (!rows) { window._imgView([{ empty: '⚠️ تعذّر تحميل الصور — تحقق من الاتصال وحاول مرة أخرى' }], ttl); return; }
+  var pick = ix >= 0 ? rows.filter(function(r){ return r.idx === ix; }) : rows;
+  var list = pick.map(function(r){ var it = items[r.idx]; var nm = it && typeof it === 'object' ? (it.name || '') : (it || ''); return { label: nm || ('صنف ' + (r.idx + 1)), src: r.image }; });
+  window._imgView(list.length ? list : [{ empty: '⚠️ لا توجد صورة لهذا الصنف' }], ttl);
+};
 window.loadMemberDashOffers = async function() {
   await _authReady;
   var m = window._memberSession;
@@ -1003,7 +1025,7 @@ window.loadMemberDashOffers = async function() {
       if(data.offerType==='date' && data.offerEndDate && data.offerEndDate < today) return;
       // تصفية المنتهية كمية
       if(data.offerType==='qty' && (parseInt(data.offerQtyRemaining)||0) <= 0) return;
-      offers.push({docId:d.id,...data});
+      offers.push({docId:d.id,...data}); (window._mOfferMap = window._mOfferMap || {})[d.id] = {docId:d.id,...data};
     });
     if (!offers.length) {
       container.innerHTML = '<div class="card-box" style="text-align:center;padding:20px;color:var(--text-muted)">لا توجد عروض متاحة حالياً</div>';
@@ -1018,14 +1040,17 @@ window.loadMemberDashOffers = async function() {
       var itemsHTML = '';
       if (o.items && o.items.length) {
         var tOrig=0, tAfter=0;
-        var rows = o.items.map(function(it) {
+        var rows = o.items.map(function(it, ix) {
           var name  = (typeof it==='object') ? (it.name||'') : it;
+          var hasImg = !!(it && typeof it==='object' && it.img);
           var orig  = parseFloat((typeof it==='object') ? it.originalPrice : 0) || 0;
           var after = parseFloat((typeof it==='object') ? it.price : 0) || 0;
           tOrig += orig; tAfter += after;
           var saved = (orig && after) ? (orig-after) : 0;
           return '<div style="display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-bottom:1px solid rgba(255,255,255,0.05);font-size:12px">'
-            + '<span style="color:rgba(255,255,255,0.85)">'+esc(name)+'</span>'
+            + (hasImg
+                ? '<button type="button" onclick="window._mOfferImgs(\''+safeOid+'\','+ix+')" style="background:none;border:none;padding:0;color:rgba(255,255,255,0.9);font:inherit;cursor:pointer;text-align:right;display:flex;align-items:center;gap:5px"><span style="font-size:13px">📷</span><span style="text-decoration:underline dotted rgba(201,168,76,.6)">'+esc(name)+'</span></button>'
+                : '<span style="color:rgba(255,255,255,0.85)">'+esc(name)+'</span>')
             + '<span style="display:flex;align-items:center;gap:4px">'
             + (orig ? '<span style="text-decoration:line-through;color:#555;font-size:10px">'+orig+'ج</span>' : '')
             + (after ? '<span style="color:var(--gold);font-weight:700">'+after+'ج</span>' : '')
@@ -1038,9 +1063,12 @@ window.loadMemberDashOffers = async function() {
             + '<span style="color:var(--gold)">الإجمالي</span>'
             + '<span style="color:var(--gold)">'+tAfter+'ج '+(tSaved>0?'<span style="color:#00C864">(وفّرت '+tSaved+'ج)</span>':'')+'</span></div>'
           : '';
+        var nImg = o.items.filter(function(it){ return it && typeof it==='object' && it.img; }).length;
         itemsHTML = '<div style="margin-top:10px;padding:10px;background:rgba(255,255,255,0.03);border-radius:8px;border:1px solid rgba(201,168,76,0.15)">'
           + '<div style="font-size:10px;color:var(--gold);font-weight:700;margin-bottom:6px">🏷️ الأصناف والأسعار</div>'
-          + rows + summary + '</div>';
+          + rows + summary
+          + (nImg ? '<button type="button" onclick="window._mOfferImgs(\''+safeOid+'\',-1)" style="margin-top:8px;width:100%;background:rgba(201,168,76,0.1);border:1px solid rgba(201,168,76,0.35);color:var(--gold);border-radius:8px;padding:7px;font-family:Cairo,sans-serif;font-size:12px;font-weight:700;cursor:pointer">📷 عرض صور الأصناف ('+nImg+')</button>' : '')
+          + '</div>';
       }
       return '<div class="card-box" style="margin-bottom:14px">'
         + '<div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:6px">'
@@ -1289,7 +1317,9 @@ window.requestMemberDataChange = async function() {
     var pendEl   = document.getElementById('msettings-pending-notice');
     errEl.classList.remove('show');
     sucEl.style.display = 'none';
-    if (!newName && !newPhone && !newModel && !newPlate && !newYear) {
+    var newLic = window._mlLic || '';
+    if (window._mlBusy) { errEl.textContent = '⏳ انتظر حتى يتم تجهيز صورة الرخصة'; errEl.classList.add('show'); return; }
+    if (!newName && !newPhone && !newModel && !newPlate && !newYear && !newLic) {
       errEl.textContent = '⚠️ يرجى إدخال بيانات للتغيير';
       errEl.classList.add('show'); return;
     }
@@ -1307,6 +1337,13 @@ window.requestMemberDataChange = async function() {
     if (newModel) pending.model = newModel;
     if (newPlate) pending.plate = newPlate;
     if (newYear)  pending.year  = newYear;
+    if (newLic) {
+      try { await setDoc(doc(db,'member_lic_req',m.docId), { licenseData: newLic, createdAt: serverTimestamp() }); pending.license = true; }
+      catch(le) {
+        if (_mPermFail(le)) return;
+        errEl.textContent = '⚠️ تعذّر رفع صورة الرخصة — حاول مرة أخرى'; errEl.classList.add('show'); return;
+      }
+    }
     try {
       await updateDoc(doc(db,'members',m.docId), {
         pendingChanges: pending,
@@ -1322,9 +1359,10 @@ window.requestMemberDataChange = async function() {
       if(document.getElementById('msettings-newmodel')){document.getElementById('msettings-newmodel').selectedIndex=0;}
     if(document.getElementById('msettings-newyear')){document.getElementById('msettings-newyear').innerHTML='<option value="">— اختر الموديل أولاً —</option>';}
       if(document.getElementById('msettings-newplate')) { document.getElementById('msettings-newplate').value = ''; window._plateClear && window._plateClear('msettings-newplate'); }
+      if (window._mlClear) window._mlClear();
   
       var labels = {name:'الاسم',phone:'الهاتف',model:'الموديل',plate:'اللوحة',year:'السنة'};
-      var changesSummary = Object.entries(pending).map(([k,v])=>(labels[k]||k)+': '+v).join(' | ');
+      var changesSummary = Object.entries(pending).map(([k,v])=> k==='license' ? '🪪 صورة رخصة جديدة' : (labels[k]||k)+': '+v).join(' | ');
       try {
         await sendNotification('admin',
           '✏️ طلب تعديل بيانات عضو',
@@ -2414,6 +2452,15 @@ window._peFit = function(src, sides, max){
           <select class="fs" id="msettings-newyear" style="margin-bottom:14px">
             <option value="">— اختر الموديل أولاً —</option>
           </select>
+          <label class="fl" style="margin-bottom:6px;display:block">صورة الرخصة الجديدة <span style="color:var(--text-muted);font-weight:400">(اختياري — عند تجديد الرخصة أو تغييرها)</span></label>
+          <div id="ml-prev" style="display:none;margin-bottom:8px;text-align:center">
+            <img id="ml-img" src="" alt="" style="width:100%;max-height:200px;object-fit:contain;border-radius:8px;border:1px solid rgba(201,168,76,0.4)">
+            <p class="lic-st ok" id="ml-st">✓ تم تجهيز صورة الرخصة</p>
+            <button type="button" onclick="window._mlClear()" style="margin-top:6px;background:rgba(255,50,50,0.15);border:1px solid rgba(255,50,50,0.3);color:#ff8080;padding:6px 16px;border-radius:8px;font-size:12px;cursor:pointer;font-family:Cairo,sans-serif">✕ إزالة الصورة</button>
+          </div>
+          <div class="lic-btns" id="ml-btns" style="margin-bottom:14px"><button type="button" class="pri" onclick="window._mlPickBtn(true)">📷 تصوير الرخصة</button><button type="button" onclick="window._mlPickBtn(false)">🖼️ اختيار من المعرض</button></div>
+          <input type="file" id="ml-cam" accept="image/*" capture="environment" style="display:none" onchange="window._mlPick(event)">
+          <input type="file" id="ml-file" accept="image/*" style="display:none" onchange="window._mlPick(event)">
           <button class="submit-btn" id="msettings-data-btn" onclick="window.requestMemberDataChange()">📤 إرسال طلب التعديل</button>
         <div id="msettings-data-success" style="display:none;text-align:center;padding:12px;color:#27ae60;font-weight:700;margin-top:8px">✅ تم إرسال طلب التعديل — انتظر موافقة الأدمن</div>
       </div>
@@ -5357,6 +5404,36 @@ window.clearLicense = function(){
   document.getElementById('upload-placeholder').style.display = 'block';
   ['lic-file','lic-cam'].forEach(function(i){ var x = document.getElementById(i); if (x) x.value = ''; });
 };
+/* r40: صورة رخصة جديدة ضمن طلب تعديل البيانات (تُراجع من الأدمن) */
+window._mlLic = ''; window._mlBusy = false;
+window._mlPickBtn = function(cam){ var i = document.getElementById(cam ? 'ml-cam' : 'ml-file'); if (i) { i.value = ''; i.click(); } };
+window._mlClear = function(){
+  window._mlLic = ''; window._mlBusy = false;
+  var p = document.getElementById('ml-prev'), im = document.getElementById('ml-img');
+  if (im) im.removeAttribute('src'); if (p) p.style.display = 'none';
+  ['ml-file','ml-cam'].forEach(function(i){ var x = document.getElementById(i); if (x) x.value = ''; });
+};
+window._mlPick = function(e){
+  var file = e && e.target && e.target.files && e.target.files[0]; if (!file) return;
+  var errEl = document.getElementById('msettings-data-error');
+  function bad(msg){ if (errEl) { errEl.textContent = '⚠️ ' + msg; errEl.classList.add('show'); } window._mlClear(); }
+  if (!/^image\//.test(file.type || 'image/')) return bad('اختر صورة (JPG أو PNG)');
+  if (window._peImgBig && window._peImgBig(file)) return bad(window.PE_IMG.MAX_TXT);
+  if (file.size < 10 * 1024) return bad('الصورة صغيرة جداً — تأكد من وضوح الرخصة');
+  if (errEl) errEl.classList.remove('show');
+  var url = URL.createObjectURL(file), st = document.getElementById('ml-st');
+  document.getElementById('ml-img').src = url;
+  document.getElementById('ml-prev').style.display = 'block';
+  window._mlLic = ''; window._mlBusy = true;
+  if (st) { st.className = 'lic-st wait'; st.textContent = '⏳ جارٍ تجهيز الصورة…'; }
+  window._peFit(url, [1200, 1000, 850, 700, 600], 250000).then(function(out){
+    window._mlBusy = false;
+    setTimeout(function(){ try { URL.revokeObjectURL(url); } catch(_r) {} }, 3000);
+    if (!out) { if (st) { st.className = 'lic-st bad'; st.textContent = '⚠️ تعذّر تجهيز الصورة — اختر صورة أخرى'; } return; }
+    window._mlLic = out;
+    if (st) { st.className = 'lic-st ok'; st.textContent = '✓ تم تجهيز صورة الرخصة — سترسل مع طلب التعديل'; }
+  });
+};
 </script>
 <style>
 /* r29: لوحة السيارة */
@@ -5406,6 +5483,57 @@ window._pmFillMethods = function(sel, list){
   if (!seen['أخرى']) opts += '<option value="أخرى">💳 أخرى</option>';
   sel.innerHTML = opts;
 };
+</script>
+<script>
+/* r40: عارض الصور بملء الشاشة (تكبير/تدوير) */
+(function(){
+  function el(tag, css, txt){ var e=document.createElement(tag); if(css) e.style.cssText=css; if(txt!=null) e.textContent=txt; return e; }
+  // items: [{src,label,empty}] — أو src واحد
+  window._imgView = function(items, title){
+    if (typeof items === 'string') items = [{ src: items }];
+    items = (items||[]).filter(function(x){ return x; });
+    var old=document.getElementById('_imgv'); if(old) old.remove();
+    var ov=el('div','position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.94);display:flex;flex-direction:column;direction:rtl;font-family:Cairo,sans-serif');
+    ov.id='_imgv';
+    var bar=el('div','display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid rgba(201,168,76,.25);flex-shrink:0');
+    var tt=el('div','flex:1;color:#C9A84C;font-weight:800;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap', title||'🖼️ عرض الصورة');
+    var bcss='background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.18);color:#fff;border-radius:9px;padding:6px 11px;font-size:14px;cursor:pointer;font-family:inherit';
+    var bz=el('button',bcss,'🔍 تكبير'), br=el('button',bcss,'↻ تدوير'), bx=el('button',bcss,'✕');
+    bz.type=br.type=bx.type='button'; bx.setAttribute('aria-label','إغلاق');
+    bar.appendChild(tt); bar.appendChild(bz); bar.appendChild(br); bar.appendChild(bx);
+    var body=el('div','flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:14px;align-items:center;-webkit-overflow-scrolling:touch;touch-action:pan-x pan-y pinch-zoom');
+    var zoom=false, rot=0, imgs=[];
+    items.forEach(function(it){
+      var box=el('div','width:100%;display:flex;flex-direction:column;align-items:center;gap:6px');
+      if (it.label) box.appendChild(el('div','color:#fff;font-size:13px;font-weight:700;align-self:stretch;text-align:center;background:rgba(201,168,76,.12);border-radius:8px;padding:5px', it.label));
+      if (it.src) {
+        var im=el('img','max-width:100%;height:auto;border-radius:8px;transition:transform .2s;transform-origin:center;cursor:zoom-in'); im.src=it.src; im.alt='';
+        im.onclick=function(){ zoom=!zoom; apply(); };
+        imgs.push(im); box.appendChild(im);
+      } else if (it.empty) box.appendChild(el('div','color:rgba(255,255,255,.6);padding:30px 10px;font-size:13px;text-align:center', it.empty));
+      body.appendChild(box);
+    });
+    function apply(){
+      imgs.forEach(function(im){
+        im.style.maxWidth = zoom ? 'none' : '100%';
+        im.style.width = zoom ? (Math.max(window.innerWidth*2, 900)+'px') : '';
+        im.style.transform = 'rotate('+rot+'deg)';
+        im.style.cursor = zoom ? 'zoom-out' : 'zoom-in';
+        im.style.margin = (rot%180) ? '18% 0' : '0';
+      });
+      body.style.alignItems = zoom ? 'flex-start' : 'center';
+      bz.textContent = zoom ? '🔎 تصغير' : '🔍 تكبير';
+    }
+    bz.onclick=function(){ zoom=!zoom; apply(); };
+    br.onclick=function(){ rot=(rot+90)%360; apply(); };
+    function close(){ ov.remove(); document.removeEventListener('keydown', onKey); }
+    function onKey(e){ if(e.key==='Escape') close(); }
+    bx.onclick=close; document.addEventListener('keydown', onKey);
+    ov.appendChild(bar); ov.appendChild(body); document.body.appendChild(ov);
+    return ov;
+  };
+
+})();
 </script>
 </body>
 </html>

@@ -2165,6 +2165,7 @@ async function deleteOffer(docId, idx) {
   if(!confirm('هل تريد حذف هذا العرض نهائياً؟')) return;
   try {
     if(!db) await initFirebase();
+    await _delOfferImgs((window._myOffers||[]).find(x => x.docId === docId));
     await _fbDeleteDoc(_fbDoc(db, 'offers', docId));
     showToast('✅ تم حذف العرض', 'success');
     await loadVendorOffers();
@@ -2179,7 +2180,7 @@ async function deleteSelectedOffers() {
     if(!db) await initFirebase();
     for(const cb of cbs) {
       const o = window._myOffers[parseInt(cb.dataset.idx)];
-      if(o && o.docId) await _fbDeleteDoc(_fbDoc(db, 'offers', o.docId));
+      if(o && o.docId) { await _delOfferImgs(o); await _fbDeleteDoc(_fbDoc(db, 'offers', o.docId)); }
     }
     showToast('✅ تم حذف العروض المحددة', 'success');
     await loadVendorOffers();
@@ -2206,11 +2207,15 @@ function editOffer(idx) {
     // الأصناف
     document.getElementById('items-container').innerHTML = '';
     setTimeout(_ensureItemRow, 0);
-    (o.items||[]).forEach(item => {
+    window._editImgs = null;
+    if ((o.items||[]).some(it => it && it.img)) _loadEditImgs(o);
+    (o.items||[]).forEach((item, ix) => {
       addItemRow();
       const rows = document.querySelectorAll('.item-row');
       const last = rows[rows.length-1];
       if(last) {
+        last.dataset.oix = ix;
+        if (item && item.img) { last._imgBusy = true; _itemImgState(last, '', '⏳ جارٍ تحميل الصورة…'); }
         last.querySelector('.item-name-input').value  = item.name  || '';
         const origIn = last.querySelector('.item-orig-price-input');
         if (origIn) {
@@ -2252,6 +2257,8 @@ async function saveEditedOffer(docId) {
       description:desc, items,
       status: 'pending'
     });
+    await _saveOfferImgs(docId, items, _ci.imgs, (window._editImgs && window._editImgs.id === docId) ? window._editImgs.map : null);
+    window._editImgs = null;
     showToast('✅ تم تعديل العرض بنجاح!', 'success');
     // إعادة الزر لوضعه الأصلي
     window._editingOfferId = null;
@@ -2292,7 +2299,7 @@ async function doSubmitOffer() {
   try {
     if (!db) await initFirebase();
     const installOption = document.getElementById('offer-install') ? document.getElementById('offer-install').value : '';
-    await _fbAddDoc(_fbCollection(db,'offers'), {
+    const _newRef = await _fbAddDoc(_fbCollection(db,'offers'), {
       vendorId:   _vendor.id,
       storeName:  _vendor.storeName,
       category:   _vendor.category,
@@ -2304,6 +2311,7 @@ async function doSubmitOffer() {
       createdAt: _fbServerTimestamp(),
       date: new Date().toISOString().split('T')[0]
     });
+    await _saveOfferImgs(_newRef.id, items, _ci.imgs, {});
     showToast('✅ تم إرسال العرض — في انتظار موافقة الأدمن', 'success');
     resetOfferForm();
     await loadVendorOffers();
@@ -2341,7 +2349,8 @@ function setDiscountMode(mode) {
     savedItems.push({
       name:  row.querySelector('.item-name-input')?.value  || '',
       orig:  row.querySelector('.item-orig-price-input')?.value || '',
-      disc:  row.querySelector('.item-discount-slider')?.value || '10'
+      disc:  row.querySelector('.item-discount-slider')?.value || '10',
+      img: row._img || '', busy: !!row._imgBusy, oix: row.dataset.oix, ik: row.dataset.ik
     });
   });
 
@@ -2364,6 +2373,10 @@ function setDiscountMode(mode) {
           if (valEl) valEl.textContent = item.disc + '%';
         }
         if (item.orig) calcDiscountedPrice(lastRow);
+        if (item.oix != null) lastRow.dataset.oix = item.oix;
+        if (item.ik) lastRow.dataset.ik = item.ik;
+        lastRow._img = item.img; lastRow._imgBusy = item.busy;
+        if (item.img || item.busy) _itemImgState(lastRow, item.img, item.busy ? '⏳ جارٍ التجهيز…' : '');
       }
     });
   }
@@ -2435,8 +2448,91 @@ function _removeItemRow(btn) {
   else row.remove();
   _numberItemRows(); updateOfferSummary();
 }
+// ── r40: صورة اختيارية لكل صنف في العرض — تُحفظ في offer_images/{offerId}_{idx} ──
+function _itemImgState(row, src, msg) {
+  const th = row.querySelector('.item-img-thumb'), bt = row.querySelector('.item-img-btn'), dl = row.querySelector('.item-img-del'), st = row.querySelector('.item-img-st');
+  if (th) { if (src) { th.src = src; th.style.display = 'block'; } else { th.removeAttribute('src'); th.style.display = 'none'; } }
+  if (bt) bt.textContent = src ? '🔄 تغيير الصورة' : '📷 صورة للصنف (اختياري)';
+  if (dl) dl.style.display = src ? 'inline-block' : 'none';
+  if (st) st.textContent = msg || '';
+}
+function _itemImgPick(btn) {
+  const row = btn.closest('.item-row'); if (!row) return;
+  let inp = document.getElementById('item-img-file');
+  if (!inp) {
+    inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*'; inp.id = 'item-img-file'; inp.style.display = 'none';
+    inp.onchange = function(e){ const r = window._imgTargetRow; window._imgTargetRow = null; if (r) _itemImgFile(r, e.target.files && e.target.files[0]); };
+    document.body.appendChild(inp);
+  }
+  window._imgTargetRow = row; inp.value = ''; inp.click();
+}
+function _itemImgFile(row, file) {
+  if (!file) return;
+  if (!/^image\//.test(file.type || 'image/')) { showToast('⚠️ اختر صورة (JPG أو PNG)', 'error'); return; }
+  if (file.size > 10 * 1024 * 1024) { showToast('⚠️ الصورة أكبر من 10MB — اختر صورة أصغر', 'error'); return; }
+  const url = URL.createObjectURL(file), ik = 'k' + Date.now() + Math.random().toString(36).slice(2, 6);
+  row.dataset.ik = ik; row._imgBusy = true; _itemImgState(row, url, '⏳ جارٍ تجهيز الصورة…');
+  _vFit(url, [720, 600, 500, 420], 85000).then(function(out){
+    row = document.querySelector('#items-container .item-row[data-ik="' + ik + '"]'); if (!row) return;
+    row._imgBusy = false;
+    setTimeout(function(){ try { URL.revokeObjectURL(url); } catch(_r) {} }, 3000);
+    if (!out) { row._img = ''; _itemImgState(row, '', '⚠️ تعذّر تجهيز الصورة — اختر صورة أخرى'); return; }
+    row._img = out; _itemImgState(row, out, '✓ جاهزة');
+  });
+}
+function _itemImgClear(btn) {
+  const row = btn.closest('.item-row'); if (!row) return;
+  row._img = ''; row._imgBusy = false; _itemImgState(row, '', '');
+}
+function _itemImgView(th) { if (th && th.src && window._imgView) window._imgView([{ src: th.src }], '📷 صورة الصنف'); }
+async function _loadEditImgs(o) {
+  const map = {};
+  try {
+    if (!db) await initFirebase();
+    const snap = await _fbGetDocs(_fbQuery(_fbCollection(db, 'offer_images'), _fbWhere('offerId', '==', o.docId)));
+    snap.forEach(function(d){ const x = d.data(); if (x && x.image != null) map[x.idx] = x.image; });
+    window._editImgs = { id: o.docId, map: map };
+  } catch (e) { window._editImgs = null; }
+  document.querySelectorAll('#items-container .item-row').forEach(function(row){
+    if (!row._imgBusy || row.dataset.oix == null) return;
+    const src = map[parseInt(row.dataset.oix)] || '';
+    row._imgBusy = false; row._img = src;
+    _itemImgState(row, src, src ? '' : (window._editImgs ? '' : '⚠️ تعذّر تحميل الصورة — أضفها من جديد'));
+  });
+}
+async function _saveOfferImgs(offerId, items, imgs, oldMap) {
+  imgs = imgs || [];
+  if (oldMap == null) {
+    oldMap = {};
+    try { const s = await _fbGetDocs(_fbQuery(_fbCollection(db, 'offer_images'), _fbWhere('offerId', '==', offerId))); s.forEach(function(d){ const x = d.data(); oldMap[x.idx] = x.image; }); } catch (e) {}
+  }
+  const failed = [];
+  for (let i = 0; i < imgs.length; i++) {
+    const id = offerId + '_' + i;
+    try {
+      if (imgs[i] && imgs[i] !== oldMap[i]) await _fbSetDoc(_fbDoc(db, 'offer_images', id), { offerId: offerId, vendorId: _vendor.id, idx: i, image: imgs[i] });
+      else if (!imgs[i] && oldMap[i] != null) await _fbDeleteDoc(_fbDoc(db, 'offer_images', id));
+    } catch (e) { if (imgs[i]) failed.push(i); }
+  }
+  for (const k of Object.keys(oldMap)) {
+    const i = parseInt(k); if (i < imgs.length) continue;
+    try { await _fbDeleteDoc(_fbDoc(db, 'offer_images', offerId + '_' + i)); } catch (e) {}
+  }
+  if (failed.length) {
+    const fixed = items.map(function(it, i){ if (failed.indexOf(i) < 0) return it; const c = Object.assign({}, it); delete c.img; return c; });
+    try { await _fbUpdateDoc(_fbDoc(db, 'offers', offerId), { items: fixed }); } catch (e) {}
+    showToast('⚠️ تم حفظ العرض، لكن تعذّر رفع صورة ' + failed.length + ' صنف — عدّل العرض وأعد إضافتها', 'error');
+  }
+}
+async function _delOfferImgs(o) {
+  if (!o || !o.docId || !(o.items || []).some(function(it){ return it && it.img; })) return;
+  try {
+    const s = await _fbGetDocs(_fbQuery(_fbCollection(db, 'offer_images'), _fbWhere('offerId', '==', o.docId)));
+    for (const d of s.docs) { try { await _fbDeleteDoc(_fbDoc(db, 'offer_images', d.id)); } catch (e) {} }
+  } catch (e) {}
+}
 function _collectOfferItems() {
-  const items = []; let err = '';
+  const items = [], imgs = []; let err = '';
   document.querySelectorAll('#items-container .item-row').forEach((row, i) => {
     if (err) return;
     const n = (row.querySelector('.item-name-input') || {}).value || '', o = (row.querySelector('.item-orig-price-input') || {}).value || '';
@@ -2445,10 +2541,13 @@ function _collectOfferItems() {
     if (!name && !orig) return; // خانة فارغة بالكامل تُتجاهل
     if (!name) { err = 'اكتب اسم الصنف رقم ' + (i + 1); row.querySelector('.item-name-input').focus(); return; }
     if (!(parseFloat(orig) > 0)) { err = 'اكتب السعر الأصلي للصنف «' + name + '»'; row.querySelector('.item-orig-price-input').focus(); return; }
-    items.push({ name: name, originalPrice: orig, price: p ? p.value.trim() : '', itemDiscount: sl ? sl.value : '' });
+    if (row._imgBusy) { err = 'انتظر حتى يتم تجهيز صورة الصنف «' + name + '»'; return; }
+    const it = { name: name, originalPrice: orig, price: p ? p.value.trim() : '', itemDiscount: sl ? sl.value : '' };
+    if (row._img) it.img = true;
+    items.push(it); imgs.push(row._img || '');
   });
   if (!err && !items.length) { err = 'أضف صنفاً واحداً على الأقل مع سعره الأصلي'; const f = document.querySelector('#items-container .item-name-input'); if (f) f.focus(); }
-  return { items: items, err: err };
+  return { items: items, imgs: imgs, err: err };
 }
 function addItemRow() {
   const cont = document.getElementById('items-container');
@@ -2486,7 +2585,13 @@ function addItemRow() {
           style="margin-bottom:0;background:rgba(201,168,76,0.08);color:var(--gold);font-weight:700" readonly>
       </div>
     </div>
-    <div class="item-discounted-label" style="font-size:12px;text-align:center;min-height:16px"></div>`;
+    <div class="item-discounted-label" style="font-size:12px;text-align:center;min-height:16px"></div>
+    <div class="item-img-box" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+      <img class="item-img-thumb" alt="" onclick="_itemImgView(this)" style="display:none;width:54px;height:54px;object-fit:cover;border-radius:8px;border:1px solid rgba(201,168,76,0.45);cursor:zoom-in">
+      <button type="button" class="item-img-btn" onclick="_itemImgPick(this)" style="background:rgba(201,168,76,0.08);border:1px dashed rgba(201,168,76,0.45);color:var(--gold);border-radius:8px;padding:6px 10px;font-size:12px;font-family:Cairo,sans-serif;cursor:pointer">📷 صورة للصنف (اختياري)</button>
+      <button type="button" class="item-img-del" onclick="_itemImgClear(this)" style="display:none;background:rgba(255,50,50,0.12);border:1px solid rgba(255,50,50,0.3);color:#ff8080;border-radius:8px;padding:6px 10px;font-size:12px;font-family:Cairo,sans-serif;cursor:pointer">✕ إزالة الصورة</button>
+      <span class="item-img-st" style="font-size:11px;color:var(--text-muted)"></span>
+    </div>`;
   cont.appendChild(div);
   // حساب تلقائي عند الإضافة
   calcDiscountedPrice(div);
@@ -2510,6 +2615,7 @@ function resetOfferForm() {
   document.getElementById('offer-end-date').value = '';
   document.getElementById('offer-qty').value      = '';
   document.getElementById('items-container').innerHTML = '';
+  window._editImgs = null;
   document.getElementById('offer-summary').style.display = 'none';
   setDiscountMode('all');
   onOfferTypeChange();
@@ -3002,6 +3108,57 @@ window.bioVendorLogin = window._tryBioVendorOnFocus;
     document.getElementById('ban-text').value = '';
     box.style.display = 'flex';
   };
+})();
+</script>
+<script>
+/* r40: عارض الصور بملء الشاشة (تكبير/تدوير) */
+(function(){
+  function el(tag, css, txt){ var e=document.createElement(tag); if(css) e.style.cssText=css; if(txt!=null) e.textContent=txt; return e; }
+  // items: [{src,label,empty}] — أو src واحد
+  window._imgView = function(items, title){
+    if (typeof items === 'string') items = [{ src: items }];
+    items = (items||[]).filter(function(x){ return x; });
+    var old=document.getElementById('_imgv'); if(old) old.remove();
+    var ov=el('div','position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.94);display:flex;flex-direction:column;direction:rtl;font-family:Cairo,sans-serif');
+    ov.id='_imgv';
+    var bar=el('div','display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid rgba(201,168,76,.25);flex-shrink:0');
+    var tt=el('div','flex:1;color:#C9A84C;font-weight:800;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap', title||'🖼️ عرض الصورة');
+    var bcss='background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.18);color:#fff;border-radius:9px;padding:6px 11px;font-size:14px;cursor:pointer;font-family:inherit';
+    var bz=el('button',bcss,'🔍 تكبير'), br=el('button',bcss,'↻ تدوير'), bx=el('button',bcss,'✕');
+    bz.type=br.type=bx.type='button'; bx.setAttribute('aria-label','إغلاق');
+    bar.appendChild(tt); bar.appendChild(bz); bar.appendChild(br); bar.appendChild(bx);
+    var body=el('div','flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:14px;align-items:center;-webkit-overflow-scrolling:touch;touch-action:pan-x pan-y pinch-zoom');
+    var zoom=false, rot=0, imgs=[];
+    items.forEach(function(it){
+      var box=el('div','width:100%;display:flex;flex-direction:column;align-items:center;gap:6px');
+      if (it.label) box.appendChild(el('div','color:#fff;font-size:13px;font-weight:700;align-self:stretch;text-align:center;background:rgba(201,168,76,.12);border-radius:8px;padding:5px', it.label));
+      if (it.src) {
+        var im=el('img','max-width:100%;height:auto;border-radius:8px;transition:transform .2s;transform-origin:center;cursor:zoom-in'); im.src=it.src; im.alt='';
+        im.onclick=function(){ zoom=!zoom; apply(); };
+        imgs.push(im); box.appendChild(im);
+      } else if (it.empty) box.appendChild(el('div','color:rgba(255,255,255,.6);padding:30px 10px;font-size:13px;text-align:center', it.empty));
+      body.appendChild(box);
+    });
+    function apply(){
+      imgs.forEach(function(im){
+        im.style.maxWidth = zoom ? 'none' : '100%';
+        im.style.width = zoom ? (Math.max(window.innerWidth*2, 900)+'px') : '';
+        im.style.transform = 'rotate('+rot+'deg)';
+        im.style.cursor = zoom ? 'zoom-out' : 'zoom-in';
+        im.style.margin = (rot%180) ? '18% 0' : '0';
+      });
+      body.style.alignItems = zoom ? 'flex-start' : 'center';
+      bz.textContent = zoom ? '🔎 تصغير' : '🔍 تكبير';
+    }
+    bz.onclick=function(){ zoom=!zoom; apply(); };
+    br.onclick=function(){ rot=(rot+90)%360; apply(); };
+    function close(){ ov.remove(); document.removeEventListener('keydown', onKey); }
+    function onKey(e){ if(e.key==='Escape') close(); }
+    bx.onclick=close; document.addEventListener('keydown', onKey);
+    ov.appendChild(bar); ov.appendChild(body); document.body.appendChild(ov);
+    return ov;
+  };
+
 })();
 </script>
 </body>
