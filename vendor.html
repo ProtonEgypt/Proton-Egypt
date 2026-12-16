@@ -393,6 +393,8 @@ window._pmFillMethods = function(sel, list){
 .pmc-d span{display:block;font-size:15px;color:#fff;font-weight:800;letter-spacing:.4px;word-break:break-all}.pmc-d small{font-size:11.5px;color:#aaa}
 .pmc-cp{flex:0 0 auto;border:1px solid rgba(201,168,76,.35);background:rgba(201,168,76,.08);color:#E2C472;border-radius:10px;padding:6px 10px;font-family:Cairo,sans-serif;font-size:12px;font-weight:800;cursor:pointer}
 </style>
+<style>.item-no{font-size:12px;font-weight:900;color:var(--gold);text-align:right;align-self:stretch;margin-bottom:-2px}</style>
+<script>document.addEventListener('DOMContentLoaded', function(){ try { _ensureItemRow(); } catch(e) {} });</script>
 </head>
 <body>
 <div class="glow g1"></div>
@@ -735,11 +737,11 @@ window._pmFillMethods = function(sel, list){
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px">
           <span style="font-size:16px">🏷️</span>
           <label class="fl" style="margin:0;font-size:14px;font-weight:800;color:var(--gold)">الأصناف والأسعار</label>
-          <span style="font-size:11px;color:var(--text-muted);margin-right:auto">سيُحسب السعر بعد الخصم تلقائياً</span>
+          <span style="font-size:11px;color:var(--text-muted);margin-right:auto">اكتب اسم الصنف وسعره الأصلي — يُحسب السعر بعد الخصم تلقائياً</span>
         </div>
         <div id="items-container" style="display:flex;flex-direction:column;gap:10px"></div>
         <button class="add-item-btn" onclick="addItemRow()" style="width:100%;margin-top:12px;padding:11px;border-radius:12px;background:rgba(201,168,76,0.12);border:1.5px dashed rgba(201,168,76,0.5);color:var(--gold);font-size:13px;font-weight:700;cursor:pointer;font-family:'Cairo',sans-serif">
-          ＋ إضافة صنف جديد
+          ＋ إضافة صنف آخر
         </button>
       </div>
 
@@ -1517,6 +1519,7 @@ async function _vendorTermsGate() {
 }
 
 function openDashboard() {
+  try { setTimeout(_ensureItemRow, 0); } catch(_e) {}
   // r14: موافقة القواعد والتعليمات قبل لوحة التاجر (أول مرة وعند كل نسخة جديدة)
   if (_vendor && window._vTermsOkFor !== _vendor.docId) {
     _vendorTermsGate().then(function(shown){ if (!shown) { window._vTermsOkFor = _vendor.docId; openDashboard(); } });
@@ -2184,6 +2187,7 @@ function editOffer(idx) {
     if(o.offerType==='qty')  document.getElementById('offer-qty').value      = o.offerQty||'';
     // الأصناف
     document.getElementById('items-container').innerHTML = '';
+    setTimeout(_ensureItemRow, 0);
     (o.items||[]).forEach(item => {
       addItemRow();
       const rows = document.querySelectorAll('.item-row');
@@ -2219,19 +2223,8 @@ async function saveEditedOffer(docId) {
   if(!title) { showErr('offer-error','يرجى إدخال عنوان العرض'); return; }
   const offerEndDate = offerType==='date' ? document.getElementById('offer-end-date').value : '';
   const offerQty     = offerType==='qty'  ? document.getElementById('offer-qty').value      : '';
-  const items = [];
-  document.querySelectorAll('.item-row').forEach(row => {
-    const n    = row.querySelector('.item-name-input');
-    const orig = row.querySelector('.item-orig-price-input');
-    const p    = row.querySelector('.item-price-input');
-    const sl   = row.querySelector('.item-discount-slider');
-    if(n && n.value.trim()) items.push({
-      name: n.value.trim(),
-      originalPrice: orig ? orig.value.trim() : '',
-      price: p ? p.value.trim() : '',
-      itemDiscount: sl ? sl.value : ''
-    });
-  });
+  const _ci = _collectOfferItems(); if (_ci.err) { showErr('offer-error', _ci.err); return; }
+  const items = _ci.items;
   setBtn('offer-btn', true, '💾 حفظ التعديل');
   try {
     if(!db) await initFirebase();
@@ -2274,21 +2267,8 @@ async function doSubmitOffer() {
   if (offerType==='qty'  && !offerQty)    { showErr('offer-error','يرجى تحديد الكمية المتاحة'); return; }
 
   // جمع الأصناف
-  const items = [];
-  document.querySelectorAll('.item-row').forEach(row => {
-    const nameEl  = row.querySelector('.item-name-input');
-    const origEl  = row.querySelector('.item-orig-price-input');
-    const priceEl = row.querySelector('.item-price-input');
-    const slEl    = row.querySelector('.item-discount-slider');
-    if (nameEl && nameEl.value.trim()) {
-      items.push({
-        name: nameEl.value.trim(),
-        originalPrice: origEl ? origEl.value.trim() : '',
-        price: priceEl ? priceEl.value.trim() : '',
-        itemDiscount: slEl ? slEl.value : ''
-      });
-    }
-  });
+  const _ci = _collectOfferItems(); if (_ci.err) { showErr('offer-error', _ci.err); return; }
+  const items = _ci.items;
 
   setBtn('offer-btn', true, '➕ إضافة العرض');
   try {
@@ -2428,6 +2408,30 @@ function updateOfferSummary() {
   }
 }
 
+// r30.2: صنف واحد ظاهر دائماً (لا يُترك النموذج بدون خانة سعر) + تحقق إلزامي من اسم وسعر كل صنف
+function _ensureItemRow() { const c = document.getElementById('items-container'); if (c && !c.querySelector('.item-row')) addItemRow(); _numberItemRows(); }
+function _numberItemRows() { document.querySelectorAll('#items-container .item-row').forEach((r, i) => { let t = r.querySelector('.item-no'); if (!t) { t = document.createElement('div'); t.className = 'item-no'; r.insertBefore(t, r.firstChild); } t.textContent = 'الصنف ' + (i + 1); }); }
+function _removeItemRow(btn) {
+  const rows = document.querySelectorAll('#items-container .item-row'), row = btn.closest('.item-row');
+  if (rows.length <= 1) { row.querySelectorAll('input:not([type=range])').forEach(i => { i.value = ''; }); calcDiscountedPrice(row); showToast('العرض يحتاج صنفاً واحداً على الأقل — تم تفريغ الخانات', 'info'); }
+  else row.remove();
+  _numberItemRows(); updateOfferSummary();
+}
+function _collectOfferItems() {
+  const items = []; let err = '';
+  document.querySelectorAll('#items-container .item-row').forEach((row, i) => {
+    if (err) return;
+    const n = (row.querySelector('.item-name-input') || {}).value || '', o = (row.querySelector('.item-orig-price-input') || {}).value || '';
+    const p = row.querySelector('.item-price-input'), sl = row.querySelector('.item-discount-slider');
+    const name = n.trim(), orig = String(o).trim();
+    if (!name && !orig) return; // خانة فارغة بالكامل تُتجاهل
+    if (!name) { err = 'اكتب اسم الصنف رقم ' + (i + 1); row.querySelector('.item-name-input').focus(); return; }
+    if (!(parseFloat(orig) > 0)) { err = 'اكتب السعر الأصلي للصنف «' + name + '»'; row.querySelector('.item-orig-price-input').focus(); return; }
+    items.push({ name: name, originalPrice: orig, price: p ? p.value.trim() : '', itemDiscount: sl ? sl.value : '' });
+  });
+  if (!err && !items.length) { err = 'أضف صنفاً واحداً على الأقل مع سعره الأصلي'; const f = document.querySelector('#items-container .item-name-input'); if (f) f.focus(); }
+  return { items: items, err: err };
+}
 function addItemRow() {
   const cont = document.getElementById('items-container');
   const div  = document.createElement('div');
@@ -2448,7 +2452,7 @@ function addItemRow() {
   div.innerHTML = `
     <div style="display:flex;gap:8px;align-items:center">
       <input class="fi item-name-input" type="text" placeholder="اسم الصنف" style="flex:2;margin-bottom:0">
-      <button class="remove-item-btn" onclick="this.closest('.item-row').remove(); updateOfferSummary()" style="flex-shrink:0">✕</button>
+      <button class="remove-item-btn" title="حذف الصنف" onclick="_removeItemRow(this)" style="flex-shrink:0">✕</button>
     </div>
     ${perItemSlider}
     <div style="display:flex;gap:8px;align-items:center">
@@ -2468,6 +2472,7 @@ function addItemRow() {
   cont.appendChild(div);
   // حساب تلقائي عند الإضافة
   calcDiscountedPrice(div);
+  _numberItemRows();
 }
 
 

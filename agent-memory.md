@@ -741,3 +741,14 @@ Constraint unchanged: Firebase Spark only, no paid services, no Cloud Functions.
   - index stores its `.logo` data URL (~64 KB) in `localStorage.pe_logo` at boot; the store is shared with the blob portals.
   - apply and vendor run an inline script right after `<img id="hero-logo">` that sets `src` from `pe_logo` synchronously. SET_LOGO still updates it.
   - Empty `src` now uses `visibility:hidden` instead of `display:none`, so the layout no longer jumps.
+
+### r30.2 (2026-12-16) — vendor offer items always visible + price required
+- Owner report: «إضافة عرض» in the vendor portal showed no item row (name/price) until «إضافة صنف» was pressed, so a vendor could save an offer without a price.
+- Fix (vendor.html):
+  - `_ensureItemRow()` runs on DOMContentLoaded, on `openDashboard`, and in edit (also for an offer with no items), so one row is always visible.
+  - Rows are numbered «الصنف 1…» (`_numberItemRows`). The button now reads «＋ إضافة صنف آخر».
+  - `_removeItemRow` clears the last row instead of removing it.
+- Validation `_collectOfferItems()` is used by both add and edit:
+  - A fully empty row is ignored.
+  - A name without a price → «اكتب السعر الأصلي للصنف …»; a price without a name → error.
+  - At least one complete item is required. The cursor jumps to the missing field.
