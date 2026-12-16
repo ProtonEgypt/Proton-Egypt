@@ -4822,6 +4822,13 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
     return h;
   }
   var PY = { img: '' };
+  // r33: طرق الدفع للباقات = نفس الطرق التي حددتها الإدارة في إعدادات السوق (قيمة ثابتة لكل نوع تتحقق منها القواعد)
+  var MK_PM = { instapay: '⚡ إنستاباي', vodafone: '🔴 فودافون كاش', etisalat: '🟢 اتصالات كاش', orange: '🟠 أورنج كاش', we: '🟣 WE Pay', bank: '🏦 تحويل بنكي', other: '💳 أخرى' };
+  function mktMethodOpts(list){
+    var seen = {}, ks = (list || []).map(function(m){ return m && MK_PM[m.t] ? m.t : 'other'; }).filter(function(k){ if (seen[k]) return false; seen[k] = 1; return true; });
+    if (!ks.length) ks = ['instapay', 'vodafone'];
+    return ks.map(function(k){ return '<option value="' + k + '">' + MK_PM[k] + '</option>'; }).join('');
+  }
   window._mktBuy = function(k){
     var it = ITEMS[k], c = M.cfg || {}, price = parseInt(c[it[1]]); if (!(price > 0)) return;
     if (window._memberSubExpired && window._memberSubExpired()) { toast('⛔ الباقات متاحة لأصحاب الاشتراك الساري فقط', 'error'); return; }
@@ -4830,7 +4837,7 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
     sheet('<div class="mst-dname">' + it[0] + '</div><div class="mst-form">'
       + '<div class="mkt-negst">' + (k === 'extra' ? 'خانة إعلان إضافية تُضاف لعدد إعلاناتك المتاحة.' : 'إعلان مستقل لا يُحسب من إعلاناتك المتاحة، يظهر في أول السوق بعلامة ⭐ لمدة <b>' + it[2] + ' يوماً</b> من تاريخ نشره بعد موافقة الإدارة.') + '<br>المبلغ المطلوب: <b style="color:#E2C472">' + money(price) + '</b></div>'
       + (c.payMethods && c.payMethods.length ? window._pmCardsHtml(c.payMethods, '') : (c.payInfo ? '<div class="mkt-payinfo" id="mkt-payinfo">' + _e(c.payInfo) + '</div><button class="submit-btn mkt-sec" onclick="window._mktCopyPay()">📋 نسخ بيانات الدفع</button>' : ''))
-      + '<div class="mkt-two"><div><label>طريقة الدفع *</label><select id="mkb-method"><option value="instapay">إنستاباي</option><option value="vodafone">فودافون كاش</option></select></div><div><label>رقم العملية (اختياري)</label><input id="mkb-ref" maxlength="60" dir="ltr"></div></div>'
+      + '<div class="mkt-two"><div><label>طريقة الدفع *</label><select id="mkb-method">' + mktMethodOpts(c.payMethods) + '</select></div><div><label>رقم العملية (اختياري)</label><input id="mkb-ref" maxlength="60" dir="ltr"></div></div>'
       + '<label>صورة إيصال التحويل *</label><div id="mkb-prev" class="mkt-ph"></div><label class="mkt-pick">📎 اختر صورة الإيصال<input type="file" accept="image/*" style="display:none" onchange="window._mktPickPay(this)"></label>'
       + '<div id="mkb-err" class="mst-err"></div><button class="submit-btn" id="mkb-send" onclick="window._mktPaySend()">📤 إرسال الطلب للمراجعة</button></div>');
   };

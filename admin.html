@@ -4564,7 +4564,7 @@ window._rptHideAd = async function(rid, adId){
 
 // ══ r23: طلبات الباقات المدفوعة (إعلان إضافي / إعلان مميز) ══
 const _MK_ITEMS = { extra: ['➕ إعلان إضافي', 0], f7: ['⭐ مميز — أسبوع', 7], f15: ['⭐ مميز — 15 يوماً', 15], f30: ['⭐ مميز — شهر', 30] };
-const _MK_PAY = { instapay: 'إنستاباي', vodafone: 'فودافون كاش' };
+const _MK_PAY = { instapay: 'إنستاباي', vodafone: 'فودافون كاش', etisalat: 'اتصالات كاش', orange: 'أورنج كاش', we: 'WE Pay', bank: 'تحويل بنكي', other: 'أخرى' };
 window._mkRenderPays = function(){
   const L = document.getElementById('mk-pays-list'); if (!L) return;
   const ps = (window._mkPays || []).slice().sort(function(a, b){ return (a.status === 'pending' ? 0 : 1) - (b.status === 'pending' ? 0 : 1) || _mkMs(b.createdAt) - _mkMs(a.createdAt); });
@@ -5714,6 +5714,21 @@ nav{position:relative;z-index:100;background:linear-gradient(180deg,rgba(18,16,1
 .sg-btn{width:100%;min-height:44px;margin:0 0 10px}
 .sg-save{padding:4px 0 8px}.sg-save .btn{width:100%;min-height:50px;font-size:15px;box-shadow:0 10px 26px rgba(0,0,0,.55)}
 .sg .pm-box{margin:10px 0 12px}
+/* r33: الخطط والأسعار + بيانات المتجر بنفس تصميم الإعدادات */
+.sg .pl-mode{margin:10px 0 4px}
+.sg .plc-quick{margin:0 0 10px}
+.sg-sub{font-size:12.5px;font-weight:900;color:#E2C472;padding:12px 0 2px;margin-top:4px;border-top:1px dashed rgba(201,168,76,.25)}
+.sg .plf-bar{margin-top:6px}.sg .plf-cnt{margin-bottom:10px}
+.sg .pl-prev{margin:6px 0 12px}
+.sin-w{flex-basis:170px}.sin-w input{letter-spacing:1px;font-size:15px}
+.sf{display:block;padding:10px 0;border-bottom:1px solid rgba(255,255,255,.05);margin:0}
+.sf b{display:block;font-size:13px;color:#eee;font-weight:800;margin-bottom:6px}.sf b small{font-size:11px;color:rgba(255,255,255,.4);font-weight:600}
+.sf .pl-pay{min-height:44px;font-size:14.5px}
+.sf2{display:grid;grid-template-columns:1fr 1fr;gap:10px}.sf2 .sf{border-bottom:1px solid rgba(255,255,255,.05)}
+.sg .ft-row{margin:8px 0}
+.sg .cour-list{margin-bottom:2px}
+.sg label.sf,.sg .sf{margin:0;font-size:inherit;color:inherit;font-weight:inherit}.sg .sf .pl-pay{margin:0}
+@media (max-width:400px){.sf2{grid-template-columns:1fr;gap:0}.sin-w{flex-basis:150px}}
 /* r30: محاذاة عامة لحقول الإعدادات في كل الصفحات على الموبايل */
 .plc-row{align-items:end}
 .plc-row label,.st-ed label{line-height:1.5}
@@ -5889,7 +5904,7 @@ textarea.pl-pay{min-height:90px}
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r32 · 2026-12-16</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r33 · 2026-12-16</div>
         </div>
 
         <div class="dv-sec">
@@ -6676,28 +6691,29 @@ select.dv-input{background:#17121f;}
         <div id="st-rep-out"></div>
       </div>
       <div class="sx-pane admin-only" id="st-pane-settings" style="display:none">
-        <div class="plc">
-          <div class="plc-head"><div class="plc-ic">🛒</div><div><div class="plc-t">إظهار المتجر للأعضاء</div><div class="plc-s">عند الإخفاء لا يستطيع أحد غير الإدارة قراءة المنتجات (محمي بالقواعد)</div></div></div>
+        <div class="sg">
+          <div class="sg-h"><i>🛒</i><div><b>التشغيل</b><small>عند الإخفاء لا يستطيع أحد غير الإدارة قراءة المنتجات (محمي بالقواعد)</small></div></div>
           <label class="ft-row"><input type="checkbox" id="st-toggle" onchange="window._stSaveToggle()"><span><b>المتجر ظاهر للأعضاء</b><small>يظهر تبويب «🛒 المتجر» في بوابة الأعضاء — الطلب للأعضاء ذوي الاشتراك الساري فقط</small></span></label>
           <label class="ft-row"><input type="checkbox" id="st-open" onchange="window._stSaveOpen()"><span><b>المتجر يعمل ويستقبل الطلبات</b><small>أطفئه لعرض المنتجات للتصفح فقط أثناء التجهيز: تظهر للأعضاء رسالة «المتجر قيد التجهيز» ويتوقف إرسال الطلبات (محمي بالقواعد). رسالة «قيد الإعداد» في القواعد والتعليمات تختفي تلقائياً عند تشغيل المفتاحين معاً</small></span></label>
           <div class="st-mute" id="st-open-state" style="margin:6px 2px 0"></div>
         </div>
-        <div class="plc">
-          <div class="plc-head"><div class="plc-ic">🏪</div><div><div class="plc-t">بيانات المتجر على المستندات</div><div class="plc-s">تظهر في رأس بيان السعر وكل المستندات</div></div></div>
-          <div class="st-ed">
-            <label>اسم المتجر</label><input id="st-si-name" class="pl-pay" maxlength="80" placeholder="متجر Proton Egypt Official Group">
-            <div class="plc-row"><div><label>رقم الهاتف</label><input id="st-si-phone" class="pl-pay" maxlength="40" dir="ltr"></div><div><label>السجل التجاري</label><input id="st-si-cr" class="pl-pay" maxlength="40" dir="ltr" placeholder="اختياري"></div></div>
-            <div class="plc-row"><div><label>العنوان</label><input id="st-si-addr" class="pl-pay" maxlength="200"></div><div><label>الرقم الضريبي</label><input id="st-si-tax" class="pl-pay" maxlength="40" dir="ltr" placeholder="اختياري"></div></div>
-            <label>ملاحظة أسفل البيان (اختياري)</label><input id="st-si-note" class="pl-pay" maxlength="300" placeholder="مثال: الأسعار شاملة الضريبة">
-            <label>حد التنبيه الافتراضي لانخفاض المخزون</label><input id="st-si-low" class="pl-pay" type="number" min="0" inputmode="numeric" placeholder="2">
-            <label>شركات الشحن</label><div class="cour-in"><input id="st-cour-in" class="pl-pay" maxlength="40" placeholder="اسم الشركة — مثال: بوسطة" onkeydown="if(event.key==='Enter'){event.preventDefault();window._courAdd();}"><button type="button" onclick="window._courAdd()">➕ إضافة</button></div><div id="st-cour-list" class="cour-list"></div><input type="hidden" id="st-si-couriers">
-            <button class="btn btn-approve" style="width:100%;margin-top:10px;min-height:44px" onclick="window._stSaveStoreInfo()">💾 حفظ بيانات المتجر</button>
-          </div>
+        <div class="sg st-ed">
+          <div class="sg-h"><i>🏪</i><div><b>بيانات المتجر على المستندات</b><small>تظهر في رأس بيان السعر وكل المستندات</small></div></div>
+          <label class="sf"><b>اسم المتجر</b><input id="st-si-name" class="pl-pay" maxlength="80" placeholder="متجر Proton Egypt Official Group"></label>
+          <div class="sf2"><label class="sf"><b>رقم الهاتف</b><input id="st-si-phone" class="pl-pay" maxlength="40" dir="ltr"></label><label class="sf"><b>السجل التجاري <small>اختياري</small></b><input id="st-si-cr" class="pl-pay" maxlength="40" dir="ltr"></label></div>
+          <div class="sf2"><label class="sf"><b>العنوان</b><input id="st-si-addr" class="pl-pay" maxlength="200"></label><label class="sf"><b>الرقم الضريبي <small>اختياري</small></b><input id="st-si-tax" class="pl-pay" maxlength="40" dir="ltr"></label></div>
+          <label class="sf"><b>ملاحظة أسفل البيان <small>اختياري</small></b><input id="st-si-note" class="pl-pay" maxlength="300" placeholder="مثال: الأسعار شاملة الضريبة"></label>
         </div>
-        <div class="plc">
-          <div class="plc-head"><div class="plc-ic">💳</div><div><div class="plc-t">بيانات الدفع</div><div class="plc-s">تُستخدم نفس «بيانات الدفع» المحفوظة في الاشتراكات ← الإعدادات</div></div></div>
-          <div class="st-mute" style="line-height:1.9">مسار الطلب: العضو يطلب ← تؤكد أنت التوفر وتضيف الشحن (يُخصم المخزون) ← إنستاباي/فودافون: العضو يدفع ويرسل رقم العملية فتؤكد الاستلام · عند الاستلام: يُجهّز مباشرة ← تم الشحن ← تم التسليم. إلغاء طلب مؤكد يعيد الكمية للمخزون.</div>
+        <div class="sg st-ed">
+          <div class="sg-h"><i>📦</i><div><b>المخزون والشحن</b><small>تنبيه انخفاض المخزون وشركات الشحن المتاحة</small></div></div>
+          <div class="srow"><span><b>حد التنبيه لانخفاض المخزون</b><small>القيمة الافتراضية لكل منتج</small></span><div class="sin"><input id="st-si-low" type="number" min="0" inputmode="numeric" placeholder="2"><em>قطعة</em></div></div>
+          <div class="sf"><b>🚚 شركات الشحن</b><div class="cour-in"><input id="st-cour-in" class="pl-pay" maxlength="40" placeholder="اسم الشركة — مثال: بوسطة" onkeydown="if(event.key==='Enter'){event.preventDefault();window._courAdd();}"><button type="button" onclick="window._courAdd()">➕ إضافة</button></div><div id="st-cour-list" class="cour-list"></div><input type="hidden" id="st-si-couriers"></div>
         </div>
+        <div class="sg">
+          <div class="sg-h"><i>💳</i><div><b>بيانات الدفع</b><small>تُستخدم نفس «طرق الدفع» المحفوظة في الاشتراكات ← الإعدادات</small></div></div>
+          <div class="sg-note">مسار الطلب: العضو يطلب ← تؤكد أنت التوفر وتضيف الشحن (يُخصم المخزون) ← إنستاباي/فودافون: العضو يدفع ويرسل رقم العملية فتؤكد الاستلام · عند الاستلام: يُجهّز مباشرة ← تم الشحن ← تم التسليم. إلغاء طلب مؤكد يعيد الكمية للمخزون.</div>
+        </div>
+        <div class="sg-save"><button class="btn btn-approve" onclick="window._stSaveStoreInfo()">💾 حفظ بيانات المتجر</button></div>
         <div class="plc">
           <div class="plc-head"><div class="plc-ic">↩️</div><div><div class="plc-t">سياسة الشحن والإرجاع (تظهر للأعضاء)</div><div class="plc-s">يوافق عليها العضو إلزامياً قبل كل طلب</div></div></div>
           <div class="st-mute" style="line-height:1.95">• <b>الإلغاء:</b> متاح للعضو في أي وقت قبل الشحن (مراجعة / انتظار الدفع / التجهيز) — المحوَّل يُرد كاملاً، والمخزون يعود تلقائياً.<br>• <b>المعاينة عند الاستلام:</b> الرفض أمام المندوب مجاني ← زر «↩️ رُفض عند الاستلام».<br>• <b>الإرجاع:</b> خلال 14 يوماً من التسليم بحالته الأصلية فقط (القواعد ترفض بعدها).<br>• <b>الشحن:</b> لا يُسترد عند الإرجاع بدون عيب، ويُسترد إذا كان المنتج معيباً أو غير مطابق.</div>
@@ -6750,61 +6766,41 @@ select.dv-input{background:#17121f;}
         <div class="section">
           <div class="section-title">📋 الخطط والأسعار</div>
           <div id="sub-counters" style="display:none"></div>
-
-          <!-- r13.1: خطة الأعضاء -->
-          <div class="plc">
-            <div class="plc-head"><div class="plc-ic">👤</div><div><div class="plc-t">اشتراك الأعضاء</div><div class="plc-s" id="pl-sum-m">—</div></div></div>
-            <div class="pl-mode" data-k="member"><span>طريقة التسعير:</span><button type="button" data-m="total" class="on" onclick="window._plSetMode('member','total')">📦 سعر المدة كاملة</button><button type="button" data-m="month" onclick="window._plSetMode('member','month')">📅 سعر الشهر</button></div>
-            <div class="plc-row">
-              <div class="pf"><span class="pf-l" id="pl-memberPrice-l">سعر المدة كاملة</span><div class="pf-box"><input id="pl-memberPrice" type="number" min="0" inputmode="numeric" oninput="window._plPreview()"><em>جنيه</em></div></div>
-              <div class="pf"><span class="pf-l">المدة</span><div class="pf-box"><input id="pl-memberMonths" type="number" min="1" inputmode="numeric" oninput="window._plPreview()"><em>شهر</em></div></div>
-            </div>
+          <div class="sg st-ed">
+            <div class="sg-h"><i>👤</i><div><b>اشتراك الأعضاء</b><small id="pl-sum-m">—</small></div></div>
+            <div class="pl-mode" data-k="member"><span>طريقة التسعير</span><button type="button" data-m="total" class="on" onclick="window._plSetMode('member','total')">📦 سعر المدة كاملة</button><button type="button" data-m="month" onclick="window._plSetMode('member','month')">📅 سعر الشهر</button></div>
+            <div class="srow"><span><b id="pl-memberPrice-l">سعر المدة كاملة</b><small>اكتب 0 للاشتراك المجاني</small></span><div class="sin"><input id="pl-memberPrice" type="number" min="0" inputmode="numeric" oninput="window._plPreview()"><em>ج.م</em></div></div>
+            <div class="srow"><span><b>مدة الاشتراك</b><small>أو اختر من الأزرار</small></span><div class="sin"><input id="pl-memberMonths" type="number" min="1" inputmode="numeric" oninput="window._plPreview()"><em>شهر</em></div></div>
             <div class="plc-quick" data-for="pl-memberMonths"><button type="button" onclick="window._plSet('pl-memberMonths',1)">شهر</button><button type="button" onclick="window._plSet('pl-memberMonths',3)">3 أشهر</button><button type="button" onclick="window._plSet('pl-memberMonths',6)">6 أشهر</button><button type="button" onclick="window._plSet('pl-memberMonths',12)">سنة</button></div>
-            <div class="plc-founder">
-              <div class="plf-t">⭐ برنامج المؤسسين</div>
-              <div class="plc-row">
-                <div class="pf"><span class="pf-l">عدد المؤسسين</span><div class="pf-box"><input id="pl-founderMembers" type="number" min="0" inputmode="numeric" oninput="window._plPreview()"><em>عضو</em></div></div>
-                <div class="pf"><span class="pf-l">مدة مجانية</span><div class="pf-box"><input id="pl-founderMemberMonths" type="number" min="0" inputmode="numeric" oninput="window._plPreview()"><em>شهر</em></div></div>
-              </div>
-              <div class="plf-bar"><i id="pl-bar-m"></i></div>
-              <div class="plf-cnt" id="pl-cnt-m">—</div>
-            </div>
+            <div class="sg-sub">⭐ برنامج المؤسسين</div>
+            <div class="srow"><span><b>عدد المؤسسين</b><small>أول المسجلين — 0 لإيقاف البرنامج</small></span><div class="sin"><input id="pl-founderMembers" type="number" min="0" inputmode="numeric" oninput="window._plPreview()"><em>عضو</em></div></div>
+            <div class="srow"><span><b>المدة المجانية</b><small>لكل مؤسس</small></span><div class="sin"><input id="pl-founderMemberMonths" type="number" min="0" inputmode="numeric" oninput="window._plPreview()"><em>شهر</em></div></div>
+            <div class="plf-bar"><i id="pl-bar-m"></i></div>
+            <div class="plf-cnt" id="pl-cnt-m">—</div>
           </div>
-
-          <!-- r13.1: خطة التجار -->
-          <div class="plc">
-            <div class="plc-head"><div class="plc-ic">🏪</div><div><div class="plc-t">اشتراك التجار</div><div class="plc-s" id="pl-sum-v">—</div></div></div>
-            <div class="pl-mode" data-k="vendor"><span>طريقة التسعير:</span><button type="button" data-m="total" class="on" onclick="window._plSetMode('vendor','total')">📦 سعر المدة كاملة</button><button type="button" data-m="month" onclick="window._plSetMode('vendor','month')">📅 سعر الشهر</button></div>
-            <div class="plc-row">
-              <div class="pf"><span class="pf-l" id="pl-vendorPrice-l">سعر المدة كاملة</span><div class="pf-box"><input id="pl-vendorPrice" type="number" min="0" inputmode="numeric" oninput="window._plPreview()"><em>جنيه</em></div></div>
-              <div class="pf"><span class="pf-l">المدة</span><div class="pf-box"><input id="pl-vendorMonths" type="number" min="1" inputmode="numeric" oninput="window._plPreview()"><em>شهر</em></div></div>
-            </div>
+          <div class="sg st-ed">
+            <div class="sg-h"><i>🏪</i><div><b>اشتراك التجار</b><small id="pl-sum-v">—</small></div></div>
+            <div class="pl-mode" data-k="vendor"><span>طريقة التسعير</span><button type="button" data-m="total" class="on" onclick="window._plSetMode('vendor','total')">📦 سعر المدة كاملة</button><button type="button" data-m="month" onclick="window._plSetMode('vendor','month')">📅 سعر الشهر</button></div>
+            <div class="srow"><span><b id="pl-vendorPrice-l">سعر المدة كاملة</b><small>اكتب 0 للاشتراك المجاني</small></span><div class="sin"><input id="pl-vendorPrice" type="number" min="0" inputmode="numeric" oninput="window._plPreview()"><em>ج.م</em></div></div>
+            <div class="srow"><span><b>مدة الاشتراك</b><small>أو اختر من الأزرار</small></span><div class="sin"><input id="pl-vendorMonths" type="number" min="1" inputmode="numeric" oninput="window._plPreview()"><em>شهر</em></div></div>
             <div class="plc-quick" data-for="pl-vendorMonths"><button type="button" onclick="window._plSet('pl-vendorMonths',1)">شهر</button><button type="button" onclick="window._plSet('pl-vendorMonths',3)">3 أشهر</button><button type="button" onclick="window._plSet('pl-vendorMonths',6)">6 أشهر</button><button type="button" onclick="window._plSet('pl-vendorMonths',12)">سنة</button></div>
-            <div class="plc-founder">
-              <div class="plf-t">⭐ برنامج المؤسسين</div>
-              <div class="plc-row">
-                <div class="pf"><span class="pf-l">عدد المؤسسين</span><div class="pf-box"><input id="pl-founderVendors" type="number" min="0" inputmode="numeric" oninput="window._plPreview()"><em>تاجر</em></div></div>
-                <div class="pf"><span class="pf-l">مدة مجانية</span><div class="pf-box"><input id="pl-founderVendorMonths" type="number" min="0" inputmode="numeric" oninput="window._plPreview()"><em>شهر</em></div></div>
-              </div>
-              <div class="plf-bar"><i id="pl-bar-v"></i></div>
-              <div class="plf-cnt" id="pl-cnt-v">—</div>
-            </div>
+            <div class="sg-sub">⭐ برنامج المؤسسين</div>
+            <div class="srow"><span><b>عدد المؤسسين</b><small>أول المسجلين — 0 لإيقاف البرنامج</small></span><div class="sin"><input id="pl-founderVendors" type="number" min="0" inputmode="numeric" oninput="window._plPreview()"><em>تاجر</em></div></div>
+            <div class="srow"><span><b>المدة المجانية</b><small>لكل مؤسس</small></span><div class="sin"><input id="pl-founderVendorMonths" type="number" min="0" inputmode="numeric" oninput="window._plPreview()"><em>شهر</em></div></div>
+            <div class="plf-bar"><i id="pl-bar-v"></i></div>
+            <div class="plf-cnt" id="pl-cnt-v">—</div>
           </div>
-
-          <!-- r13.1: بيانات الدفع -->
-          <div class="plc">
-            <div class="plc-head"><div class="plc-ic">💵</div><div><div class="plc-t">طرق الدفع</div><div class="plc-s">كل طريقة في خانة مستقلة — تظهر للأعضاء والتجار عند التجديد وفي طلبات المتجر</div></div></div>
+          <div class="sg st-ed">
+            <div class="sg-h"><i>💳</i><div><b>طرق الدفع</b><small>كل طريقة في خانة مستقلة — تظهر للأعضاء والتجار عند التجديد وفي طلبات المتجر</small></div></div>
             <div id="pl-pm" class="pm-box"></div>
-            <div class="pl-prev-t">معاينة كما تظهر للعضو:</div>
+            <div class="sg-sub">👁 معاينة كما تظهر للعضو</div>
             <div class="pl-prev" id="pl-prev"></div>
           </div>
-
-          <!-- r16: رقم واتساب الإدارة (للحسابات المحظورة والاعتراضات) -->
-          <div class="plc">
-            <div class="plc-head"><div class="plc-ic">💬</div><div><div class="plc-t">واتساب الإدارة</div><div class="plc-s">يظهر للحساب المحظور في زر «تواصل مع الإدارة»</div></div></div>
-            <input id="pl-adminWhats" class="pl-pay" type="tel" inputmode="numeric" maxlength="15" dir="ltr" placeholder="01xxxxxxxxx" style="text-align:center;letter-spacing:1px;min-height:0">
+          <div class="sg">
+            <div class="sg-h"><i>💬</i><div><b>واتساب الإدارة</b><small>يظهر للحساب المحظور في زر «تواصل مع الإدارة»</small></div></div>
+            <div class="srow"><span><b>رقم الواتساب</b><small>11 رقماً يبدأ بـ 01</small></span><div class="sin sin-w"><input id="pl-adminWhats" type="tel" inputmode="numeric" maxlength="15" dir="ltr" placeholder="01xxxxxxxxx"></div></div>
           </div>
-          <button class="btn btn-approve sx-save" onclick="window.savePlans()">💾 حفظ الخطط والأسعار</button>
+          <div class="sg-save"><button class="btn btn-approve" onclick="window.savePlans()">💾 حفظ الخطط والأسعار</button></div>
         </div>
       </div>
     </div>
@@ -7504,7 +7500,7 @@ window.loadStatistics = async function() {
 const FIRESTORE_RULES_TEMPLATE = `rules_version = '2';
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r31, 2026-12-16)
+// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r33, 2026-12-16)
 // مجانية بالكامل (خطة Spark): لا Cloud Functions ولا أي خدمة مدفوعة.
 //
 // الفكرة:
@@ -8243,7 +8239,7 @@ service cloud.firestore {
         && request.resource.data.item in ['extra', 'f7', 'f15', 'f30']
         && request.resource.data.amount is int && request.resource.data.amount > 0
         && request.resource.data.amount == mktPrice(request.resource.data.item)
-        && request.resource.data.method in ['instapay', 'vodafone']
+        && request.resource.data.method in ['instapay', 'vodafone', 'etisalat', 'orange', 'we', 'bank', 'other']
         && request.resource.data.ref is string && request.resource.data.ref.size() <= 60
         && request.resource.data.name is string && request.resource.data.name.size() <= 80;
       allow update, delete: if isAdmin();
