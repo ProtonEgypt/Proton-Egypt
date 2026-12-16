@@ -830,11 +830,8 @@ Owner decision: all current data is TEST data, so new limits apply strictly (old
 - `_syncPublicData`: `window._syncMirror` {at, cards, reqs, phones, toks} = server state after the last error-free run (maps updated on every set/delete); reused for 10 min from its last real read (report mode always reads fresh); any error → mirror cleared.
 - Tests: /tmp/lt/test.js 27/27 (fake Firestore counting reads like billing: approval 17 reads vs full, state == server after every scenario, mirror == server, warm sync 0 reads). Admin regressions OK. No rules change, apply/vendor untouched.
 - Index `_REMOTE.admin.ver` = 'r37' = admin build stamp.
-<<<<<<< HEAD
 
 ### DEPLOYMENT FACT (learned 2026-12-16) — pushing to main IS publishing
 - `git push origin main` on /home/claude/proton-egypt (remote ProtonEgypt/proton-egypt = ProtonEgypt/Proton-Egypt, GitHub names are case-insensitive) deploys the live GitHub Pages site within ~1 minute. Every earlier "push to GitHub" of this project went live immediately.
 - When the owner wants to choose the release time: push to a branch (e.g. `r37-pending`) and NOT to main; publish later with `git checkout main && git merge --ff-only r37-pending` (or cherry-pick) + push.
-- r37 was pushed to main by mistake while the owner wanted to wait for a quiet period (members registering); it was reverted on main within minutes (commit ac9af36, site back to r36). r37 is kept on branch `r37-pending` (commit dbfd362) — on main the live files are r36 until the owner says publish.
-=======
->>>>>>> parent of ac9af36 (Revert "r37: admin incremental refresh + public sync mirror (read reduction)")
+- r37 was pushed to main by mistake while the owner wanted to wait for a quiet period (members registering); it was reverted on main within minutes (commit ac9af36, site back to r36). r37 is kept on branch `r37-pending` (commit dbfd362) — on main the live files are r36 until the owner says publish. → Owner said publish at 19:27 Cairo: r37 re-applied on main (commit 8491be7) and live.
