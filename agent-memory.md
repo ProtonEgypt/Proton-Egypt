@@ -839,4 +839,4 @@ Owner decision: all current data is TEST data, so new limits apply strictly (old
 ### r38 (2026-12-16) — tables scroll alone on mobile
 - Bug (owner screenshot): `.section{overflow-x:auto}` made the WHOLE section (search bar, chips, bulk buttons, table) slide sideways on phones. Fix: the 7 static `<table class="members-table">` (dashboard pending members/vendors, members, vendors, vendor reset requests, member reset requests, member data changes) are wrapped in `<div class="tbl-scroll">` (overflow-x:auto, overscroll-behavior-x:contain); `.tbl-scroll .members-table{min-width:680px}` so names/IDs don't break into 4 lines; `.member-id` and the date cell nowrap. `.section` keeps overflow-x:auto only as a fallback (no longer overflows).
 - Test: /tmp/vt/hscroll.py 6/6 at 390px touch (section overflow 0, table frame scrolls 368px, search bar/bulk buttons don't move, ID on one line).
-- Published only on the owner's request: pushed to branch `r38-pending`, NOT main.
+- Published only on the owner's request: pushed to branch `r38-pending`; owner said publish at 19:59 Cairo → main fast-forwarded to r38 (dd125c8) and live.
