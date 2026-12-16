@@ -395,6 +395,18 @@ window._pmFillMethods = function(sel, list){
 </style>
 <style>.item-no{font-size:12px;font-weight:900;color:var(--gold);text-align:right;align-self:stretch;margin-bottom:-2px}</style>
 <script>document.addEventListener('DOMContentLoaded', function(){ try { _ensureItemRow(); } catch(e) {} });</script>
+<script>
+/* r35: الأرقام العربية/الفارسية تتحول لأرقام إنجليزية أثناء الكتابة في خانات الهاتف والأرقام (الموبايل بلغة عربية يكتب ٠١٠…) */
+function _arDig(s){ return String(s == null ? '' : s).replace(/[\u0660-\u0669]/g, function(d){ return String(d.charCodeAt(0) - 1632); }).replace(/[\u06F0-\u06F9]/g, function(d){ return String(d.charCodeAt(0) - 1776); }); }
+window._arDig = _arDig;
+document.addEventListener('input', function(e){
+  var el = e.target; if (!el || el.tagName !== 'INPUT') return;
+  var t = (el.type || '').toLowerCase(), m = (el.inputMode || el.getAttribute('inputmode') || '').toLowerCase();
+  if (!(t === 'tel' || m === 'numeric' || m === 'decimal' || m === 'tel' || /phone|tel|mobile|ref|amount|price|plate|km|odo/i.test(el.id || ''))) return;
+  var v = el.value, n = _arDig(v); if (v === n) return;
+  var p = el.selectionStart; el.value = n; try { if (p != null) el.setSelectionRange(p, p); } catch(_s) {}
+}, true);
+</script>
 </head>
 <body>
 <div class="glow g1"></div>
@@ -1686,7 +1698,7 @@ window.exportOrdersExcel = function(filter) {
 
 function normalizePhone(phone) {
   if(!phone) return '';
-  let p = phone.toString().replace(/\D/g,'');
+  let p = _arDig(phone.toString()).replace(/\D/g,'');
   if(p.startsWith('00')) p = p.slice(2);
   if(p.startsWith('0') && p.length <= 11) p = '20' + p.slice(1);   // 01... → 201...
   else if(p.length === 10 && p.startsWith('1')) p = '20' + p;      // 1012345678 → 201012345678
@@ -1750,16 +1762,16 @@ async function respondToOrder(docId, status, memberPhone, memberName, orderId, o
       ? `\n\n📍 *موقع المتجر:*\nhttps://www.google.com/maps?q=${_vendor.lat},${_vendor.lng}`
       : '';
     const msg = encodeURIComponent(
-      (isAccepted ? '✅ *تم قبول طلبك!*' : '❌ *تم رفض طلبك*') + '\n'
+      (isAccepted ? '✅ *تم قبول طلبك!*' : '🙏 *نعتذر، تعذّر قبول طلبك هذه المرة*') + '\n'
       + 'في *Proton Egypt Official Group* 🏎️\n'
       + '━━━━━━━━━━━━\n'
       + `مرحباً *${memberName}* 👋\n`
       + `🆔 رقم الطلب: *${orderId}*\n`
       + (offerTitle?`🏷️ العرض: *${offerTitle}*${offerDiscount?' — '+offerDiscount+'% خصم':''}\n`:'')
       + `🏪 المتجر: *${_vendor.storeName}*\n`
-      + `📦 نوع الطلب: ${orderType||''}\n`
+      + (orderType ? `📦 نوع الطلب: ${orderType}\n` : '')
       + '━━━━━━━━━━━━'
-      + mapsLine
+      + (isAccepted ? mapsLine : '\nيمكنك اختيار عرض آخر أو التواصل مع المتجر للاستفسار.')
       + '\n\n🔗 بوابة الأعضاء:\nhttps://protonegypt.github.io/Proton-Egypt/'
     );
     const phone = normalizePhone(memberPhone);

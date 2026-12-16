@@ -226,7 +226,7 @@ window.submitApplication=async function(){
   await _authReady;
   const name=document.getElementById('reg-name').value.trim();
   const phoneCode=document.getElementById('reg-phone-code').value;
-  const phoneRaw=document.getElementById('reg-phone').value.trim().replace(/^0+/,'');
+  const phoneRaw=_arDig(document.getElementById('reg-phone').value).replace(/\D/g,'').replace(/^0+/,''); // r35: أرقام فقط (بدون مسافات) + الأرقام العربية
   const phone=phoneCode+phoneRaw;
   const model=document.getElementById('reg-model').value;
   const year=document.getElementById('reg-year').value;
@@ -235,7 +235,7 @@ window.submitApplication=async function(){
   if(!phoneRaw||phoneRaw.length<7){showError('يرجى إدخال رقم هاتف صحيح');return;}
   // التحقق من صحة الرقم المصري
   if(phoneCode==='20'){
-    const rawDigits=document.getElementById('reg-phone').value.trim().replace(/\D/g,'');
+    const rawDigits=_arDig(document.getElementById('reg-phone').value).replace(/\D/g,'');
     if(rawDigits.length!==11){showError('رقم الهاتف المصري يجب أن يكون 11 رقم بالضبط');return;}
     if(!['010','011','012','015','018'].some(p=>rawDigits.startsWith(p))){showError('رقم الهاتف المصري يجب أن يبدأ بـ 010 أو 011 أو 012 أو 015 أو 018');return;}
   }
@@ -1962,6 +1962,16 @@ body #mkt-pub-btn .pb-go{font-size:22px;color:#E2C472;line-height:1}
 </style>
 <script>
 /* r31: حدود الصور الموحدة — تقبل الصورة الأصلية حتى 10MB ثم تُضغط تلقائياً قبل الرفع (الحجم المحفوظ هو ما يستهلك الرصيد المجاني) */
+/* r35: الأرقام العربية/الفارسية تتحول لأرقام إنجليزية أثناء الكتابة في خانات الهاتف والأرقام (الموبايل بلغة عربية يكتب ٠١٠…) */
+function _arDig(s){ return String(s == null ? '' : s).replace(/[\u0660-\u0669]/g, function(d){ return String(d.charCodeAt(0) - 1632); }).replace(/[\u06F0-\u06F9]/g, function(d){ return String(d.charCodeAt(0) - 1776); }); }
+window._arDig = _arDig;
+document.addEventListener('input', function(e){
+  var el = e.target; if (!el || el.tagName !== 'INPUT') return;
+  var t = (el.type || '').toLowerCase(), m = (el.inputMode || el.getAttribute('inputmode') || '').toLowerCase();
+  if (!(t === 'tel' || m === 'numeric' || m === 'decimal' || m === 'tel' || /phone|tel|mobile|ref|amount|price|plate|km|odo/i.test(el.id || ''))) return;
+  var v = el.value, n = _arDig(v); if (v === n) return;
+  var p = el.selectionStart; el.value = n; try { if (p != null) el.setSelectionRange(p, p); } catch(_s) {}
+}, true);
 window.PE_IMG = { MAX_IN: 10 * 1024 * 1024, MAX_TXT: 'الصورة أكبر من 10MB — اختر صورة أصغر' };
 window._peImgBig = function(f){ return !!(f && f.size > window.PE_IMG.MAX_IN); };
 window._peFit = function(src, sides, max){
