@@ -734,3 +734,10 @@ Constraint unchanged: Firebase Spark only, no paid services, no Cloud Functions.
   - All ids are unchanged (mk-toggle, mk-vis, mk-slots, mk-days, mk-pExtra/F7/F15/F30, mk-pm, mk-delDays, mk-sweep-info), so `_mkSaveSettings` and the market loader are untouched.
 - Global admin CSS: `.plc-row{align-items:end}` keeps paired inputs aligned when a label wraps to two lines; `.pl-pay` is at least 46 px high and 14.5 px text.
 - The `.sg/.srow/.sin/.sw` pattern can be reused for other settings pages.
+
+### r30.1 (2026-12-16) — portal logo shows instantly
+- Cause: the apply and vendor hero logo got its `src` only from the parent's SET_LOGO postMessage after the iframe loaded, so it was hidden for a moment.
+- Fix:
+  - index stores its `.logo` data URL (~64 KB) in `localStorage.pe_logo` at boot; the store is shared with the blob portals.
+  - apply and vendor run an inline script right after `<img id="hero-logo">` that sets `src` from `pe_logo` synchronously. SET_LOGO still updates it.
+  - Empty `src` now uses `visibility:hidden` instead of `display:none`, so the layout no longer jumps.

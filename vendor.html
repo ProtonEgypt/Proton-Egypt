@@ -333,7 +333,7 @@ body::before{content:'';position:fixed;inset:0;background-image:linear-gradient(
 /* ══ r28: واجهة احترافية موحّدة (الأعضاء · التجار · التحقق) — تنسيق فقط بدون أي تغيير في الوظائف ══ */
 body .hero,body .header{padding:22px 20px 16px;margin-bottom:4px;border-bottom:none;background:radial-gradient(90% 120% at 50% 0,rgba(201,168,76,.14),transparent 70%)}
 body .hero-logo,body .header .logo{width:60px;height:60px;border-radius:18px;border:1px solid rgba(201,168,76,.45);box-shadow:0 8px 26px rgba(201,168,76,.22),0 0 0 5px rgba(201,168,76,.06);margin:0 auto 12px;display:block}
-body .hero-logo[src=""]{display:none}
+body .hero-logo[src=""]{visibility:hidden}
 body .hero-title,body .brand{font-size:21px;letter-spacing:5px;background:linear-gradient(180deg,#F3DE9C,#C9A84C);-webkit-background-clip:text;background-clip:text;color:transparent}
 body .hero-sub,body .brand-sub{display:inline-block;margin-top:6px;font-size:11.5px;letter-spacing:.5px;color:rgba(255,255,255,.62);background:rgba(255,255,255,.05);border:1px solid rgba(201,168,76,.18);border-radius:20px;padding:3px 14px}
 body .hero-divider{display:none}
@@ -400,7 +400,7 @@ window._pmFillMethods = function(sel, list){
 <div class="toast" id="toast"></div>
 
 <div class="hero">
-  <img class="hero-logo" id="hero-logo" src="" alt="Logo">
+  <img class="hero-logo" id="hero-logo" src="" alt=""><script>try{var _lg=localStorage.getItem("pe_logo");if(_lg&&/^data:image\//.test(_lg)){document.getElementById("hero-logo").src=_lg;}}catch(e){}</script>
   <div class="hero-title">PROTON EGYPT</div>
   <div class="hero-sub">بوابة التجار ومقدمي الخدمات</div>
   <div class="hero-divider"></div>
