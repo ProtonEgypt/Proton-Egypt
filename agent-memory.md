@@ -843,7 +843,7 @@ Owner decision: all current data is TEST data, so new limits apply strictly (old
 
 ### r39 (2026-12-16) — vendor approval WhatsApp: security line
 - `sendVendorWA` (approval, not reset) now ends with «🔒 احتفظ بكلمة المرور في مكان آمن، ويمكنك تغييرها من «الإعدادات» بعد الدخول.» (owner's exact wording; only when a password is present). Verified the vendor portal has «⚙️ إعدادات الحساب ← 🔐 كلمة السر». Vendor reset message unchanged.
-- Pushed to branch `r39-pending` (not main) until the owner says publish.
+- Published together with r40 (main fast-forwarded to 26b553f on 2026-12-16 21:07 Cairo).
 
 ### r40 (2026-12-16) — licence viewer + licence change request + optional photo per offer item (builds on r39)
 - Admin licence viewer (plain script before the last `</body>` of admin, source /home/claude/scripts/r40_admin_view.js): `window._imgView(items|src, title)` full-screen viewer (tap = 2× zoom with scroll, ↻ rotate, ✕/Escape). `window._licShow(imgId, m)` used by viewMemberDetails (`detail-license`) and viewRequest (`req-license`): shows «⏳ جارٍ تحميل الرخصة…» / «⚠️ لم تُرفع رخصة لهذا العضو» (`m._licNone`) / load error (`m._licErr`), tap image → viewer. `_lazyLic` now calls redo() also when missing/failed. Module exposes `window._fsGetDocRaw`, `window._fsDelete`.
@@ -854,4 +854,4 @@ Owner decision: all current data is TEST data, so new limits apply strictly (old
 - Admin offers: pending-offer items show 📷 + «📷 صور الأصناف (n)» → `window._offerImgs(offerId)`; `rejectOffer` and `deleteVendorOffers` delete images via `_delOfferImgs` (only when an item has img).
 - Rules (template in admin = source; /home/claude/scripts/rules_out.py writes out/firestore.rules + firestore.nocomment.rules): new `member_lic_req` (read admin/staff; create/update admin or isMember with mSess().docId == id, keys licenseData/createdAt, <260000; delete admin) and `offer_images` (read signedIn; create/update admin or isVendor with keys offerId/vendorId/idx/image, vendorId == vSess().pid, idx int 0–19, id == offerId_idx, image <90000, offers/{offerId}.vendorId == vSess().pid; delete admin/staff/owner). Both added to `_BK_COLS`, factory reset list, and the restore admin-create list. RULES MUST BE PUBLISHED with r40.
 - Tests: /tmp/vt/r40.py 45/45 (admin licence states/viewer/compare/approve/reject/offer-image cleanup; member picker+request+offer photos; vendor photo, mode switch, save diff, failure, edit load, delete). Syntax 0 errors.
-- Pushed to branch `r40-pending` (on top of r39, not main) until the owner says publish.
+- Owner published the new rules himself, then said publish at 21:07 Cairo → main fast-forwarded to r40 (26b553f, includes r39) and live.
