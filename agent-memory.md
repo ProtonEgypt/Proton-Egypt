@@ -860,3 +860,4 @@ Owner decision: all current data is TEST data, so new limits apply strictly (old
 - Owner created an assistant account; on login the red diag showed «مستند الأدمن: غير موجود ❌» (uid of the assistant). Cause: `_loadAdminAccounts` (run on AUTO_LOGIN from index and on session restore) falls back to `_fsGetDocRaw('app_config','adminAccounts')`, which the rules allow for admins only → 403 → `_adminAuthDiag`. Data itself loaded fine (assistants don't need that doc).
 - Fix: `_fsGetDocRaw(col, id, quiet)`; that fallback read is quiet. `_adminAuthDiag(status, url)` is role-aware (checks `staff/{uid}` for assistants, labels «مستند المساعد») and shows the rejected path («المرفوض: col/id») so any real denial is identifiable.
 - Test /tmp/vt/r401.py 2/2. No rules change. Index `_REMOTE.admin.ver` = 'r40.1'.
+- Owner said publish at 22:13 Cairo → main fast-forwarded to r40.1 and live.
