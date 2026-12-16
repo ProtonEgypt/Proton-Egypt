@@ -1965,6 +1965,7 @@ function renderMembersTable() {
         <td style="display:flex;gap:5px;flex-wrap:wrap">
           <button class="btn btn-view" onclick="viewMemberDetails('${jsq(m.docId)}')">👁</button>
           <button class="btn btn-view" onclick="viewCard('${jsq(m.docId)}')">🪪</button>
+          ${window._currentRole==='admin' ? `<button class="btn btn-view" onclick="window._spOpen('m','${jsq(m.docId)}')" title="تغيير خطة الاشتراك">🎫</button>` : ''}
           ${m.passwordResetRequest ? `<button class="btn btn-approve" onclick="window.resetMemberPassword('${jsq(m.docId)}')" title="طلب Reset كلمة المرور">🔑 Reset</button>` : ''}
           ${m.deletionRequest ? `<button class="btn btn-reject" onclick="window.deleteMemberOnRequest('${jsq(m.docId)}')" title="العضو طلب حذف بياناته">🗑️ طلب حذف</button>` : ''}
         </td>
@@ -2017,7 +2018,8 @@ function renderActiveVendors() {
             ? `<button class="btn btn-view" onclick="viewVendorRequest('${jsq(v.docId)}')">🔍</button>`
             : `<button class="btn btn-view" onclick="viewVendorDetails('${jsq(v.docId)}')">👁</button>
                <button class="btn btn-freeze" onclick="freezeVendor('${jsq(v.docId)}')">❄️</button>
-               <button class="btn btn-view" onclick="resetVendorPassword('${jsq(v.docId)}')" style="background:rgba(201,168,76,0.2)">🔑</button>`
+               <button class="btn btn-view" onclick="resetVendorPassword('${jsq(v.docId)}')" style="background:rgba(201,168,76,0.2)">🔑</button>
+               ${window._currentRole==='admin' ? `<button class="btn btn-view" onclick="window._spOpen('v','${jsq(v.docId)}')" title="تغيير خطة الاشتراك">🎫</button>` : ''}`
           }
         </td>
       </tr>`).join('')) + window._fMoreRow('ven', 8, list.length - allVendors.length);
@@ -3008,6 +3010,97 @@ window._subBadge = function(x) {
   return '<div class="sub-badge ' + (x.founder ? 'sb-found' : 'sb-ok') + '">' + (x.founder ? '⭐ مؤسس' : '✅ ساري') + ' حتى ' + lbl + '</div>';
 };
 
+
+// ══ r36: تغيير خطة اشتراك عضو/تاجر يدوياً (تجريبي / مؤسس / مدفوع / بانتظار الدفع) — للأدمن فقط ══
+// تجريبي = حذف حقول الاشتراك فعلياً (القواعد تعتبر غياب subEnd «ساري دائماً»؛ قيمة null كانت ستمنع الحساب)
+async function _fsPatchDel(col, id, data, del) {
+  const keys = Object.keys(data).concat(del || []);
+  const mask = keys.map(function(k){ return '&updateMask.fieldPaths=' + encodeURIComponent(k); }).join('');
+  const r = await _fsWrite(_FS_BASE + '/' + col + '/' + id + '?key=' + _FS_KEY + mask, { method:'PATCH', body: JSON.stringify({ fields: _fsFields(data) }) });
+  if (!r.ok) { const e = await r.json().catch(function(){ return {}; }); throw new Error((e.error && e.error.message) || r.status); }
+}
+window._spCtx = null;
+window._spOpen = async function(kind, docId) {
+  if (window._currentRole !== 'admin') { showToast('⛔ تغيير الخطة للأدمن فقط', 'error'); return; }
+  const list = kind === 'v' ? (window._vendors || []) : (window._members || []);
+  const x = list.find(function(y){ return y.docId === docId; }); if (!x) { showToast('الحساب غير موجود — حدّث الصفحة', 'error'); return; }
+  let p = {}; try { p = await window._getPlans(); } catch(_p) {}
+  const st = window._subState(x);
+  const cur = st.key === 'test' ? 'test' : (x.plan === 'unpaid' ? 'unpaid' : (x.founder || x.plan === 'founder' ? 'founder' : 'paid'));
+  window._spCtx = { kind: kind, docId: docId, x: x, cur: cur, plans: p };
+  const set = function(id, v){ const el = document.getElementById(id); if (el) el.textContent = v; };
+  set('sp-name', (kind === 'v' ? (x.storeName || '') : (x.name || '')));
+  set('sp-id', x.id || '—');
+  set('sp-cur', st.label + (st.end && st.key !== 'unpaid' ? ' — حتى ' + st.end.toLocaleDateString('ar-EG') : ''));
+  const start = window._tsDate(x.subStart);
+  const d = (start && cur !== 'test' && cur !== 'unpaid') ? start : new Date();
+  document.getElementById('sp-start').value = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  document.getElementById('sp-note').value = '';
+  document.getElementById('sp-notify').checked = true;
+  window._spPick(cur === 'test' && x.id ? 'founder' : cur, true);
+  openModal('subplan-modal');
+};
+window._spPick = function(plan, init) {
+  const c = window._spCtx; if (!c) return; c.plan = plan;
+  document.querySelectorAll('#subplan-modal .sp-opt').forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-p') === plan); });
+  const timed = plan === 'founder' || plan === 'paid';
+  document.getElementById('sp-dates').style.display = timed ? '' : 'none';
+  if (timed && (init || !c.monthsTouched)) {
+    const P = c.plans || {}, v = c.kind === 'v';
+    const m = plan === 'founder' ? (v ? P.founderVendorMonths : P.founderMemberMonths) : (v ? P.vendorMonths : P.memberMonths);
+    document.getElementById('sp-months').value = parseInt(m, 10) > 0 ? parseInt(m, 10) : 12;
+  }
+  window._spCalc();
+};
+window._spSetM = function(n) { const c = window._spCtx; if (c) c.monthsTouched = true; document.getElementById('sp-months').value = n; window._spCalc(); };
+window._spCalc = function() {
+  const c = window._spCtx; if (!c) return;
+  const mo = parseInt(window._fDig(document.getElementById('sp-months').value), 10) || 0;
+  document.querySelectorAll('#sp-quick button').forEach(function(b){ b.classList.toggle('on', parseInt(b.getAttribute('data-m'), 10) === mo); });
+  const sv = document.getElementById('sp-start').value, out = document.getElementById('sp-sum');
+  const TX = { test: '🧪 <b>تجريبي</b>: بدون تاريخ انتهاء — الحساب ساري دائماً ولا يظهر له طلب دفع.',
+               unpaid: '⏳ <b>بانتظار الدفع</b>: يُطلب من الحساب دفع الاشتراك، وتتوقف الخدمات بعد مهلة 7 أيام.' };
+  if (TX[c.plan]) { out.innerHTML = TX[c.plan]; return; }
+  if (!sv || mo < 1 || mo > 120) { out.innerHTML = '<span style="color:#e57373">اختر تاريخ البدء ومدة من 1 إلى 120 شهراً</span>'; return; }
+  const s = new Date(sv + 'T00:00:00'), e = window._addMonths(s, mo);
+  out.innerHTML = (c.plan === 'founder' ? '⭐ <b>مؤسس</b> (مجاني)' : '✅ <b>مدفوع</b>') + ' من ' + s.toLocaleDateString('ar-EG') + ' إلى <b style="color:#E2C472">' + e.toLocaleDateString('ar-EG') + '</b>'
+    + (e < new Date() ? '<br><span style="color:#e57373">⚠️ تاريخ الانتهاء في الماضي — سيظهر الحساب «منتهٍ»</span>' : '');
+};
+window._spSave = async function() {
+  const c = window._spCtx; if (!c || window._currentRole !== 'admin') return;
+  const col = c.kind === 'v' ? 'vendors' : 'members', x = c.x, now = new Date();
+  let data = {}, del = [], desc = '';
+  if (c.plan === 'test') { del = ['plan', 'founder', 'subStart', 'subEnd', 'rem14', 'rem3']; desc = 'تجريبي (بدون تاريخ انتهاء)'; }
+  else if (c.plan === 'unpaid') { data = { plan: 'unpaid', founder: false, subStart: now, subEnd: now, rem14: false, rem3: false }; desc = 'بانتظار الدفع'; }
+  else {
+    const mo = parseInt(window._fDig(document.getElementById('sp-months').value), 10) || 0, sv = document.getElementById('sp-start').value;
+    if (!sv || mo < 1 || mo > 120) { showToast('اختر تاريخ البدء ومدة صحيحة', 'error'); return; }
+    const s = new Date(sv + 'T00:00:00'), e = window._addMonths(s, mo);
+    data = { plan: c.plan, founder: c.plan === 'founder', subStart: s, subEnd: e, rem14: false, rem3: false };
+    desc = (c.plan === 'founder' ? 'مؤسس' : 'مدفوع') + ' ' + mo + ' شهر حتى ' + e.toLocaleDateString('ar-EG');
+  }
+  const note = String(document.getElementById('sp-note').value || '').trim().slice(0, 200);
+  if (!confirm('تغيير خطة «' + (x.id || x.name || '') + '» إلى: ' + desc + '؟')) return;
+  showLoading(true);
+  try {
+    // مؤسس لأول مرة ولم يُحسب في عدّاد المؤسسين (حساب قديم/تجريبي) → يأخذ رقماً حتى يبقى عدد المؤسسين المتاح دقيقاً
+    if (c.plan === 'founder' && !(parseInt(x.seq, 10) > 0)) { data.seq = await _bumpCounter(col); desc += ' (مؤسس رقم ' + data.seq + ')'; }
+    await _fsPatchDel(col, c.docId, data, del);
+    try { await logActivity('تغيير خطة الاشتراك', x.id || c.docId, desc + (note ? ' — السبب: ' + note : '')); } catch(_l) {}
+    if (document.getElementById('sp-notify').checked && x.id) {
+      const body = c.plan === 'test' ? 'تم تحديث حالة اشتراكك: حساب تجريبي ساري.'
+        : (c.plan === 'unpaid' ? 'اشتراكك بانتظار الدفع — يمكنك رفع إيصال الدفع من «الإعدادات ← اشتراكي».'
+        : 'تم تحديث اشتراكك: ' + (c.plan === 'founder' ? '⭐ عضوية مؤسس مجانية' : '✅ اشتراك مدفوع') + ' حتى ' + data.subEnd.toLocaleDateString('ar-EG') + '.');
+      try { await _fsCreate('notifications', { target: x.id, title: '🎫 تحديث الاشتراك', body: body, type: 'subscription', read: false, createdAt: now }); } catch(_n) {}
+    }
+    closeModal('subplan-modal');
+    showToast('✅ تم تغيير الخطة: ' + desc, 'success');
+    await loadAll();
+    try { if (document.getElementById('sx-people-list') && typeof window._renderSubsPeople === 'function') { window._renderSubsPeople(); window._renderSubsKpis && window._renderSubsKpis(); } } catch(_r) {}
+  } catch(e) { showToast('خطأ: ' + e.message, 'error'); }
+  showLoading(false);
+};
+
 // ── صفحة الاشتراكات ──
 window.loadSubscriptionsPage = async function() {
   const isAdm = window._currentRole === 'admin';
@@ -3184,7 +3277,8 @@ window._renderSubsPeople = function() {
   box.innerHTML = acc.length ? acc.map(function(a){
     const s = a.st, end = s.end ? s.end.toLocaleDateString('ar-EG') : '';
     const tone = (s.key === 'expired' || s.key === 'unpaid') ? 'sb-exp' : (s.key === 'test' ? 'sb-test' : (s.key === 'founder' ? 'sb-found' : 'sb-ok'));
-    return '<div class="sx-person"><div class="sx-av">' + (a.kind === 'v' ? '🏪' : '👤') + '</div>'
+    const _sp = window._currentRole === 'admin' && a.x && a.x.docId ? ' role="button" tabindex="0" title="اضغط لتغيير خطة الاشتراك" style="cursor:pointer" onclick="window._spOpen(\'' + (a.kind === 'v' ? 'v' : 'm') + '\',\'' + jsq(a.x.docId) + '\')"' : '';
+    return '<div class="sx-person"' + _sp + '><div class="sx-av">' + (a.kind === 'v' ? '🏪' : '👤') + '</div>'
       + '<div class="sx-pmain"><div class="sx-pname">' + esc(a.name || '') + '</div><div class="sx-pid">' + esc(a.id || '') + '</div>'
       + (s.pct != null ? '<div class="sx-bar"><i style="width:' + s.pct + '%"></i></div>' : '') + '</div>'
       + '<div class="sx-pend"><span class="sub-badge ' + tone + '">' + s.label + '</span>' + (end && s.key !== 'unpaid' ? '<div style="margin-top:4px">حتى ' + end + '</div>' : '') + '</div></div>';
@@ -5785,6 +5879,13 @@ textarea.pl-pay{min-height:90px}
 .ft-row:has(input:not(:checked)){border-color:rgba(231,76,60,.25);background:rgba(231,76,60,.03)}
 </style>
 <style>
+/* r36: نافذة تغيير خطة الاشتراك */
+.sp-opts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0 10px}
+.sp-opt{display:flex;flex-direction:column;align-items:center;gap:2px;padding:12px 6px;border-radius:14px;border:1px solid rgba(201,168,76,.25);background:rgba(255,255,255,.04);color:#ddd;font-family:'Cairo',sans-serif;cursor:pointer;min-height:44px}
+.sp-opt i{font-style:normal;font-size:20px}.sp-opt b{font-size:14px;font-weight:900}.sp-opt small{font-size:11px;color:rgba(255,255,255,.45)}
+.sp-opt.on{border-color:#E2C472;background:rgba(201,168,76,.16);box-shadow:0 0 0 3px rgba(201,168,76,.18);color:#fff}
+.sp-sum{margin:10px 0 6px;padding:12px 14px;border-radius:12px;background:rgba(201,168,76,.08);border:1px dashed rgba(201,168,76,.35);font-size:13px;line-height:1.9;color:#eee}
+#subplan-modal .plc-quick{margin:0 0 6px}
 /* r34: شريط البحث والفلترة الموحّد */
 .fbar{margin:0 0 12px}
 .fbar-in{position:relative}
@@ -6056,7 +6157,7 @@ textarea.pl-pay{min-height:90px}
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r35 · 2026-12-16</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r36 · 2026-12-16</div>
         </div>
 
         <div class="dv-sec">
@@ -6247,6 +6348,31 @@ select.dv-input{background:#17121f;}
 
 </style>
 
+  <div class="modal-overlay" id="subplan-modal">
+    <div class="modal" style="max-width:460px">
+      <button class="modal-close" onclick="closeModal('subplan-modal')">✕</button>
+      <div style="font-weight:900;color:var(--gold);font-size:16px;margin-bottom:12px">🎫 تغيير خطة الاشتراك</div>
+      <div class="cr-row"><span>الحساب</span><b id="sp-name"></b></div>
+      <div class="cr-row"><span>الرقم</span><b id="sp-id" style="direction:ltr"></b></div>
+      <div class="cr-row"><span>الحالة الحالية</span><b id="sp-cur"></b></div>
+      <div class="sg-sub" style="margin-top:10px">الخطة الجديدة</div>
+      <div class="sp-opts">
+        <button type="button" class="sp-opt" data-p="test" onclick="window._spPick('test')"><i>🧪</i><b>تجريبي</b><small>بدون انتهاء</small></button>
+        <button type="button" class="sp-opt" data-p="founder" onclick="window._spPick('founder')"><i>⭐</i><b>مؤسس</b><small>مجاني لمدة</small></button>
+        <button type="button" class="sp-opt" data-p="paid" onclick="window._spPick('paid')"><i>✅</i><b>مدفوع</b><small>اشتراك لمدة</small></button>
+        <button type="button" class="sp-opt" data-p="unpaid" onclick="window._spPick('unpaid')"><i>⏳</i><b>بانتظار الدفع</b><small>يُطلب منه الدفع</small></button>
+      </div>
+      <div id="sp-dates">
+        <div class="srow"><span><b>تاريخ البدء</b></span><div class="sin" style="flex-basis:210px"><input id="sp-start" type="date" onchange="window._spCalc()" style="font-size:14px;letter-spacing:0"></div></div>
+        <div class="srow"><span><b>المدة</b></span><div class="sin"><input id="sp-months" type="number" min="1" max="120" inputmode="numeric" oninput="window._spCtx&&(window._spCtx.monthsTouched=true);window._spCalc()"><em>شهر</em></div></div>
+        <div class="plc-quick" id="sp-quick"><button type="button" data-m="1" onclick="window._spSetM(1)">شهر</button><button type="button" data-m="3" onclick="window._spSetM(3)">3 أشهر</button><button type="button" data-m="6" onclick="window._spSetM(6)">6 أشهر</button><button type="button" data-m="12" onclick="window._spSetM(12)">سنة</button></div>
+      </div>
+      <div id="sp-sum" class="sp-sum"></div>
+      <label class="sf" style="border:0"><b>السبب <small>اختياري — يُسجَّل في سجل النشاط</small></b><input id="sp-note" class="pl-pay" maxlength="200" placeholder="مثال: نسيت تفعيل الاشتراكات عند قبوله"></label>
+      <label class="ft-row" style="margin:6px 0 14px"><input type="checkbox" id="sp-notify" checked><span><b>إرسال إشعار للعضو</b><small>يصله إشعار داخل التطبيق بالحالة الجديدة</small></span></label>
+      <div class="sg-save" style="margin:0"><button class="btn btn-approve" onclick="window._spSave()">💾 حفظ الخطة</button></div>
+    </div>
+  </div>
   <div class="modal-overlay" id="creds-modal">
     <div class="modal" style="max-width:440px">
       <button class="modal-close" onclick="closeModal('creds-modal')">✕</button>
