@@ -752,3 +752,9 @@ Constraint unchanged: Firebase Spark only, no paid services, no Cloud Functions.
   - A fully empty row is ignored.
   - A name without a price → «اكتب السعر الأصلي للصنف …»; a price without a name → error.
   - At least one complete item is required. The cursor jumps to the missing field.
+
+### r30.3 (2026-12-16) — feature toggles as glowing switches
+- CSS only, in admin. Every `.ft-row` checkbox (features ft-*, st-toggle, st-open, st-ed-active) is now a pill switch.
+  - Green glow = on, red glow = off; the knob is on the left in RTL.
+  - The title gets a «نشط / غير نشط» badge via `b::after` plus `:has(input:checked)`, and the row border is tinted to match.
+- No ids or handlers changed.

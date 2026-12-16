@@ -5695,6 +5695,20 @@ nav{position:relative;z-index:100;background:linear-gradient(180deg,rgba(18,16,1
 textarea.pl-pay{min-height:90px}
 @media (max-width:420px){.plc{padding:14px}.plc-t{font-size:15px}.sin{flex-basis:116px}}
 </style>
+<style>
+/* r30.3: مفاتيح التشغيل — زر يضيء أخضر (نشط) أو أحمر (غير نشط) بدل مربع الاختيار */
+.ft-row{align-items:center;gap:12px;padding:14px;transition:border-color .2s,background .2s}
+.ft-row>span{flex:1;min-width:0}
+.ft-row input[type=checkbox]{order:2;align-self:center;appearance:none;-webkit-appearance:none;width:62px;height:34px;flex:0 0 62px;margin:0;border-radius:34px;position:relative;cursor:pointer;
+  background:#5a1d1d;border:1px solid rgba(255,90,80,.55);box-shadow:0 0 12px rgba(255,70,60,.35),inset 0 1px 3px rgba(0,0,0,.5);transition:background .25s,box-shadow .25s,border-color .25s}
+.ft-row input[type=checkbox]::before{content:'';position:absolute;top:3px;right:3px;width:26px;height:26px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff,#ddd);box-shadow:0 2px 6px rgba(0,0,0,.5);transition:right .25s}
+.ft-row input[type=checkbox]:checked{background:#145c32;border-color:rgba(60,230,130,.7);box-shadow:0 0 16px rgba(46,204,113,.55),inset 0 1px 3px rgba(0,0,0,.4)}
+.ft-row input[type=checkbox]:checked::before{right:31px}
+.ft-row b::after{content:'غير نشط';display:inline-block;margin-right:8px;font-size:11px;font-weight:900;padding:1px 9px;border-radius:20px;vertical-align:middle;color:#ff8a7a;background:rgba(231,76,60,.14);border:1px solid rgba(231,76,60,.4)}
+.ft-row:has(input:checked) b::after{content:'نشط';color:#4be08a;background:rgba(46,204,113,.14);border-color:rgba(46,204,113,.45)}
+.ft-row:has(input:checked){border-color:rgba(46,204,113,.35);background:rgba(46,204,113,.04)}
+.ft-row:has(input:not(:checked)){border-color:rgba(231,76,60,.25);background:rgba(231,76,60,.03)}
+</style>
 </head>
 <body>
 <div class="glow-circle glow-1"></div>
@@ -5849,7 +5863,7 @@ textarea.pl-pay{min-height:90px}
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r30 · 2026-12-16</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r30.3 · 2026-12-16</div>
         </div>
 
         <div class="dv-sec">
