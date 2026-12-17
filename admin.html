@@ -1391,6 +1391,28 @@ async function _fsAuthHeaders(){ await _ensureToken(); const ac=await _getAcHead
     return (arr || []).filter(function(x){ return x && x.document; }).map(function(x){ return _fsParseDoc(x.document); });
   }
   window._fsQuery = _fsQuery;
+  // r47: سجل النشاط — صفحة من 100 سجل مرتبة بالأحدث (بدل قراءة المجموعة كاملة) + حذف ما هو أقدم من 60 يوماً
+  window._fsLogPage = async function(after, lim){
+    const sq = { from: [{ collectionId: 'activity_log' }], orderBy: [{ field: { fieldPath: 'timestamp' }, direction: 'DESCENDING' }], limit: lim || 100 };
+    if (after) sq.startAt = { values: [{ stringValue: after }], before: false };
+    const r = await fetch(_FS_BASE + ':runQuery?key=' + _FS_KEY, { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, await _fsAuthHeaders()), body: JSON.stringify({ structuredQuery: sq }) });
+    if (!r.ok) throw new Error('Firestore HTTP ' + r.status + ' (activity_log)');
+    const arr = await r.json();
+    return (arr || []).filter(function(x){ return x && x.document; }).map(function(x){ return _fsParseDoc(x.document); });
+  };
+  window._logSweep = async function(){
+    if (window._currentRole !== 'admin') return 0;
+    let last = 0; try { last = parseInt(localStorage.getItem('pe_log_sweep') || '0', 10) || 0; } catch(_l) {}
+    if (Date.now() - last < 7 * 86400000) return 0;
+    const cut = new Date(Date.now() - 60 * 86400000).toISOString();
+    const sq = { from: [{ collectionId: 'activity_log' }], where: { fieldFilter: { field: { fieldPath: 'timestamp' }, op: 'LESS_THAN', value: { stringValue: cut } } }, limit: 300 };
+    const r = await fetch(_FS_BASE + ':runQuery?key=' + _FS_KEY, { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, await _fsAuthHeaders()), body: JSON.stringify({ structuredQuery: sq }) });
+    if (!r.ok) return 0;
+    const old = ((await r.json()) || []).filter(function(x){ return x && x.document; }).map(function(x){ return _fsParseDoc(x.document); });
+    let n = 0; for (const d of old) { try { await _fsDelete('activity_log', d.docId); n++; } catch(_d) {} }
+    if (old.length < 300) { try { localStorage.setItem('pe_log_sweep', String(Date.now())); } catch(_s) {} }
+    return n;
+  };
   window._fsGetDocRaw = _fsGetDocRaw; window._fsDelete = _fsDelete;
   async function _fsGetCollection(collName, quiet){const docs=[];let pt=null;const _h=await _fsAuthHeaders();do{let url=_FS_BASE+'/'+collName+'?key='+_FS_KEY+'&pageSize=300';if(pt)url+='&pageToken='+encodeURIComponent(pt);const res=await _fsReadFetch(url, quiet);if(!res.ok)throw new Error('Firestore HTTP '+res.status+' ('+collName+')');const data=await res.json();(data.documents||[]).forEach(d=>docs.push(_fsParseDoc(d)));pt=data.nextPageToken||null;}while(pt);return docs;}
   async function _fsDeleteFields(col,id,keys){try{window._ltTouch&&window._ltTouch(col,id);}catch(_t){}const mask=keys.map(k=>'updateMask.fieldPaths='+encodeURIComponent(k)).join('&');const r=await fetch(_FS_BASE+'/'+col+'/'+id+'?key='+_FS_KEY+'&'+mask+'&currentDocument.exists=true',{method:'PATCH',headers:await _fsHeaders(),body:JSON.stringify({fields:{}})});if(!r.ok&&r.status!==404&&r.status!==400){const e=await r.json().catch(()=>({}));throw new Error((e.error&&e.error.message)||r.status);}}
@@ -1429,12 +1451,15 @@ async function _fsAuthHeaders(){ await _ensureToken(); const ac=await _getAcHead
   const _same = function(a, b, keys){ return keys.every(function(k){ return String(a[k]==null?'':a[k]) === String(b[k]==null?'':b[k]); }); };
   async function _syncPublicData(report){
     if(_syncRunning || !window._adminSecure || (window._currentRole !== 'admin' && window._currentRole !== 'assistant')) return null;
+    // r47: بصمة بيانات الأعضاء التي تُبنى منها النسخ العامة — إن لم يتغيّر شيء منذ آخر مزامنة ناجحة فلا قراءة ولا كتابة
+    const _sig = (window._members || []).map(function(m){ return [m.docId, m.id, m.status, m.name, m.model, m.year, m.plate, m.date, m.plan, m.founder, (window._tsDate && window._tsDate(m.subEnd) ? window._tsDate(m.subEnd).getTime() : ''), m.banReason, m.qrToken, m.reqRef, m.phone, m.createdAt].map(function(x){ return x == null ? '' : String(x); }).join('\u0001'); }).sort().join('\u0002');
+    if (!report && window._syncMirror && window._syncSig === _sig && (Date.now() - window._syncMirror.at) < 6 * 3600 * 1000) return { skipped: true };
     _syncRunning = true;
     const st = { cards:0, cardsDel:0, reqs:0, phones:0, phonesDel:0, errors:0 };
     try {
       let cards, reqs, phones;
-      // r37: نسخة في الذاكرة لما كتبته المزامنة آخر مرة (10 دقائق) بدلاً من قراءة 4 مجموعات كاملة بعد كل إجراء
-      const _mir = window._syncMirror, _mirOk = !report && _mir && (Date.now() - _mir.at) < 10 * 60 * 1000;
+      // r37/r47: نسخة في الذاكرة لما كتبته المزامنة آخر مرة (6 ساعات بدلاً من 10 دقائق) — المزامنة تعمل فقط عند تغيّر بيانات الأعضاء
+      const _mir = window._syncMirror, _mirOk = !report && _mir && (Date.now() - _mir.at) < 6 * 3600 * 1000;
       if (_mirOk) { cards = _mir.cards.slice(); reqs = _mir.reqs.slice(); phones = _mir.phones.slice(); }
       else {
       try { [cards, reqs, phones] = await Promise.all([_fsGetCollection('public_cards'), _fsGetCollection('request_status'), _fsGetCollection('phone_index')]); }
@@ -1504,8 +1529,9 @@ async function _fsAuthHeaders(){ await _ensureToken(); const ac=await _getAcHead
       for (const k of Object.keys(wantP)) { if(!haveP[k]) { try { await _fsSet('phone_index', k, { kind:'member', at:new Date() }); haveP[k] = true; st.phones++; } catch(e){ st.errors++; } } }
       for (const k of Object.keys(haveP)) { if(!wantP[k]) { try { await _fsDelete('phone_index', k); delete haveP[k]; st.phonesDel++; } catch(e){ st.errors++; } } }
       // r37: بعد مزامنة بلا أخطاء تصبح النسخة في الذاكرة = ما على الخادم؛ أي خطأ → قراءة كاملة في المرة القادمة
-      if (st.errors) window._syncMirror = null;
-      else window._syncMirror = { at: _mirOk ? _mir.at : Date.now(),
+      if (st.errors) { window._syncMirror = null; window._syncSig = null; }
+      else window._syncSig = _sig;
+      if (!st.errors) window._syncMirror = { at: _mirOk ? _mir.at : Date.now(),
         cards: Object.keys(cardById).map(function(k){ return cardById[k]; }),
         reqs: Object.keys(reqByRef).map(function(k){ return reqByRef[k]; }),
         phones: Object.keys(haveP).map(function(k){ return { docId:k }; }),
@@ -1593,6 +1619,7 @@ async function loadAll(mode) {
       _LT.at = _t0;
       if (window._currentRole === 'admin') setTimeout(function(){ try { window._plateSync(false); } catch(_ps) {} }, 1500);
       // r25: التنظيف الأسبوعي للسوق (في الخلفية — يتحقق بنفسه من مرور أسبوع)
+      if (window._currentRole === 'admin' && !window._logSweepTried) { window._logSweepTried = true; setTimeout(function(){ try { window._logSweep().catch(function(){}); } catch(_ls) {} }, 9000); }
       if (window._currentRole === 'admin' && !window._mkSweepTried) { window._mkSweepTried = true; setTimeout(function(){ try { window._mkSweep && window._mkSweep(false).then(function(r){ if (r && (r.del || r.warn)) showToast('🧹 تنظيف السوق: حُذف ' + r.del + ' إعلان منتهٍ · نُبّه ' + r.warn, 'success'); }).catch(function(){}); } catch(_sw) {} }, 6000); }
     } catch(e) { showToast(t('error')+': '+e.message,'error'); }
     clearTimeout(_safeTimer);
@@ -1934,9 +1961,10 @@ async function loadActivityLog() {
   if (filterEl) filterEl.value = '';
   el.innerHTML = '<div class="loading-spinner">⏳ جارٍ التحميل…</div>';
   try {
-    // جلب بدون orderBy لتفادي مشكلة الـ index
-    const _actDocs = await _fsGetCollection('activity_log');
+    // r47: آخر 100 سجل فقط (orderBy على حقل واحد لا يحتاج index مركّب)
+    const _actDocs = await window._fsLogPage(null, 100);
     window._allLogs = _actDocs;
+    window._logMore = _actDocs.length === 100;
     // ترتيب محلي تنازلي بالتاريخ
     window._allLogs.sort((a,b)=>{
       const ta = a.timestamp?.toMillis ? a.timestamp.toMillis() : (a.timestamp?.seconds ? a.timestamp.seconds*1000 : new Date(a.date||0).getTime());
@@ -1945,7 +1973,7 @@ async function loadActivityLog() {
     });
     applyLogFilters();
     const counter = document.getElementById('log-count');
-    if(counter) counter.textContent = (window._allLogs.length) + ' سجل إجمالي';
+    if(counter) counter.textContent = 'آخر ' + (window._allLogs.length) + ' سجل';
   } catch(e){
     el.innerHTML = '<div style="color:#FF6B6B;padding:16px;text-align:center">⚠️ خطأ في تحميل السجل: '+esc(e.message)+'</div>';
     console.error('loadActivityLog FAIL:', e.code, e.message);
@@ -2002,10 +2030,22 @@ function renderLogs(logs) {
       </div>
     </div>`;
   }).join('');
+  if (window._logMore) el.insertAdjacentHTML('beforeend', '<div style="text-align:center;padding:14px"><button class="btn btn-view" id="log-more-btn" onclick="window._loadMoreLogs()">⬇️ تحميل 100 سجل أقدم</button></div>');
   // عداد النتائج
   const counter = document.getElementById('log-count');
   if(counter) counter.textContent = logs.length + ' سجل';
 }
+window._loadMoreLogs = async function(){
+  const b = document.getElementById('log-more-btn'); if (b) { b.disabled = true; b.textContent = '⏳ جارٍ التحميل…'; }
+  const all = window._allLogs || []; const lastTs = all.length ? String(all[all.length - 1].timestamp || '') : '';
+  try {
+    const more = await window._fsLogPage(lastTs || null, 100);
+    const seen = {}; all.forEach(function(l){ seen[l.docId] = 1; });
+    more.forEach(function(l){ if (!seen[l.docId]) all.push(l); });
+    window._logMore = more.length === 100;
+    applyLogFilters();
+  } catch(e) { if (b) { b.disabled = false; b.textContent = '⬇️ تحميل 100 سجل أقدم'; } showToast('⚠️ ' + e.message, 'error'); }
+};
 
 // ── MEMBERS TABLES ───────────────────────────────────────────
 function renderPendingTable() {
@@ -6434,7 +6474,7 @@ textarea.pl-pay{min-height:90px}
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r45 · 2026-12-17</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r47 · 2026-12-17</div>
         </div>
 
         <div class="dv-sec">
@@ -7387,7 +7427,7 @@ select.dv-input{background:#17121f;}
             <option value="7">آخر أسبوع</option>
             <option value="15">آخر 15 يوم</option>
             <option value="30">آخر شهر</option>
-            <option value="90">آخر 3 أشهر</option>
+            <option value="60">آخر شهرين</option>
           </select>
           <select class="form-select" id="log-filter" style="flex:1;min-width:130px" onchange="applyLogFilters()">
             <option value="">كل النشاطات</option>
