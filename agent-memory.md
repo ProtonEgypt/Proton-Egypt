@@ -887,3 +887,4 @@ Owner decision: all current data is TEST data, so new limits apply strictly (old
 - Fix: credential key now uses the LAST 8 DIGITS (`_credKey(ref, phone, n=8)` / `_credKeyA(ref, phone, n=8)`); inquiry accepts ≥8 digits and tries n=8 then n=9 (docs written by r42 before this fix). `_setMemberPass` and deleteMemberOnRequest delete both keys.
 - PEG never shown from the REQ ref alone: status text «✅ تم قبول طلبك» unless creds verified (PEG lookups still show it). request_status no longer stores the PEG: approve writes id:'' and the mirror (`_syncPublicData`) writes id:'' (existing docs get cleared on the next admin sync). Incomplete phone → «رقم الموبايل غير مكتمل…».
 - No rules change. Tests /tmp/vt/r421.py 21/21.
+- Owner said publish at 03:38 Cairo → main fast-forwarded to r42.1 and live.
