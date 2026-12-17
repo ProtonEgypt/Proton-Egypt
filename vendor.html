@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- build r44.2 · pe-portal -->
+<!-- build r45 · pe-portal -->
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8">
@@ -1566,7 +1566,7 @@ function openDashboard() {
     _vendorTermsGate().then(function(shown){ if (!shown) { window._vTermsOkFor = _vendor.docId; openDashboard(); } });
     return;
   }
-  if (_vendor && _vendor.mustChange) { _vForcePassBox(); return; }
+  if (_vendor && _vendor.mustChange) { _vTmpCheck(); return; }
   document.querySelector('.nav-tabs').style.display = 'none';
   showMainSection('dashboard-section', null);
   document.getElementById('dash-store-name').textContent = _vendor.storeName;
@@ -3218,8 +3218,10 @@ function _vRegDone(code){
     + '<div style="text-align:center;font-size:13px;color:rgba(237,224,196,.75);margin-bottom:8px">كود الطلب الخاص بك — احتفظ به:</div>'
     + '<div style="text-align:center;font-family:Rajdhani,monospace;font-size:28px;font-weight:900;letter-spacing:3px;color:#E2C472;direction:ltr;border:1.5px dashed #C9A84C;border-radius:12px;padding:10px">' + _vEsc(code) + '</div>'
     + '<button type="button" class="submit-btn" style="margin-top:10px" onclick="_vCopy(\'' + _vEsc(code) + '\')">📋 نسخ كود الطلب</button>'
-    + '<div style="font-size:12.5px;line-height:1.9;margin-top:12px;color:rgba(237,224,196,.85)">📌 صوّر هذه الشاشة أو انسخ الكود الآن<br>⏳ تتم مراجعة الطلب خلال 24 ساعة<br>🔍 بعدها افتح تبويب «استعلام طلب» وأدخل كود الطلب + رقم الموبايل الذي سجّلت به<br>🎉 عند القبول يظهر لك رقم التاجر وكلمة سر مؤقتة للدخول</div>'
+    + window._peRevBox(Date.now(), 'vendor')
+    + '<div style="font-size:12.5px;line-height:1.9;margin-top:12px;color:rgba(237,224,196,.85)">📌 صوّر هذه الشاشة أو انسخ الكود الآن<br>🔍 بعدها افتح تبويب «استعلام طلب» وأدخل كود الطلب + رقم الموبايل الذي سجّلت به<br>🎉 عند القبول يظهر لك رقم التاجر وكلمة سر مؤقتة للدخول</div>'
     + '<button type="button" class="submit-btn" id="v-reg-done-x" style="margin-top:12px;background:transparent;border:1px solid rgba(255,255,255,.2);color:#ddd">تم</button>');
+  window._peCD('pe-cd-rev', Date.now() + window._peDAY);
   document.getElementById('v-reg-done-x').onclick = function(){ o.remove(); showMainSection('inquiry-section', document.getElementById('ntab-inquiry')); };
 }
 // تبويب «استعلام طلب» — نفس شكل استعلام الأعضاء: حالة الطلب + بياناته + بيانات الدخول
@@ -3238,7 +3240,7 @@ async function vInquiry(){
       _fbGetDoc(_fbDoc(db, 'req_creds', await _vCredKey(code, ph))).catch(function(){ return null; }),
       _fbGetDocs(_fbQuery(_fbCollection(db, 'vendors'), _fbWhere('qk', '==', await _vQKey(code, ph)))).catch(function(){ return null; })
     ]);
-    if (res[0] && res[0].exists()) c = res[0].data();
+    if (res[0] && res[0].exists()) { c = res[0].data(); window._vInqKey = await _vCredKey(code, ph); }
     if (res[1] && res[1].docs && res[1].docs.length) v = res[1].docs[0].data();
   } catch(e) {}
   setBtn('vinq-btn', false, '🔍 استعلام');
@@ -3256,20 +3258,31 @@ async function vInquiry(){
   var val = 'font-family:Rajdhani,monospace;font-size:20px;font-weight:900;color:#E2C472;letter-spacing:2px;direction:ltr';
   var cb = 'flex-shrink:0;background:rgba(201,168,76,.15);border:1px solid rgba(201,168,76,.45);color:#E2C472;border-radius:8px;padding:6px 10px;font-family:Cairo,sans-serif;font-size:12px;font-weight:800;cursor:pointer';
   var note = 'margin-top:12px;padding:12px;border-radius:12px;font-size:12.5px;line-height:1.9;color:var(--text-muted);text-align:right';
+  var _tEnd = 0;
+  if (c) {
+    if (c.seen && c.seen.toMillis) _tEnd = c.seen.toMillis() + window._peDAY;
+    else { _tEnd = Date.now() + window._peDAY; if (window._vInqKey) _fbUpdateDoc(_fbDoc(db, 'req_creds', window._vInqKey), { seen: _fbServerTimestamp() }).catch(function(){}); }
+  }
+  if (c && _tEnd <= Date.now()) { h += window._peTmpExpiredBox(); c = null; st = 'expired'; }
   if (c) {
     h += '<div style="margin-top:12px;padding:14px;border-radius:14px;background:linear-gradient(135deg,rgba(0,200,100,.12),rgba(201,168,76,.08));border:1px solid rgba(0,200,100,.4);text-align:center">'
       + '<div style="font-size:32px;line-height:1">🎉</div><div style="font-size:17px;font-weight:900;color:#7ef0b0;margin:6px 0">مبروك! تم قبول متجرك</div>'
       + '<div style="font-size:12.5px;color:var(--text-muted);line-height:1.8">مرحباً بك في Proton Egypt Official Group. هذه بيانات دخولك:</div>'
       + '<div style="' + row + '"><div style="text-align:right"><div style="font-size:11px;color:var(--text-muted)">رقم التاجر</div><div style="' + val + '">' + _vEsc(c.pid) + '</div></div><button type="button" style="' + cb + '" onclick="_vCopy(\'' + _vEsc(c.pid) + '\')">📋 نسخ</button></div>'
       + '<div style="' + row + '"><div style="text-align:right"><div style="font-size:11px;color:var(--text-muted)">كلمة السر المؤقتة</div><div style="' + val + '">' + _vEsc(c.tmp) + '</div></div><button type="button" style="' + cb + '" onclick="_vCopy(\'' + _vEsc(c.tmp) + '\')">📋 نسخ</button></div>'
-      + '<div style="font-size:12px;color:#ffcc80;line-height:1.8;margin-top:10px;text-align:right">🔐 عند أول دخول سيُطلب منك اختيار كلمة سر جديدة خاصة بك — وبعدها لن تظهر هذه البيانات هنا مرة أخرى.<br>⏳ كلمة السر المؤقتة صالحة 7 أيام من تاريخ القبول.</div>'
+      + window._peTmpBox(_tEnd, 'vendor')
+      + '<div style="font-size:12px;color:var(--text-muted);line-height:1.8;margin-top:8px;text-align:right">بعد تغيير كلمة السر لن تظهر هذه البيانات هنا مرة أخرى.</div>'
       + '<button type="button" class="submit-btn" style="margin-top:10px" onclick="_vGoLogin(\'' + _vEsc(c.pid) + '\')">🔑 الدخول إلى حسابي</button></div>';
+  } else if (st === 'expired') {
   } else if (st === 'active' || st === 'frozen') {
-    h += '<div style="' + note + ';background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.12)">🔐 بيانات الدخول المؤقتة غير متاحة: إمّا أنك دخلت حسابك وغيّرت كلمة السر بالفعل، أو انتهت صلاحيتها (7 أيام).<br>إذا لم تستطع الدخول اضغط «نسيت كلمة المرور» أو تواصل مع الإدارة.</div>';
+    h += '<div style="' + note + ';background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.12)">🔐 بيانات الدخول المؤقتة غير متاحة: إمّا أنك دخلت حسابك وغيّرت كلمة السر بالفعل، أو انتهت صلاحيتها (24 ساعة من ظهورها).<br>إذا لم تستطع الدخول اضغط «نسيت كلمة المرور» أو تواصل مع الإدارة.</div>';
   } else if (st === 'pending') {
-    h += '<div style="' + note + ';background:rgba(201,168,76,.06);border:1px solid rgba(201,168,76,.25)">⏳ تتم مراجعة الطلبات خلال 24 ساعة. ارجع لهذه الصفحة لاحقاً بنفس كود الطلب ورقم الموبايل لاستلام بيانات الدخول عند القبول.</div>';
+    var _at = v && v.createdAt && v.createdAt.toMillis ? v.createdAt.toMillis() : 0;
+    h += _at ? window._peRevBox(_at, 'vendor') : '<div style="' + note + ';background:rgba(201,168,76,.06);border:1px solid rgba(201,168,76,.25)">⏳ تتم مراجعة الطلبات خلال 24 ساعة. ارجع لهذه الصفحة لاحقاً بنفس كود الطلب ورقم الموبايل لاستلام بيانات الدخول عند القبول.</div>';
+    if (_at) setTimeout(function(){ window._peCD('pe-cd-rev', _at + window._peDAY, function(){ var e = document.getElementById('pe-cd-rev'); if (e && e.parentNode) e.parentNode.outerHTML = window._peOverdueBox(); }); }, 0);
   }
   out.innerHTML = h; out.style.display = 'block'; out.style.borderColor = cMap[st] || 'var(--border)';
+  if (_tEnd && c) window._peCD('pe-cd-tmp', _tEnd, function(){ var e = document.getElementById('pe-cd-tmp'); if (e && e.parentNode && e.parentNode.parentNode) e.parentNode.parentNode.outerHTML = window._peTmpExpiredBox(); });
 }
 function _vGoLogin(pid){
   showMainSection('login-section', document.getElementById('ntab-login'));
@@ -3294,6 +3307,19 @@ async function _vSetPass(newPass){
     await _fbDeleteDoc(_fbDoc(db, 'vendor_req', _vendor.docId));
   } catch(_vq) {}
 }
+// r45: كلمة السر المؤقتة منتهية (24 ساعة من ظهورها / 7 أيام من القبول) → لا دخول بها
+async function _vTmpCheck(){
+  var expired = false;
+  try {
+    var q = await _fbGetDoc(_fbDoc(db, 'vendor_req', _vendor.docId));
+    if (q.exists() && q.data().k) {
+      try { var d = await _fbGetDoc(_fbDoc(db, 'req_creds', q.data().k)); expired = !d.exists(); }
+      catch(e) { expired = !!(e && (e.code === 'permission-denied' || /permission/i.test(String(e.message || '')))); }
+    }
+  } catch(_q) {}
+  if (expired) { doVendorLogout(); showToast('⏰ انتهت صلاحية كلمة السر المؤقتة — اضغط «نسيت كلمة المرور» لطلب كلمة مرور جديدة', 'error'); return; }
+  _vForcePassBox();
+}
 function _vForcePassBox(){
   var o = _vBox('v-force-pass', '<div style="text-align:center;font-size:36px;line-height:1">🔐</div>'
     + '<div style="text-align:center;font-size:17px;font-weight:900;color:#E2C472;margin:8px 0 4px">اختر كلمة سر جديدة</div>'
@@ -3315,6 +3341,66 @@ function _vForcePassBox(){
     catch(e) { btn.disabled = false; btn.textContent = '💾 حفظ ومتابعة'; err('❌ تعذّر الحفظ: ' + e.message); }
   };
 }
+</script>
+<script>
+/* r45: عدّادات تنازلية محلية (بدون أي قراءات) — مهلة المراجعة 24 ساعة، ومهلة كلمة السر المؤقتة 24 ساعة */
+(function(){
+  var DAY = 86400000, timers = {};
+  function pad(n){ return (n < 10 ? '0' : '') + n; }
+  function fmt(ms){ ms = Math.max(0, ms); var s = Math.floor(ms / 1000); return pad(Math.floor(s / 3600)) + ':' + pad(Math.floor(s / 60) % 60) + ':' + pad(s % 60); }
+  window._peDAY = DAY;
+  window._peCD = function(id, endMs, onDone){
+    if (timers[id]) clearInterval(timers[id]);
+    function tick(){
+      var el = document.getElementById(id); if (!el) { clearInterval(timers[id]); delete timers[id]; return; }
+      var left = endMs - Date.now(); el.textContent = fmt(left);
+      if (left <= 0) { clearInterval(timers[id]); delete timers[id]; if (onDone) onDone(); }
+    }
+    tick(); timers[id] = setInterval(tick, 1000);
+  };
+  window._peDeadline = function(ms){
+    try { return new Date(ms).toLocaleString('ar-EG', { weekday:'long', day:'numeric', month:'long', hour:'numeric', minute:'2-digit' }); }
+    catch(e) { return new Date(ms).toLocaleString(); }
+  };
+  var clock = 'font-family:Rajdhani,monospace;font-size:32px;font-weight:900;letter-spacing:3px;direction:ltr;white-space:nowrap;margin:6px 0';
+  // مهلة المراجعة (طلب قيد المراجعة)
+  window._peRevBox = function(startMs, kind){
+    var end = startMs + DAY;
+    if (Date.now() >= end) return window._peOverdueBox();
+    return '<div style="margin-top:12px;padding:14px;border-radius:14px;background:rgba(201,168,76,.08);border:1.5px solid rgba(201,168,76,.55);text-align:center">'
+      + '<div style="font-size:15px;font-weight:900;color:#E2C472">⏳ تتم مراجعة طلبك خلال 24 ساعة</div>'
+      + '<div id="pe-cd-rev" style="' + clock + ';color:#E2C472">' + fmt(end - Date.now()) + '</div>'
+      + '<div style="font-size:12.5px;line-height:1.9;color:rgba(237,224,196,.85)">تابع حالة طلبك من «استعلام طلب» ب' + (kind === 'vendor' ? 'كود الطلب' : 'رقم المرجع') + ' ورقم الموبايل خلال هذه المدة.<br>📌 احتفظ ب' + (kind === 'vendor' ? 'كود الطلب' : 'رقم المرجع') + ' — بدونه لا يمكنك استلام بيانات الدخول.</div></div>';
+  };
+  window._peOverdueBox = function(){
+    return '<div style="margin-top:12px;padding:14px;border-radius:14px;background:rgba(100,180,255,.06);border:1.5px solid rgba(100,180,255,.4);text-align:right;font-size:12.5px;line-height:1.9;color:rgba(237,224,196,.85)">'
+      + '<div style="font-size:15px;font-weight:900;color:#9fd0ff;margin-bottom:4px">طلبك ما زال قيد المراجعة</div>'
+      + 'نعتذر عن التأخير، ستتم مراجعة طلبك في أقرب وقت. يمكنك التواصل مع الإدارة للاستفسار.'
+      + '<button type="button" onclick="window._peAdminWa()" style="display:block;width:100%;margin-top:10px;padding:10px;border-radius:12px;border:1px solid rgba(37,211,102,.45);background:rgba(37,211,102,.1);color:#5ee08f;font-family:Cairo,sans-serif;font-size:14px;font-weight:800;cursor:pointer">💬 تواصل مع الإدارة (واتساب)</button></div>';
+  };
+  // مهلة كلمة السر المؤقتة (تبدأ من أول ظهور)
+  window._peTmpBox = function(endMs, kind){
+    return '<div style="margin-top:12px;padding:14px;border-radius:14px;background:rgba(255,152,0,.08);border:1.5px solid rgba(255,183,77,.7);text-align:right">'
+      + '<div style="font-size:15px;font-weight:900;color:#ffcc80;text-align:center">⏰ تنبيه مهم: كلمة السر المؤقتة صالحة لمدة 24 ساعة فقط</div>'
+      + '<div style="text-align:center;font-size:12px;color:rgba(237,224,196,.7);margin-top:4px">متبقٍ على انتهاء الصلاحية</div>'
+      + '<div id="pe-cd-tmp" style="' + clock + ';color:#ffb74d;text-align:center">' + fmt(endMs - Date.now()) + '</div>'
+      + '<div style="font-size:12.5px;line-height:1.9;color:rgba(237,224,196,.88)">تنتهي صلاحيتها <b style="color:#ffcc80">' + window._peDeadline(endMs) + '</b>.<br>'
+      + '🔐 سجّل الدخول الآن واختر كلمة سر جديدة خاصة بك لتأمين ' + (kind === 'vendor' ? 'حساب متجرك' : 'حسابك') + '.<br>'
+      + '⚠️ بعد انتهاء المدة ستحتاج لطلب كلمة مرور جديدة من «نسيت كلمة المرور».</div></div>';
+  };
+  window._peTmpExpiredBox = function(){
+    return '<div style="margin-top:12px;padding:14px;border-radius:14px;background:rgba(255,107,107,.06);border:1.5px solid rgba(255,107,107,.4);text-align:right;font-size:12.5px;line-height:1.9;color:rgba(237,224,196,.85)">'
+      + '<div style="font-size:15px;font-weight:900;color:#ff8a80;margin-bottom:4px">⏰ انتهت صلاحية كلمة السر المؤقتة</div>'
+      + 'مرّت 24 ساعة على ظهورها دون تغييرها. اضغط «نسيت كلمة المرور» في صفحة الدخول لطلب كلمة مرور جديدة من الإدارة.</div>';
+  };
+  window._peAdminWa = async function(){
+    var n = ''; try { n = typeof window._getAdminWhats === 'function' ? await window._getAdminWhats() : ''; } catch(e) {}
+    n = String(n || '').replace(/\D/g, '');
+    if (n.length < 8) { window.alert('رقم واتساب الإدارة غير متاح حالياً — تواصل عبر جروب المجموعة'); return; }
+    if (n.charAt(0) === '0') n = '2' + n;
+    window.open('https://wa.me/' + n + '?text=' + encodeURIComponent('مرحباً، أستفسر عن حالة طلبي في Proton Egypt Official Group — مرّ أكثر من 24 ساعة وما زال قيد المراجعة.'), '_blank', 'noopener');
+  };
+})();
 </script>
 </body>
 </html>

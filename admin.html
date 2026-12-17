@@ -1485,12 +1485,12 @@ async function _fsAuthHeaders(){ await _ensureToken(); const ac=await _getAcHead
         const cid = c.id || c.docId;
         if(_okId(cid) && !want[cid]) { try { await _fsDelete('public_cards', cid); delete cardById[cid]; st.cardsDel++; } catch(e){ st.errors++; } }
       }
-      const RK = ['reqRef','mdoc','name','model','year','date','status','id'];
+      const RK = ['reqRef','mdoc','name','model','year','date','status','id','at'];
       const reqByRef = {}; reqs.forEach(function(r){ reqByRef[r.reqRef || r.docId] = r; });
       const memberDocs = {}; members.forEach(function(m){ memberDocs[m.docId] = m; });
       for (const m of members) {
         if(!_okId(m.reqRef)) continue;
-        const w = { reqRef:m.reqRef, mdoc:m.docId, name:_first(m.name), model:m.model||'', year:String(m.year||''), date:m.date||'', status:m.status||'pending', id:'' }; // r42.1: رقم العضوية لا يُكشف برقم المرجع وحده
+        const w = { reqRef:m.reqRef, mdoc:m.docId, name:_first(m.name), model:m.model||'', year:String(m.year||''), date:m.date||'', status:m.status||'pending', id:'', at:(function(){ var x=Date.parse(m.createdAt||''); return isNaN(x) ? ((reqByRef[m.reqRef] && reqByRef[m.reqRef].at) || '') : x; })() }; // r42.1: رقم العضوية لا يُكشف برقم المرجع وحده
         try { if(!reqByRef[m.reqRef] || !_same(reqByRef[m.reqRef], w, RK)) { await _fsSet('request_status', m.reqRef, w); reqByRef[m.reqRef] = Object.assign({ docId:m.reqRef }, w); st.reqs++; } } catch(e){ st.errors++; }
       }
       for (const r of reqs) {
@@ -2690,7 +2690,7 @@ function _approvedBox(m, kind){
       await _fsPatch('members',docId,Object.assign({ status:'active', id:newId }, _credOk ? { mustChange:true } : {}, _sub));
     } catch(_pe) { if (_credOk) { try { await _fsDelete('req_creds', _credKey); } catch(_d) {} } throw _pe; }
     if (_credOk) {
-      try { await _fsSet('request_status', _mPre.reqRef, { reqRef:_mPre.reqRef, mdoc:docId, name:String(_mPre.name||'').split(' ')[0], model:_mPre.model||'', year:String(_mPre.year||''), date:_mPre.date||'', status:'active', id:'' }); } catch(_rs) {}
+      try { await _fsSet('request_status', _mPre.reqRef, { reqRef:_mPre.reqRef, mdoc:docId, name:String(_mPre.name||'').split(' ')[0], model:_mPre.model||'', year:String(_mPre.year||''), date:_mPre.date||'', status:'active', id:'', at:(Date.parse(_mPre.createdAt||'')||'') }); } catch(_rs) {}
     }
     await logActivity('قبول عضو', newId, 'تم قبول العضو وتعيين رقم '+newId + window._subNote(_sub));
     try{
@@ -3105,7 +3105,7 @@ window.resetVendorPassword = async function(docId) {
     const pass = generatePassword();
     const passHash = await hashPass(pass);
     await _setSecret('vendor', docId, passHash);
-    await _fsPatch('vendors',docId,{ resetRequest:false });
+    await _fsPatch('vendors',docId,{ resetRequest:false, mustChange:false });
     showToast('🔑 تم توليد الباسورد الجديد','success');
     sendVendorWA({...vBefore, password:pass}, true); // WA: plain text مرة واحدة فقط
     await logActivity('Reset باسورد تاجر', vBefore.id, 'تم إعادة تعيين كلمة المرور');
@@ -3124,7 +3124,7 @@ window.approveReset = async function(docId) {
     const pass = generatePassword();
     const passHash = await hashPass(pass);
     await _setSecret('vendor', docId, passHash);
-    await _fsPatch('vendors',docId,{ resetRequest:false });
+    await _fsPatch('vendors',docId,{ resetRequest:false, mustChange:false });
     showToast('✅ تم إرسال الباسورد الجديد','success');
     sendVendorWA({...vBefore, password:pass}, true);
     await loadAll();
@@ -5360,7 +5360,7 @@ window.resetMemberPassword = async function(docId) {
       const newPass = generatePassword();
       const newHash = await hashPass(newPass);
       await _setSecret('member', docId, newHash);
-      await _fsPatch('members',docId, { passwordResetRequest: false });
+      await _fsPatch('members',docId, { passwordResetRequest: false, mustChange: false }); // r45: كلمة مرور من الإدارة تُلغي قفل كلمة السر المؤقتة المنتهية
       await logActivity('Reset باسورد', mData.id||docId, 'تم Reset باسورد العضو وإرسال الباسورد الجديد');
       try {
         await _fsCreate('notifications',{
@@ -6434,7 +6434,7 @@ textarea.pl-pay{min-height:90px}
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r44.2 · 2026-12-17</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r45 · 2026-12-17</div>
         </div>
 
         <div class="dv-sec">
@@ -8069,7 +8069,7 @@ window.loadStatistics = async function() {
 const FIRESTORE_RULES_TEMPLATE = `rules_version = '2';
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r44, 2026-12-17)
+// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r45, 2026-12-17)
 // مجانية بالكامل (خطة Spark): لا Cloud Functions ولا أي خدمة مدفوعة.
 //
 // الفكرة:
@@ -8957,7 +8957,8 @@ service cloud.firestore {
       allow list, update, delete: if isAdmin() || isStaff();
       allow create: if isAdmin() || isStaff()
         || (signedIn()
-            && request.resource.data.keys().hasOnly(['reqRef', 'mdoc', 'name', 'model', 'year', 'date', 'status', 'id'])
+            && request.resource.data.keys().hasOnly(['reqRef', 'mdoc', 'name', 'model', 'year', 'date', 'status', 'id', 'at'])
+            && (!('at' in request.resource.data) || request.resource.data.at is int)
             && request.resource.data.reqRef == ref
             && request.resource.data.status == 'pending'
             && request.resource.data.id == ''
@@ -8999,8 +9000,14 @@ service cloud.firestore {
 
     // r42: بيانات الدخول المؤقتة بعد القبول — مفتاح المستند بصمة (رقم المرجع + الموبايل)
     match /req_creds/{key} {
-      allow get: if signedIn() && resource.data.exp > request.time;
-      allow list, create, update: if isAdmin() || isStaff();
+      // r45: تُعرض حتى 7 أيام من القبول، ومن أول ظهور (seen) تبقى صالحة 24 ساعة فقط
+      allow get: if signedIn() && resource.data.exp > request.time
+        && (!('seen' in resource.data) || resource.data.seen + duration.value(24, 'h') > request.time);
+      allow list, create: if isAdmin() || isStaff();
+      allow update: if isAdmin() || isStaff()
+        || (signedIn() && !('seen' in resource.data) && resource.data.exp > request.time
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seen'])
+            && request.resource.data.seen == request.time);
       allow delete: if isAdmin() || isStaff()
         || (isMember() && resource.data.get('mdoc', '') == mSess().docId)
         || (isVendor() && resource.data.get('vdoc', '') == vSess().docId);

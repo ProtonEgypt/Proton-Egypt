@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- build r44.1 · pe-portal -->
+<!-- build r45 · pe-portal -->
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8">
@@ -288,7 +288,7 @@ window.submitApplication=async function(){
       for(let _t=0;_t<2;_t++){ try{ await setDoc(doc(db,'member_private',_mRef.id),{licenseData:licenseData,createdAt:serverTimestamp()}); break; }catch(_pe){} }
     }
     if(_v3){
-      try{ await setDoc(doc(db,'request_status',reqRef),{reqRef:reqRef,mdoc:_mRef.id,name:_firstName(name),model:model,year:String(year),date:_mData.date,status:'pending',id:''}); }catch(_rs){}
+      try{ await setDoc(doc(db,'request_status',reqRef),{at:Date.now(),reqRef:reqRef,mdoc:_mRef.id,name:_firstName(name),model:model,year:String(year),date:_mData.date,status:'pending',id:''}); }catch(_rs){}
     }
     showSuccess(name,reqRef);
     try{sendNotification("admin","👤 طلب عضوية جديد","الاسم: "+name+" | "+model+" "+year,{type:"member_request",reqRef:reqRef});}catch(ne){}
@@ -297,6 +297,7 @@ window.submitApplication=async function(){
 };
 
 function showSuccess(name,reqRef){
+  try { var _rb=document.getElementById('succ-rev'); if(!_rb){ _rb=document.createElement('div'); _rb.id='succ-rev'; var _rf=document.getElementById('success-ref'); _rf.parentNode.insertBefore(_rb,_rf.nextSibling); } _rb.innerHTML=window._peRevBox(Date.now(),'member'); window._peCD('pe-cd-rev', Date.now()+window._peDAY); } catch(_cd) {}
   document.getElementById('form-section').style.display='none';
   document.getElementById('success-section').style.display='block';
   document.getElementById('success-name').textContent=name;
@@ -323,7 +324,7 @@ window.checkStatus=async function(){
     // r42: بيانات الدخول بعد القبول — المستند مفتاحه بصمة (رقم المرجع + الموبايل) فلا يصل إليه إلا صاحب الطلب
     const _ph=_arDig(document.getElementById('inquiry-phone').value||'').replace(/\D/g,'');
     let creds=null;
-    if(ref.indexOf('REQ-')===0 && _ph.length>=8){ for(const _n of (_ph.length>=9?[8,9]:[8])){ try{ const _cd=await getDoc(doc(db,'req_creds',await window._credKey(ref,_ph,_n))); if(_cd.exists()){ creds=_cd.data(); break; } }catch(_ce){} } }
+    if(ref.indexOf('REQ-')===0 && _ph.length>=8){ for(const _n of (_ph.length>=9?[8,9]:[8])){ try{ const _cd=await getDoc(doc(db,'req_creds',await window._credKey(ref,_ph,_n))); if(_cd.exists()){ creds=_cd.data(); window._inqKey=await window._credKey(ref,_ph,_n); break; } }catch(_ce){} } }
     if(creds && (!found || found.status==='pending')) found=Object.assign({},found||{},{status:'active',id:creds.pid,name:(found&&found.name)||creds.name||''});
     document.getElementById('inquiry-loading').style.display='none';
     if(!found){showInquiryError('لم يتم العثور على هذا الرقم');return;}
@@ -355,26 +356,34 @@ window._renderInqCreds = function(found, creds, ref, ph){
   var val = 'font-family:Rajdhani,monospace;font-size:20px;font-weight:900;color:#E2C472;letter-spacing:2px;direction:ltr';
   var cbtn = 'flex-shrink:0;background:rgba(201,168,76,.15);border:1px solid rgba(201,168,76,.45);color:#E2C472;border-radius:8px;padding:6px 10px;font-family:Cairo,sans-serif;font-size:12px;font-weight:800;cursor:pointer';
   var h = '';
+  var _tEnd = 0;
   if (found.status === 'active' && creds) {
+    if (creds.seen && creds.seen.toMillis) _tEnd = creds.seen.toMillis() + window._peDAY;
+    else { _tEnd = Date.now() + window._peDAY; if (window._inqKey) { updateDoc(doc(db,'req_creds',window._inqKey), { seen: serverTimestamp() }).catch(function(){}); } }
+    if (_tEnd <= Date.now()) { box.innerHTML = window._peTmpExpiredBox(); box.style.display = 'block'; return; }
     h = '<div style="margin-top:12px;padding:14px;border-radius:14px;background:linear-gradient(135deg,rgba(0,200,100,.12),rgba(201,168,76,.08));border:1px solid rgba(0,200,100,.4);text-align:center">'
       + '<div style="font-size:34px;line-height:1">🎉</div><div style="font-size:17px;font-weight:900;color:#7ef0b0;margin:6px 0">مبروك! تم قبول عضويتك</div>'
       + '<div style="font-size:12.5px;color:var(--text-muted);line-height:1.8">مرحباً بك في Proton Egypt Official Group. هذه بيانات دخولك:</div>'
       + '<div style="' + row + '"><div style="text-align:right"><div style="font-size:11px;color:var(--text-muted)">رقم العضوية</div><div style="' + val + '">' + E(creds.pid) + '</div></div><button type="button" style="' + cbtn + '" onclick="window._inqCopy(\'' + E(creds.pid) + '\')">📋 نسخ</button></div>'
       + '<div style="' + row + '"><div style="text-align:right"><div style="font-size:11px;color:var(--text-muted)">كلمة السر المؤقتة</div><div style="' + val + '">' + E(creds.tmp) + '</div></div><button type="button" style="' + cbtn + '" onclick="window._inqCopy(\'' + E(creds.tmp) + '\')">📋 نسخ</button></div>'
-      + '<div style="font-size:12px;color:#ffcc80;line-height:1.8;margin-top:10px;text-align:right">🔐 عند أول دخول سيُطلب منك اختيار كلمة سر جديدة خاصة بك — وبعدها لن تظهر هذه البيانات هنا مرة أخرى.<br>⏳ كلمة السر المؤقتة صالحة 7 أيام من تاريخ القبول.</div>'
+      + window._peTmpBox(_tEnd, 'member')
+      + '<div style="font-size:12px;color:var(--text-muted);line-height:1.8;margin-top:8px;text-align:right">بعد تغيير كلمة السر لن تظهر هذه البيانات هنا مرة أخرى.</div>'
       + '<button type="button" class="submit-btn" style="margin-top:10px" onclick="window._inqGoLogin(\'' + E(creds.pid) + '\')">🔑 الدخول إلى حسابي</button></div>';
   } else if (found.status === 'active') {
     h = '<div style="margin-top:12px;padding:12px;border-radius:12px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.12);font-size:12.5px;line-height:1.9;color:var(--text-muted);text-align:right">'
       + (ph && ph.length >= 8
-          ? '🔐 بيانات الدخول المؤقتة غير متاحة: إمّا أنك دخلت حسابك وغيّرت كلمة السر بالفعل، أو انتهت صلاحيتها (7 أيام)، أو أن رقم الموبايل لا يطابق الرقم المسجّل.<br>إذا لم تستطع الدخول اضغط «نسيت كلمة المرور» في صفحة الدخول أو تواصل مع الأدمن.'
+          ? '🔐 بيانات الدخول المؤقتة غير متاحة: إمّا أنك دخلت حسابك وغيّرت كلمة السر بالفعل، أو انتهت صلاحيتها (24 ساعة من ظهورها)، أو أن رقم الموبايل لا يطابق الرقم المسجّل.<br>إذا لم تستطع الدخول اضغط «نسيت كلمة المرور» في صفحة الدخول أو تواصل مع الأدمن.'
           : (ph ? '📱 رقم الموبايل غير مكتمل — اكتبه كاملاً كما سجّلت به (بكود الدولة أو بدونه) ثم اضغط «استعلام».' : '📱 أدخل رقم الموبايل الذي سجّلت به ثم اضغط «استعلام» لعرض رقم العضوية وبيانات الدخول.'))
       + '</div>';
   } else if (found.status === 'rejected') {
     h = '<div style="margin-top:12px;padding:12px;border-radius:12px;background:rgba(255,107,107,.06);border:1px solid rgba(255,107,107,.3);font-size:12.5px;line-height:1.9;color:var(--text-muted);text-align:right">نأسف، لم تتم الموافقة على الطلب. للاستفسار تواصل مع الإدارة.</div>';
   } else if (found.status === 'pending') {
+    var _at = parseInt(found.at, 10);
+    if (_at > 0) { box.innerHTML = window._peRevBox(_at, 'member'); box.style.display = 'block'; window._peCD('pe-cd-rev', _at + window._peDAY, function(){ box.innerHTML = window._peOverdueBox(); }); return; }
     h = '<div style="margin-top:12px;padding:12px;border-radius:12px;background:rgba(201,168,76,.06);border:1px solid rgba(201,168,76,.25);font-size:12.5px;line-height:1.9;color:var(--text-muted);text-align:right">⏳ تتم مراجعة الطلبات خلال 24 ساعة. ارجع لهذه الصفحة لاحقاً بنفس رقم المرجع ورقم الموبايل لاستلام بيانات الدخول عند القبول.</div>';
   }
   box.innerHTML = h; box.style.display = h ? 'block' : 'none';
+  if (_tEnd) window._peCD('pe-cd-tmp', _tEnd, function(){ box.innerHTML = window._peTmpExpiredBox(); });
 };
 window._inqCopy = function(v){ try { navigator.clipboard.writeText(v); } catch(e) {} if (window.showToast) window.showToast('📋 تم النسخ', 'success'); };
 window._inqGoLogin = function(pid){
@@ -1054,7 +1063,16 @@ window.openMemberDashboard = async function(fromLogin) {
   if (!m) return;
   // r14: موافقة القواعد والتعليمات (تشمل الخصوصية) — تُطلب أول مرة وعند كل نسخة جديدة
   if (fromLogin && await window._memberTermsGate()) return;
-  if (m.mustChange) { window._forcePassBox(); return; }
+  if (m.mustChange) {
+    // r45: كلمة السر المؤقتة انتهت (24 ساعة من ظهورها أو 7 أيام من القبول) → لا دخول بها
+    var _exp = false;
+    if (m.reqRef && m.phone) {
+      _exp = true;
+      for (const _n of [8, 9]) { try { const _d = await getDoc(doc(db,'req_creds', await window._credKey(m.reqRef, m.phone, _n))); if (_d.exists()) { _exp = false; break; } } catch(_e) { if (!_isPermErr(_e)) { _exp = false; break; } } }
+    }
+    if (_exp) { try { window.doMemberLogout(); } catch(_lo) {} window.showToast && window.showToast('⏰ انتهت صلاحية كلمة السر المؤقتة — اضغط «نسيت كلمة المرور» لطلب كلمة مرور جديدة', 'error'); return; }
+    window._forcePassBox(); return;
+  }
   try { window._MPS.set('pid', String(m.id || '')); window._MPS.set('uid', (window._fbUid && window._fbUid()) || ''); } catch(_ps) {} // r20.2: بقاء الجلسة بعد إعادة التحميل
   startMemberInactivityWatcher();
   // r21.3: حساب مختلف عن آخر حساب فُتحت له اللوحة → مسح بيانات العرض السابقة والبدء من «العروض»
@@ -2262,7 +2280,7 @@ window._peFit = function(src, sides, max){
       <div style="font-size:21px;font-weight:900;color:white;margin-bottom:8px">تم إرسال طلبك!</div>
       <div style="color:var(--text-muted);font-size:14px;line-height:1.8;margin-bottom:10px">مرحباً <strong id="success-name" style="color:white"></strong>! رقم المرجع:</div>
       <div class="ref-box" id="success-ref"></div>
-      <div class="notice-box">📌 <b>احتفظ برقم المرجع</b> — صوّره أو انسخه الآن<br>⏳ تتم مراجعة الطلب خلال 24 ساعة<br>🔍 تابع طلبك من تبويب «استعلام طلب» برقم المرجع + رقم الموبايل الذي سجّلت به<br>🎉 عند القبول يظهر لك هناك رقم العضوية وكلمة سر مؤقتة للدخول</div>
+      <div class="notice-box">📌 <b>احتفظ برقم المرجع</b> — صوّره أو انسخه الآن<br>🔍 تابع طلبك من تبويب «استعلام طلب» برقم المرجع + رقم الموبايل الذي سجّلت به<br>🎉 عند القبول يظهر لك هناك رقم العضوية وكلمة سر مؤقتة للدخول</div>
       <button type="button" class="submit-btn" style="margin:8px 0" onclick="(function(){var r=document.getElementById('success-ref').textContent;try{navigator.clipboard.writeText(r);}catch(e){}window.showToast&&window.showToast('📋 تم نسخ رقم المرجع','success');})()">📋 نسخ رقم المرجع</button>
       <a class="wa-btn" id="whatsapp-share-btn" href="#" target="_blank" rel="noopener noreferrer"><span style="font-size:20px">💬</span> شارك عبر WhatsApp</a>
       <br><span class="back-link" onclick="location.reload()">← تقديم طلب جديد</span>
@@ -5700,6 +5718,66 @@ window._pmFillMethods = function(sel, list){
     return ov;
   };
 
+})();
+</script>
+<script>
+/* r45: عدّادات تنازلية محلية (بدون أي قراءات) — مهلة المراجعة 24 ساعة، ومهلة كلمة السر المؤقتة 24 ساعة */
+(function(){
+  var DAY = 86400000, timers = {};
+  function pad(n){ return (n < 10 ? '0' : '') + n; }
+  function fmt(ms){ ms = Math.max(0, ms); var s = Math.floor(ms / 1000); return pad(Math.floor(s / 3600)) + ':' + pad(Math.floor(s / 60) % 60) + ':' + pad(s % 60); }
+  window._peDAY = DAY;
+  window._peCD = function(id, endMs, onDone){
+    if (timers[id]) clearInterval(timers[id]);
+    function tick(){
+      var el = document.getElementById(id); if (!el) { clearInterval(timers[id]); delete timers[id]; return; }
+      var left = endMs - Date.now(); el.textContent = fmt(left);
+      if (left <= 0) { clearInterval(timers[id]); delete timers[id]; if (onDone) onDone(); }
+    }
+    tick(); timers[id] = setInterval(tick, 1000);
+  };
+  window._peDeadline = function(ms){
+    try { return new Date(ms).toLocaleString('ar-EG', { weekday:'long', day:'numeric', month:'long', hour:'numeric', minute:'2-digit' }); }
+    catch(e) { return new Date(ms).toLocaleString(); }
+  };
+  var clock = 'font-family:Rajdhani,monospace;font-size:32px;font-weight:900;letter-spacing:3px;direction:ltr;white-space:nowrap;margin:6px 0';
+  // مهلة المراجعة (طلب قيد المراجعة)
+  window._peRevBox = function(startMs, kind){
+    var end = startMs + DAY;
+    if (Date.now() >= end) return window._peOverdueBox();
+    return '<div style="margin-top:12px;padding:14px;border-radius:14px;background:rgba(201,168,76,.08);border:1.5px solid rgba(201,168,76,.55);text-align:center">'
+      + '<div style="font-size:15px;font-weight:900;color:#E2C472">⏳ تتم مراجعة طلبك خلال 24 ساعة</div>'
+      + '<div id="pe-cd-rev" style="' + clock + ';color:#E2C472">' + fmt(end - Date.now()) + '</div>'
+      + '<div style="font-size:12.5px;line-height:1.9;color:rgba(237,224,196,.85)">تابع حالة طلبك من «استعلام طلب» ب' + (kind === 'vendor' ? 'كود الطلب' : 'رقم المرجع') + ' ورقم الموبايل خلال هذه المدة.<br>📌 احتفظ ب' + (kind === 'vendor' ? 'كود الطلب' : 'رقم المرجع') + ' — بدونه لا يمكنك استلام بيانات الدخول.</div></div>';
+  };
+  window._peOverdueBox = function(){
+    return '<div style="margin-top:12px;padding:14px;border-radius:14px;background:rgba(100,180,255,.06);border:1.5px solid rgba(100,180,255,.4);text-align:right;font-size:12.5px;line-height:1.9;color:rgba(237,224,196,.85)">'
+      + '<div style="font-size:15px;font-weight:900;color:#9fd0ff;margin-bottom:4px">طلبك ما زال قيد المراجعة</div>'
+      + 'نعتذر عن التأخير، ستتم مراجعة طلبك في أقرب وقت. يمكنك التواصل مع الإدارة للاستفسار.'
+      + '<button type="button" onclick="window._peAdminWa()" style="display:block;width:100%;margin-top:10px;padding:10px;border-radius:12px;border:1px solid rgba(37,211,102,.45);background:rgba(37,211,102,.1);color:#5ee08f;font-family:Cairo,sans-serif;font-size:14px;font-weight:800;cursor:pointer">💬 تواصل مع الإدارة (واتساب)</button></div>';
+  };
+  // مهلة كلمة السر المؤقتة (تبدأ من أول ظهور)
+  window._peTmpBox = function(endMs, kind){
+    return '<div style="margin-top:12px;padding:14px;border-radius:14px;background:rgba(255,152,0,.08);border:1.5px solid rgba(255,183,77,.7);text-align:right">'
+      + '<div style="font-size:15px;font-weight:900;color:#ffcc80;text-align:center">⏰ تنبيه مهم: كلمة السر المؤقتة صالحة لمدة 24 ساعة فقط</div>'
+      + '<div style="text-align:center;font-size:12px;color:rgba(237,224,196,.7);margin-top:4px">متبقٍ على انتهاء الصلاحية</div>'
+      + '<div id="pe-cd-tmp" style="' + clock + ';color:#ffb74d;text-align:center">' + fmt(endMs - Date.now()) + '</div>'
+      + '<div style="font-size:12.5px;line-height:1.9;color:rgba(237,224,196,.88)">تنتهي صلاحيتها <b style="color:#ffcc80">' + window._peDeadline(endMs) + '</b>.<br>'
+      + '🔐 سجّل الدخول الآن واختر كلمة سر جديدة خاصة بك لتأمين ' + (kind === 'vendor' ? 'حساب متجرك' : 'حسابك') + '.<br>'
+      + '⚠️ بعد انتهاء المدة ستحتاج لطلب كلمة مرور جديدة من «نسيت كلمة المرور».</div></div>';
+  };
+  window._peTmpExpiredBox = function(){
+    return '<div style="margin-top:12px;padding:14px;border-radius:14px;background:rgba(255,107,107,.06);border:1.5px solid rgba(255,107,107,.4);text-align:right;font-size:12.5px;line-height:1.9;color:rgba(237,224,196,.85)">'
+      + '<div style="font-size:15px;font-weight:900;color:#ff8a80;margin-bottom:4px">⏰ انتهت صلاحية كلمة السر المؤقتة</div>'
+      + 'مرّت 24 ساعة على ظهورها دون تغييرها. اضغط «نسيت كلمة المرور» في صفحة الدخول لطلب كلمة مرور جديدة من الإدارة.</div>';
+  };
+  window._peAdminWa = async function(){
+    var n = ''; try { n = typeof window._getAdminWhats === 'function' ? await window._getAdminWhats() : ''; } catch(e) {}
+    n = String(n || '').replace(/\D/g, '');
+    if (n.length < 8) { window.alert('رقم واتساب الإدارة غير متاح حالياً — تواصل عبر جروب المجموعة'); return; }
+    if (n.charAt(0) === '0') n = '2' + n;
+    window.open('https://wa.me/' + n + '?text=' + encodeURIComponent('مرحباً، أستفسر عن حالة طلبي في Proton Egypt Official Group — مرّ أكثر من 24 ساعة وما زال قيد المراجعة.'), '_blank', 'noopener');
+  };
 })();
 </script>
 </body>
