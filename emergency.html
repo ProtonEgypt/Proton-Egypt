@@ -65,6 +65,20 @@ body{background:#0A0A10;color:#fff;font-family:'Cairo',sans-serif;min-height:100
 .place-card{background:linear-gradient(155deg,rgba(15,12,8,0.98),rgba(10,9,6,0.99));border:1px solid rgba(201,168,76,0.1);border-radius:14px;padding:14px;margin-bottom:10px;display:flex;align-items:center;gap:12px;cursor:pointer;transition:transform 0.15s;}
 .place-card:active{transform:scale(0.97);border-color:rgba(201,168,76,0.3);}
 .place-icon{width:44px;height:44px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:22px;flex-shrink:0;background:linear-gradient(135deg,rgba(201,168,76,0.2),rgba(201,168,76,0.05));border:1px solid rgba(201,168,76,0.2);}
+.place-icon.wa{background:linear-gradient(135deg,#25D366,#128C7E);border:1px solid rgba(37,211,102,.6);box-shadow:0 0 14px rgba(37,211,102,.35);}
+.place-icon.wa svg{width:26px;height:26px;display:block}
+.place-icon.pin{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);}
+.place-card.pc2{cursor:default;padding:12px 12px}
+.place-card.pc2:active{transform:none}
+.pc-btn{display:flex;flex-direction:column;align-items:center;gap:4px;flex-shrink:0;background:none;border:none;padding:0;font-family:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.pc-btn:active{transform:scale(.92)}
+.pc-off{cursor:default;opacity:.7}
+.pc-off:active{transform:none}
+.pc-lbl{font-size:9.5px;font-weight:800;color:rgba(255,255,255,.4);font-family:'Cairo',sans-serif;white-space:nowrap}
+.pc-locbox{min-width:58px;height:44px;padding:0 8px;border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;background:linear-gradient(135deg,rgba(201,168,76,.2),rgba(201,168,76,.06));border:1px solid rgba(201,168,76,.45);font-family:'Rajdhani',sans-serif;font-weight:700;color:#C9A84C}
+.pc-locbox.off{background:rgba(255,255,255,.03);border-color:rgba(255,255,255,.08)}
+.pc-locbox .place-dist-num{font-size:16px;line-height:1.05}
+.wa-tag{display:inline-flex;align-items:center;gap:3px;margin-top:4px;font-size:10px;font-weight:800;color:#25D366;}
 .place-info{flex:1;min-width:0;}
 .place-name{font-size:13px;font-weight:700;color:#DDD5C8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .place-addr{font-size:10px;color:rgba(255,255,255,0.4);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
@@ -392,15 +406,20 @@ function _emVendors(){
   return _emVendorsP;
 }
 function _emCard(v, dist){
-  var act = v.phone ? ('window.open(\'https://wa.me/' + fmtPhone(v.phone) + '\',\'_blank\')') : (v.lat ? 'openMap(' + v.lat + ',' + v.lng + ')' : '');
+  // r58.2: زران منفصلان — أيقونة واتساب تفتح المحادثة، والمسافة تفتح الموقع على الخريطة
   var d = dist != null ? fmtDist(dist) : null;
-  var sub = [v.area, v.cat].filter(Boolean).join(' · ') || 'اضغط للتواصل';
-  return '<div class="place-card"' + (act ? ' onclick="' + act.replace(/"/g, "'") + '"' : '') + '>'
-    + '<div class="place-icon">🔧</div>'
+  var sub = [v.area, v.cat].filter(Boolean).join(' · ');
+  var wa = v.phone ? ('window.open(\'https://wa.me/' + fmtPhone(v.phone) + '\',\'_blank\')') : '';
+  var mp = v.lat ? ('openMap(' + v.lat + ',' + v.lng + ')') : '';
+  return '<div class="place-card pc2">'
+    + (wa ? '<button type="button" class="pc-btn pc-wa" onclick="' + wa + '" aria-label="تواصل عبر واتساب"><span class="place-icon wa"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="#fff" d="M16 3.2C8.9 3.2 3.2 8.9 3.2 16c0 2.3.6 4.5 1.7 6.4L3.1 28.9l6.7-1.8c1.9 1 4 1.6 6.2 1.6 7.1 0 12.8-5.7 12.8-12.8S23.1 3.2 16 3.2zm0 23.3c-2 0-3.9-.5-5.6-1.5l-.4-.2-4 1 1.1-3.9-.3-.4c-1.1-1.7-1.7-3.6-1.7-5.6 0-5.8 4.7-10.5 10.5-10.5S26.5 10.2 26.5 16 21.8 26.5 16 26.5zm5.8-7.9c-.3-.2-1.9-.9-2.2-1-.3-.1-.5-.2-.7.2-.2.3-.8 1-1 1.2-.2.2-.4.2-.7.1-.3-.2-1.4-.5-2.6-1.6-1-.9-1.6-1.9-1.8-2.2-.2-.3 0-.5.1-.7l.5-.6c.2-.2.2-.4.3-.6.1-.2 0-.4 0-.6l-1-2.4c-.3-.6-.5-.5-.7-.5h-.6c-.2 0-.6.1-.9.4-.3.3-1.2 1.2-1.2 2.9s1.2 3.4 1.4 3.6c.2.2 2.4 3.7 5.9 5.2.8.4 1.5.6 2 .7.8.3 1.6.2 2.2.1.7-.1 1.9-.8 2.2-1.6.3-.8.3-1.4.2-1.6-.1-.1-.3-.2-.6-.3z"/></svg></span><span class="pc-lbl" style="color:#25D366">واتساب</span></button>'
+          : '<div class="pc-btn pc-off"><span class="place-icon pin">🔧</span><span class="pc-lbl">لا يوجد رقم</span></div>')
     + '<div class="place-info"><div class="place-name">' + esc(v.name) + '</div>'
-    + '<div class="place-addr">' + esc(sub) + '</div></div>'
-    + (d ? '<div class="place-dist"><span class="place-dist-num">' + d.num + '</span><span class="place-dist-unit">' + d.unit + '</span></div>'
-         : '<div class="place-dist"><span style="font-size:10px;color:rgba(255,255,255,0.35);white-space:nowrap">' + (v.lat ? '—' : 'بدون موقع') + '</span></div>')
+    + (sub ? '<div class="place-addr">' + esc(sub) + '</div>' : '') + '</div>'
+    + (mp ? '<button type="button" class="pc-btn pc-loc" onclick="' + mp + '" aria-label="فتح الموقع على الخريطة">'
+            + '<span class="pc-locbox">' + (d ? '<span class="place-dist-num">' + d.num + '</span><span class="place-dist-unit">' + d.unit + '</span>' : '<span style="font-size:18px;line-height:1">📍</span>') + '</span>'
+            + '<span class="pc-lbl" style="color:#E2C472">📍 الموقع</span></button>'
+          : '<div class="pc-btn pc-off"><span class="pc-locbox off"><span style="font-size:10px;color:rgba(255,255,255,.35);white-space:nowrap">بدون موقع</span></span><span class="pc-lbl">&nbsp;</span></div>')
     + '</div>';
 }
 var _emHadLoc = false;
