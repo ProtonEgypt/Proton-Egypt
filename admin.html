@@ -2649,7 +2649,43 @@ window.viewRequest = function(docId) {
       .status{font-size:10px;color:#27ae60;background:rgba(39,174,96,0.15);border:1px solid rgba(39,174,96,0.3);border-radius:6px;padding:3px 10px;letter-spacing:1px}
       @media print{body{background:white}.card{box-shadow:none;border-color:#C9A84C}}
       .lic-wrap{margin-top:4px}.lic-img{width:100%;max-height:120px;object-fit:cover;border-radius:8px;border:1px solid rgba(201,168,76,0.4);margin-top:6px}
-    </style></head><body>
+    </style><style>
+/* r55: القسم الترفيهي */
+.fn-sws{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+.fn-sw{display:flex;align-items:center;gap:10px;padding:12px;border-radius:16px;cursor:pointer;font-family:Cairo,sans-serif;text-align:right;border:1.5px solid;transition:.2s}
+.fn-sw:disabled{cursor:default;opacity:.9}
+.fn-sw.on{background:rgba(46,204,113,.12);border-color:rgba(46,204,113,.6);color:#bff5d6}.fn-sw.off{background:rgba(255,90,79,.1);border-color:rgba(255,90,79,.55);color:#ffc2bc}
+.fn-sw-ic{font-size:26px}.fn-sw-tx{flex:1;min-width:0}.fn-sw-tx b{display:block;font-size:13.5px;color:#fff}.fn-sw-tx small{display:block;font-size:11px;font-weight:800}
+.fn-sw-k{width:40px;height:22px;border-radius:12px;position:relative;flex-shrink:0}.fn-sw.on .fn-sw-k{background:#2ecc71}.fn-sw.off .fn-sw-k{background:#ff5a4f}
+.fn-sw-k:after{content:"";position:absolute;top:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:.2s}.fn-sw.on .fn-sw-k:after{left:3px}.fn-sw.off .fn-sw-k:after{right:3px}
+.fn-ac{border:1px solid rgba(201,168,76,.25);border-radius:16px;padding:12px;margin-bottom:12px;background:rgba(255,255,255,.02)}.fn-ac.act{border-color:rgba(46,204,113,.45);box-shadow:0 0 0 1px rgba(46,204,113,.15)}
+.fn-ac-h{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}.fn-ac-t{font-size:15px;font-weight:900;color:#fff}.fn-ac-s{font-size:12px;color:#aaa;margin-top:3px;line-height:1.6}
+.fn-tg{flex-shrink:0;border:none;border-radius:12px;padding:8px 12px;font-family:Cairo,sans-serif;font-weight:900;font-size:12.5px;cursor:pointer;color:#fff}.fn-tg.on{background:#1f9e55}.fn-tg.off{background:#c93b31}
+.fn-ac-k{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}.fn-ac-k div{background:rgba(0,0,0,.25);border-radius:12px;padding:8px;text-align:center}.fn-ac-k b{display:block;font-size:18px;color:#E2C472}.fn-ac-k span{font-size:11px;color:#aaa}
+.fn-ac-b{display:flex;flex-wrap:wrap;gap:6px}.fn-ac-b .btn{flex:1;min-width:90px}
+.fn-mo{position:fixed;inset:0;z-index:99990;background:rgba(0,0,0,.82);display:flex;align-items:center;justify-content:center;padding:14px;direction:rtl}
+.fn-mo-b{width:100%;max-width:440px;max-height:94vh;overflow:auto;background:linear-gradient(170deg,#1b160c,#0f0c07);border:1px solid rgba(201,168,76,.45);border-radius:18px;padding:16px;color:#EDE0C4;font-family:Cairo,sans-serif}
+.fn-mo-t{font-size:16px;font-weight:900;color:#fff;margin-bottom:10px}.fn-mo-n{text-align:center;font-size:13px;margin-top:8px}.fn-mo-n b{color:#F0D78C}
+.fn-mo-b label{display:block;font-size:12px;font-weight:800;color:#E2C472;margin:10px 0 4px}
+.fn-mo-b input,.fn-mo-b textarea,.fn-mo-b select{width:100%;box-sizing:border-box;padding:10px;border-radius:12px;border:1px solid rgba(201,168,76,.3);background:#0e0e12;color:#fff;font-family:Cairo,sans-serif;font-size:13.5px}
+.fn-mo-a{display:flex;gap:8px;margin-top:14px}.fn-mo-a .btn{flex:1;padding:11px}
+.fn-mo-b details{margin-top:8px;border:1px solid rgba(255,255,255,.08);border-radius:12px;padding:8px 10px}.fn-mo-b summary{cursor:pointer;font-weight:900;color:#E2C472}
+.fn-li{display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px dashed rgba(255,255,255,.08);font-size:13px}.fn-li b{color:#F0D78C;font-family:monospace}
+.fn-wheel{position:relative;width:min(300px,80vw);margin:16px auto 8px}.fn-wheel svg{width:100%;height:auto;display:block;filter:drop-shadow(0 8px 24px rgba(0,0,0,.5))}
+.fn-ptr{position:absolute;top:-14px;left:50%;transform:translateX(-50%);z-index:2;font-size:28px;color:#ff5a4f;text-shadow:0 2px 6px rgba(0,0,0,.6)}
+.fn-win{margin-top:10px;padding:14px;border-radius:16px;text-align:center;background:radial-gradient(120% 80% at 50% 0,rgba(240,215,140,.25),rgba(201,168,76,.05));border:1.5px solid #C9A84C}
+.fn-win-l{font-size:12px;font-weight:800;color:#E2C472}.fn-win-n{font-size:22px;font-weight:900;color:#fff}.fn-win-p{font-family:monospace;font-size:16px;color:#F0D78C}.fn-win-m{font-size:11.5px;color:#aaa;margin-top:6px}
+.fn-pop{animation:fnPop .6s cubic-bezier(.2,1.6,.4,1)}@keyframes fnPop{from{transform:scale(.6);opacity:0}to{transform:none;opacity:1}}
+.fn-conf{position:fixed;inset:0;pointer-events:none;z-index:999999;overflow:hidden}.fn-conf i{position:absolute;top:-12px;width:9px;height:14px;border-radius:2px;animation:fnFall 2.6s ease-in forwards}@keyframes fnFall{to{top:105%;transform:rotate(720deg) translateX(40px)}}
+.fn-sc-k{text-align:center;font-size:14px;margin-bottom:8px}.fn-sc-k b{color:#2ecc71;font-size:18px}
+.fn-sc-v{position:relative;border-radius:14px;overflow:hidden;background:#000;aspect-ratio:1/1}.fn-sc-v video{width:100%;height:100%;object-fit:cover;display:block}
+.fn-sc-f{position:absolute;inset:16%;border:3px solid rgba(240,215,140,.85);border-radius:16px;box-shadow:0 0 0 999px rgba(0,0,0,.35)}
+.fn-sc-m{margin-top:10px;padding:12px;border-radius:12px;text-align:center;font-size:13.5px;font-weight:800;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1)}
+.fn-sc-m.ok{background:rgba(46,204,113,.15);border-color:#2ecc71;color:#bff5d6}.fn-sc-m.bad{background:rgba(255,90,79,.13);border-color:#ff5a4f;color:#ffc2bc}.fn-sc-m.info{background:rgba(77,163,255,.13);border-color:#4DA3FF;color:#cfe6ff}.fn-sc-m.warn{background:rgba(255,159,28,.12);border-color:#FF9F1C;color:#FFCC80}
+.fn-sc-man{display:flex;gap:8px;margin-top:10px}.fn-sc-man input{flex:1}.fn-sc-man .btn{flex:0 0 auto;padding:10px 14px}
+</style>
+
+</head><body>
     <div class="card">
       <div class="strip"></div>
       <div class="body">
@@ -5746,6 +5782,282 @@ function resetAdminSessionTimer() {
     if (window._currentRole) resetAdminSessionTimer();
   }, { passive: true });
 });
+  // ══ r55: القسم الترفيهي — فعاليات + مسابقات (عجلة) + تأكيد الحضور بالـ QR ══
+  const _FN = { items: [], regs: {}, tab: 'events', feat: {}, scan: null };
+  const _fnE = function(s){ return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); };
+  const _fnDate = function(ms){ try { return new Date(ms).toLocaleString('ar-EG', { weekday:'short', day:'numeric', month:'short', hour:'numeric', minute:'2-digit' }); } catch(e) { return ''; } };
+  const _fnMaskName = function(n){ const p = String(n || '').trim().split(/\s+/).filter(Boolean); if (!p.length) return 'عضو'; return p[0] + (p[1] ? ' ' + p[1].charAt(0) + '.' : ''); };
+  const _fnMaskPid = function(pid){ const s = String(pid || ''); const m = s.match(/^([A-Z]+-)(\d+)$/); if (!m) return s; return m[1] + '•••' + m[2].slice(-2); };
+  const _fnRole = function(){ return window._currentRole === 'admin' || window._currentRole === 'assistant'; };
+  const _fnRand = function(n){ const a = new Uint32Array(1); let x; const lim = Math.floor(0x100000000 / n) * n; do { crypto.getRandomValues(a); x = a[0]; } while (x >= lim); return x % n; };
+
+  window.loadFunPage = async function(){
+    if (!_fnRole()) return;
+    const root = document.getElementById('fn-admin'); if (!root) return;
+    root.innerHTML = '<div class="loading-spinner">⏳ جارٍ التحميل…</div>';
+    try { _FN.feat = (await _fsGetDocRaw('app_config','features', true)) || {}; } catch(e) { _FN.feat = {}; }
+    try { _FN.items = await _fsGetCollection('fun', true); }
+    catch(e) { _FN.items = []; root.innerHTML = '<div class="st-empty">تعذّر تحميل القسم الترفيهي — تأكد من نشر قواعد r55</div>'; return; }
+    _FN.items.sort(function(a, b){ return (Number(b.createdAt && b.createdAt.seconds ? b.createdAt.seconds * 1000 : Date.parse(b.createdAt) || 0)) - (Number(a.createdAt && a.createdAt.seconds ? a.createdAt.seconds * 1000 : Date.parse(a.createdAt) || 0)); });
+    await Promise.all(_FN.items.filter(function(x){ return x.kind === 'event' || x.mode !== 'all'; }).map(async function(x){
+      try { _FN.regs[x.docId] = await _fsQuery('fun_reg', [['fun', x.docId]]); } catch(e) { _FN.regs[x.docId] = []; }
+    }));
+    window._fnRender();
+  };
+  window._fnRender = function(){
+    const root = document.getElementById('fn-admin'); if (!root) return;
+    const adm = window._currentRole === 'admin', f = _FN.feat;
+    const sw = function(key, on, ic, lb){
+      return '<button type="button" class="fn-sw ' + (on ? 'on' : 'off') + '"' + (adm ? ' onclick="window._fnFeat(\'' + key + '\',' + (!on) + ')"' : ' disabled') + '><span class="fn-sw-ic">' + ic + '</span><span class="fn-sw-tx"><b>' + lb + '</b><small>' + (on ? '● نشط — ظاهر للأعضاء' : '● متوقف — مخفي عن الأعضاء') + '</small></span><span class="fn-sw-k"></span></button>';
+    };
+    const list = _FN.items.filter(function(x){ return x.kind === (_FN.tab === 'events' ? 'event' : 'contest'); });
+    let h = '<div class="fn-sws">' + sw('funEvents', !!f.funEvents, '🎪', 'قسم الفعاليات') + sw('funContests', !!f.funContests, '🎡', 'قسم المسابقات') + '</div>'
+      + (adm ? '' : '<div class="st-note" style="margin:-4px 0 10px">تشغيل وإيقاف الأقسام للأدمن فقط — يمكنك إدارة الفعاليات والمسابقات والسحب.</div>')
+      + '<div class="sx-tabs" style="grid-template-columns:1fr 1fr"><button class="sx-tab' + (_FN.tab === 'events' ? ' active' : '') + '" onclick="window._fnTab(\'events\')">🎪 الفعاليات</button><button class="sx-tab' + (_FN.tab === 'contests' ? ' active' : '') + '" onclick="window._fnTab(\'contests\')">🎡 المسابقات</button></div>'
+      + '<button class="btn btn-approve" style="width:100%;margin:10px 0 14px;padding:12px" onclick="window._fnEdit(null,\'' + (_FN.tab === 'events' ? 'event' : 'contest') + '\')">➕ ' + (_FN.tab === 'events' ? 'فعالية جديدة' : 'مسابقة جديدة') + '</button>';
+    if (!list.length) h += '<div class="st-empty">' + (_FN.tab === 'events' ? 'لا توجد فعاليات بعد' : 'لا توجد مسابقات بعد') + '</div>';
+    list.forEach(function(x){
+      const regs = _FN.regs[x.docId] || [], att = regs.filter(function(r){ return r.att && !r.walk; }).length, draws = x.draws || [], dr = draws[draws.length - 1];
+      h += '<div class="fn-ac' + (x.active ? ' act' : '') + '">'
+        + '<div class="fn-ac-h"><div><div class="fn-ac-t">' + (x.kind === 'event' ? '🎪 ' : '🎡 ') + _fnE(x.title) + '</div>'
+        + (x.kind === 'event' ? '<div class="fn-ac-s">📅 ' + _fnE(x.at ? _fnDate(Number(x.at)) : '—') + (x.place ? ' · 📍 ' + _fnE(x.place) : '') + '</div>'
+            : '<div class="fn-ac-s">' + (x.mode === 'all' ? '👥 سحب جماعي على كل الأعضاء النشطين' : '🎯 بالتسجيل') + (x.prize ? ' · 🎁 ' + _fnE(x.prize) : '') + '</div>')
+        + '</div><button type="button" class="fn-tg ' + (x.active ? 'on' : 'off') + '" onclick="window._fnActive(\'' + x.docId + '\',' + (!x.active) + ')">' + (x.active ? '● نشط' : '● متوقف') + '</button></div>';
+      if (x.kind === 'event') h += '<div class="fn-ac-k"><div><b>' + regs.length + '</b><span>مسجّل</span></div><div><b>' + att + '</b><span>حضر فعلاً</span></div><div><b>' + regs.filter(function(r){ return r.walk; }).length + '</b><span>بدون تسجيل</span></div></div>';
+      else h += '<div class="fn-ac-k"><div><b>' + (x.mode === 'all' ? (window._members || []).filter(function(m){ return m.status === 'active'; }).length : regs.length) + '</b><span>' + (x.mode === 'all' ? 'عضو نشط' : 'مشترك') + '</span></div><div><b>' + draws.length + '</b><span>سحب</span></div><div><b style="font-size:13px">' + (dr ? _fnE(dr.name) : '—') + '</b><span>آخر فائز</span></div></div>';
+      h += '<div class="fn-ac-b">'
+        + (x.kind === 'event' ? '<button class="btn btn-approve" onclick="window._fnScan(\'' + x.docId + '\')">📷 تسجيل الحضور</button><button class="btn btn-view" onclick="window._fnList(\'' + x.docId + '\')">👥 القوائم</button>'
+            : '<button class="btn btn-approve" onclick="window._fnDraw(\'' + x.docId + '\')">🎡 ' + (draws.length ? 'سحب جديد' : 'بدء السحب') + '</button>' + (x.mode !== 'all' ? '<button class="btn btn-view" onclick="window._fnList(\'' + x.docId + '\')">👥 المشتركون</button>' : ''))
+        + '<button class="btn btn-view" onclick="window._fnEdit(\'' + x.docId + '\')">✏️ تعديل</button>'
+        + (adm ? '<button class="btn btn-reject" onclick="window._fnDel(\'' + x.docId + '\')">🗑️</button>' : '')
+        + '</div></div>';
+    });
+    root.innerHTML = h;
+  };
+  window._fnTab = function(t){ _FN.tab = t; window._fnRender(); };
+  window._fnFeat = async function(key, on){
+    if (window._currentRole !== 'admin') return;
+    try { const d = {}; d[key] = !!on; d.updatedAt = new Date(); await _fsPatch('app_config','features', d); _FN.feat[key] = !!on;
+      await logActivity((on ? 'تشغيل ' : 'إيقاف ') + (key === 'funEvents' ? 'قسم الفعاليات' : 'قسم المسابقات'), 'features', ''); window._fnRender(); showToast(on ? '✅ القسم نشط وظاهر للأعضاء' : '⏸️ تم إيقاف القسم', 'success'); }
+    catch(e) { showToast('⚠️ ' + e.message, 'error'); }
+  };
+  window._fnActive = async function(id, on){
+    const x = _FN.items.find(function(y){ return y.docId === id; }); if (!x) return;
+    try { const d = { active: !!on, updatedAt: new Date() }; if (on) d.openedAt = Date.now(); await _fsPatch('fun', id, d); Object.assign(x, d);
+      await logActivity((on ? 'تنشيط ' : 'إيقاف ') + (x.kind === 'event' ? 'فعالية' : 'مسابقة'), id, x.title || ''); window._fnRender();
+      showToast(on ? '✅ نشط — سيظهر إشعار للأعضاء' : '⏸️ متوقف — مخفي عن الأعضاء', 'success');
+      if (on && !_FN.feat[x.kind === 'event' ? 'funEvents' : 'funContests']) showToast('ℹ️ تنبيه: قسم ' + (x.kind === 'event' ? 'الفعاليات' : 'المسابقات') + ' نفسه متوقف — شغّله ليظهر للأعضاء', 'info');
+    } catch(e) { showToast('⚠️ ' + e.message, 'error'); }
+  };
+  const _fnModal = function(html){
+    let o = document.getElementById('fn-modal'); if (o) o.remove();
+    o = document.createElement('div'); o.id = 'fn-modal'; o.className = 'fn-mo';
+    o.innerHTML = '<div class="fn-mo-b">' + html + '</div>';
+    document.body.appendChild(o);
+    o.addEventListener('click', function(e){ if (e.target === o) window._fnClose(); });
+    return o;
+  };
+  window._fnClose = function(){ window._fnScanStop(); const o = document.getElementById('fn-modal'); if (o) o.remove(); };
+  window._fnEdit = function(id, kind){
+    const x = id ? _FN.items.find(function(y){ return y.docId === id; }) : { kind: kind, mode: 'reg' };
+    if (!x) return; const ev = x.kind === 'event';
+    let dt = ''; if (x.at) { const d = new Date(Number(x.at)); dt = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); }
+    _fnModal('<div class="fn-mo-t">' + (id ? '✏️ تعديل ' : '➕ ') + (ev ? 'فعالية' : 'مسابقة') + '</div>'
+      + '<label>العنوان</label><input id="fn-f-title" maxlength="80" value="' + _fnE(x.title || '') + '" placeholder="' + (ev ? 'مثال: تجمع ملاك بروتون — القاهرة' : 'مثال: مسابقة شهر يناير') + '">'
+      + '<label>الوصف (اختياري)</label><textarea id="fn-f-desc" maxlength="600" rows="3">' + _fnE(x.desc || '') + '</textarea>'
+      + (ev ? '<label>الموعد</label><input id="fn-f-at" type="datetime-local" value="' + dt + '">'
+          + '<label>المكان</label><input id="fn-f-place" maxlength="120" value="' + _fnE(x.place || '') + '" placeholder="مثال: نادي … — التجمع الخامس">'
+          + '<label>رابط الموقع على الخريطة (اختياري)</label><input id="fn-f-map" maxlength="300" dir="ltr" value="' + _fnE(x.map || '') + '" placeholder="https://maps.app.goo.gl/…">'
+        : '<label>الجائزة (اختياري)</label><input id="fn-f-prize" maxlength="100" value="' + _fnE(x.prize || '') + '" placeholder="مثال: طقم مساحات أصلي">'
+          + '<label>نوع السحب</label><select id="fn-f-mode"' + ((x.draws || []).length ? ' disabled' : '') + '><option value="reg"' + (x.mode !== 'all' ? ' selected' : '') + '>🎯 بالتسجيل — يسحب من الأعضاء المشتركين فقط</option><option value="all"' + (x.mode === 'all' ? ' selected' : '') + '>👥 جماعي — يسحب من كل الأعضاء النشطين</option></select>')
+      + '<div class="fn-mo-a"><button class="btn btn-approve" onclick="window._fnSave(' + (id ? '\'' + id + '\'' : 'null') + ',\'' + x.kind + '\')">💾 حفظ</button><button class="btn btn-view" onclick="window._fnClose()">إلغاء</button></div>'
+      + (id ? '' : '<div class="st-note" style="margin-top:8px">تُحفظ <b>متوقفة</b> — فعّلها من الزر الأخضر/الأحمر عندما تكون جاهزة.</div>'));
+  };
+  window._fnSave = async function(id, kind){
+    const g = function(i){ const e = document.getElementById(i); return e ? String(e.value || '').trim() : ''; };
+    const d = { title: g('fn-f-title'), desc: g('fn-f-desc'), updatedAt: new Date() };
+    if (!d.title) { showToast('⚠️ اكتب العنوان', 'error'); return; }
+    if (kind === 'event') {
+      const t = Date.parse(g('fn-f-at')); if (!t) { showToast('⚠️ حدّد موعد الفعالية', 'error'); return; }
+      d.at = t; d.place = g('fn-f-place'); const mp = g('fn-f-map');
+      if (mp && !/^https:\/\/[^\s"'<>]+$/i.test(mp)) { showToast('⚠️ رابط الخريطة يجب أن يبدأ بـ https://', 'error'); return; }
+      d.map = mp;
+    } else { d.prize = g('fn-f-prize'); const ms = document.getElementById('fn-f-mode'); if (ms && !ms.disabled) d.mode = ms.value === 'all' ? 'all' : 'reg'; }
+    showLoading(true);
+    try {
+      if (id) { await _fsPatch('fun', id, d); Object.assign(_FN.items.find(function(y){ return y.docId === id; }) || {}, d); }
+      else { Object.assign(d, { kind: kind, active: false, createdAt: new Date(), by: window._currentRole || '', draws: [] }); if (kind === 'contest' && !d.mode) d.mode = 'reg';
+        const r = await _fsCreate('fun', d); const nid = String(r.name || '').split('/').pop(); _FN.items.unshift(Object.assign({ docId: nid }, d)); _FN.regs[nid] = []; }
+      await logActivity((id ? 'تعديل ' : 'إنشاء ') + (kind === 'event' ? 'فعالية' : 'مسابقة'), id || '', d.title);
+      window._fnClose(); window._fnRender(); showToast('✅ تم الحفظ', 'success');
+    } catch(e) { showToast('⚠️ ' + e.message, 'error'); }
+    showLoading(false);
+  };
+  window._fnDel = async function(id){
+    if (window._currentRole !== 'admin') return;
+    const x = _FN.items.find(function(y){ return y.docId === id; }); if (!x) return;
+    if (!confirm('حذف «' + (x.title || '') + '» نهائياً مع كل التسجيلات؟')) return;
+    showLoading(true);
+    try { for (const r of (_FN.regs[id] || [])) { try { await _fsDelete('fun_reg', r.docId); } catch(_r) {} }
+      await _fsDelete('fun', id); _FN.items = _FN.items.filter(function(y){ return y.docId !== id; }); delete _FN.regs[id];
+      await logActivity('حذف ' + (x.kind === 'event' ? 'فعالية' : 'مسابقة'), id, x.title || ''); window._fnRender(); showToast('🗑️ تم الحذف', 'success'); }
+    catch(e) { showToast('⚠️ ' + e.message, 'error'); }
+    showLoading(false);
+  };
+  window._fnList = function(id){
+    const x = _FN.items.find(function(y){ return y.docId === id; }); if (!x) return;
+    const regs = (_FN.regs[id] || []).slice().sort(function(a, b){ return String(a.name || '').localeCompare(String(b.name || ''), 'ar'); });
+    const row = function(r){ return '<div class="fn-li"><span>' + _fnE(r.name || '') + '</span><b dir="ltr">' + _fnE(r.pid || '') + '</b></div>'; };
+    const ev = x.kind === 'event', A = regs.filter(function(r){ return r.att && !r.walk; }), N = regs.filter(function(r){ return !r.att; }), W = regs.filter(function(r){ return r.walk; });
+    const txt = (x.title || '') + '\n' + (ev ? '✅ حضر (' + (A.length + W.length) + '):\n' + A.concat(W).map(function(r){ return '• ' + r.name + ' — ' + r.pid; }).join('\n') + '\n\n⏳ سجّل ولم يحضر (' + N.length + '):\n' + N.map(function(r){ return '• ' + r.name + ' — ' + r.pid; }).join('\n')
+      : 'المشتركون (' + regs.length + '):\n' + regs.map(function(r){ return '• ' + r.name + ' — ' + r.pid; }).join('\n'));
+    window._fnListTxt = txt;
+    _fnModal('<div class="fn-mo-t">👥 ' + _fnE(x.title) + '</div>'
+      + (ev ? '<details open><summary>✅ سجّل وحضر (' + A.length + ')</summary>' + (A.map(row).join('') || '<div class="fn-li">—</div>') + '</details>'
+          + '<details open><summary>⏳ سجّل ولم يحضر (' + N.length + ')</summary>' + (N.map(row).join('') || '<div class="fn-li">—</div>') + '</details>'
+          + '<details open><summary>🚶 حضر بدون تسجيل (' + W.length + ')</summary>' + (W.map(row).join('') || '<div class="fn-li">—</div>') + '</details>'
+        : '<details open><summary>🎯 المشتركون (' + regs.length + ')</summary>' + (regs.map(row).join('') || '<div class="fn-li">—</div>') + '</details>')
+      + '<div class="fn-mo-a"><button class="btn btn-approve" onclick="navigator.clipboard&&navigator.clipboard.writeText(window._fnListTxt).then(function(){showToast(\'📋 تم نسخ القائمة\',\'success\')})">📋 نسخ القائمة</button><button class="btn btn-view" onclick="window._fnClose()">إغلاق</button></div>');
+  };
+
+  // ── السحب (العجلة) ──
+  window._fnDraw = async function(id){
+    const x = _FN.items.find(function(y){ return y.docId === id; }); if (!x) return;
+    let pool = [];
+    const act = {}; (window._members || []).forEach(function(m){ if (m.status === 'active' && m.id) act[m.id] = m; });
+    if (x.mode === 'all') pool = Object.keys(act).map(function(k){ return { pid: k, name: act[k].name || '' }; });
+    else { try { _FN.regs[id] = await _fsQuery('fun_reg', [['fun', id]]); } catch(e) {} pool = (_FN.regs[id] || []).filter(function(r){ return act[r.pid]; }).map(function(r){ return { pid: r.pid, name: r.name || (act[r.pid] && act[r.pid].name) || '' }; }); }
+    if (pool.length < 2) { showToast('⚠️ يلزم مشاركان على الأقل للسحب (المتاح: ' + pool.length + ')', 'error'); return; }
+    const draws = x.draws || [];
+    _fnModal('<div class="fn-mo-t">🎡 ' + _fnE(x.title) + '</div>'
+      + '<div class="st-note">' + (draws.length ? '⚠️ هذا <b>سحب جديد رقم ' + (draws.length + 1) + '</b> — سيظهر للجميع في سجل السحوبات أنه أُعيد السحب.' : 'السحب يظهر مباشرة لكل الأعضاء الفاتحين صفحة المسابقة.') + '</div>'
+      + '<div class="fn-mo-n">عدد المشاركين في السحب: <b>' + pool.length + '</b></div>'
+      + '<div id="fn-adm-wheel">' + window._fnWheelSvgA(pool.slice(0, 12).map(function(p){ return _fnMaskName(p.name); }), 'fn-adm-w') + '</div>'
+      + '<div id="fn-adm-res"></div>'
+      + '<div class="fn-mo-a"><button class="btn btn-approve" id="fn-go" onclick="window._fnDrawGo(\'' + id + '\')">🎡 ابدأ السحب الآن</button><button class="btn btn-view" id="fn-x" onclick="window._fnClose()">إغلاق</button></div>');
+    window._fnPool = pool;
+  };
+  window._fnDrawGo = async function(id){
+    const x = _FN.items.find(function(y){ return y.docId === id; }); const pool = window._fnPool || []; if (!x || pool.length < 2) return;
+    const go = document.getElementById('fn-go'); if (go) { go.disabled = true; go.textContent = '⏳ جارٍ السحب…'; }
+    const w = _fnRand(pool.length), win = pool[w];
+    const others = pool.filter(function(p, i){ return i !== w; });
+    for (let i = others.length - 1; i > 0; i--) { const j = _fnRand(i + 1); const t = others[i]; others[i] = others[j]; others[j] = t; }
+    const sl = Math.min(12, pool.length), names = others.slice(0, sl - 1).map(function(p){ return _fnMaskName(p.name); }), idx = _fnRand(sl);
+    names.splice(idx, 0, _fnMaskName(win.name));
+    const dr = { at: Date.now(), pid: _fnMaskPid(win.pid), name: _fnMaskName(win.name), n: pool.length, names: names, idx: idx, by: window._currentRole || '' };
+    const draws = (x.draws || []).concat([dr]);
+    try { await _fsPatch('fun', id, { draws: draws, updatedAt: new Date() }); x.draws = draws; }
+    catch(e) { showToast('⚠️ لم يُحفظ السحب — ' + e.message, 'error'); if (go) { go.disabled = false; go.textContent = '🎡 ابدأ السحب الآن'; } return; }
+    try { await logActivity('سحب مسابقة', win.pid, (x.title || '') + ' — الفائز: ' + (win.name || '') + ' (' + win.pid + ') من ' + pool.length); } catch(_l) {}
+    const wb = document.getElementById('fn-adm-wheel'); if (wb) wb.innerHTML = window._fnWheelSvgA(names, 'fn-adm-w');
+    if (go) go.style.display = 'none';
+    setTimeout(function(){
+      window._fnSpinToA('fn-adm-w', names.length, idx, 7000, function(){
+        const r = document.getElementById('fn-adm-res');
+        if (r) r.innerHTML = '<div class="fn-win fn-pop"><div class="fn-win-l">🏆 الفائز</div><div class="fn-win-n">' + _fnE(win.name) + '</div><div class="fn-win-p" dir="ltr">' + _fnE(win.pid) + '</div><div class="fn-win-m">يظهر للأعضاء: ' + _fnE(dr.name) + ' — ' + _fnE(dr.pid) + '</div></div>';
+        window._fnConfettiA(); window._fnRender();
+      });
+    }, 80);
+  };
+
+  // ── تأكيد الحضور بالـ QR ──
+  window._fnScan = function(id){
+    const x = _FN.items.find(function(y){ return y.docId === id; }); if (!x) return;
+    _FN.scanFun = id;
+    _fnModal('<div class="fn-mo-t">📷 تسجيل الحضور — ' + _fnE(x.title) + '</div>'
+      + '<div class="fn-sc-k" id="fn-sc-k"></div>'
+      + '<div class="fn-sc-v"><video id="fn-sc-video" playsinline muted></video><div class="fn-sc-f"></div></div>'
+      + '<div id="fn-sc-msg" class="fn-sc-m">وجّه الكاميرا إلى رمز QR في «بطاقتي» لدى العضو</div>'
+      + '<div class="fn-sc-man"><input id="fn-sc-pid" dir="ltr" placeholder="أو اكتب رقم العضوية PEG-…"><button class="btn btn-approve" onclick="window._fnScanManual()">تسجيل</button></div>'
+      + '<div class="fn-mo-a"><button class="btn btn-view" onclick="window._fnClose()">إنهاء</button></div>');
+    window._fnScanCount(); window._fnScanStart();
+  };
+  window._fnScanCount = function(){
+    const regs = _FN.regs[_FN.scanFun] || [], att = regs.filter(function(r){ return r.att && !r.walk; }).length;
+    const k = document.getElementById('fn-sc-k'); if (k) k.innerHTML = '✅ حضر <b>' + att + '</b> من <b>' + regs.filter(function(r){ return !r.walk; }).length + '</b> مسجّلاً' + (regs.some(function(r){ return r.walk; }) ? ' · 🚶 بدون تسجيل ' + regs.filter(function(r){ return r.walk; }).length : '');
+  };
+  const _fnMsg = function(cls, html){ const m = document.getElementById('fn-sc-msg'); if (m) { m.className = 'fn-sc-m ' + cls; m.innerHTML = html; } try { navigator.vibrate && navigator.vibrate(cls === 'ok' ? 80 : [60, 60, 60]); } catch(e) {} };
+  window._fnScanStart = async function(){
+    const v = document.getElementById('fn-sc-video'); if (!v) return;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { _fnMsg('warn', '⚠️ الكاميرا غير مدعومة على هذا الجهاز — اكتب رقم العضوية يدوياً'); return; }
+    let det = null;
+    if ('BarcodeDetector' in window) { try { det = new window.BarcodeDetector({ formats: ['qr_code'] }); } catch(e) { det = null; } }
+    if (!det && !window.jsQR) {
+      try { await new Promise(function(res, rej){ const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js'; s.onload = res; s.onerror = rej; document.head.appendChild(s); }); } catch(e) {}
+    }
+    if (!det && !window.jsQR) { _fnMsg('warn', '⚠️ قارئ QR غير متاح على هذا المتصفح — اكتب رقم العضوية يدوياً'); return; }
+    let st; try { st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false }); }
+    catch(e) { _fnMsg('warn', '⚠️ لم يتم السماح بالكاميرا — اسمح بها من إعدادات المتصفح أو اكتب رقم العضوية يدوياً'); return; }
+    _FN.scan = { st: st, det: det, busy: false, last: '', lastAt: 0, cv: document.createElement('canvas') };
+    v.srcObject = st; try { await v.play(); } catch(e) {}
+    const loop = async function(){
+      const S = _FN.scan; if (!S || !document.getElementById('fn-sc-video')) return;
+      if (!S.busy && v.readyState >= 2) {
+        let txt = '';
+        try {
+          if (S.det) { const r = await S.det.detect(v); if (r && r[0]) txt = r[0].rawValue || ''; }
+          else { const w = v.videoWidth, h = v.videoHeight; if (w && h) { S.cv.width = w; S.cv.height = h; const cx = S.cv.getContext('2d', { willReadFrequently: true }); cx.drawImage(v, 0, 0, w, h); const q = window.jsQR(cx.getImageData(0, 0, w, h).data, w, h); if (q) txt = q.data || ''; } }
+        } catch(e) {}
+        if (txt && !(txt === S.last && Date.now() - S.lastAt < 4000)) { S.last = txt; S.lastAt = Date.now(); S.busy = true; try { await window._fnMark(txt); } catch(e) {} S.busy = false; }
+      }
+      S.raf = setTimeout(loop, 220);
+    };
+    loop();
+  };
+  window._fnScanStop = function(){ const S = _FN.scan; if (!S) return; try { clearTimeout(S.raf); } catch(e) {} try { S.st.getTracks().forEach(function(t){ t.stop(); }); } catch(e) {} _FN.scan = null; };
+  window._fnScanManual = function(){ const i = document.getElementById('fn-sc-pid'); const v = String((i && i.value) || '').trim().toUpperCase(); if (!v) return; window._fnMark(v); if (i) i.value = ''; };
+  window._fnMark = async function(raw){
+    const id = _FN.scanFun; if (!id) return;
+    let pid = '', tok = '';
+    try { const u = new URL(raw); pid = String(u.searchParams.get('id') || '').toUpperCase(); tok = String(u.searchParams.get('t') || ''); } catch(e) { pid = String(raw || '').trim().toUpperCase(); }
+    if (!/^PEG-\d{5,6}$/.test(pid)) { _fnMsg('bad', '🔴 رمز غير صالح — ليس كارت عضوية'); return; }
+    const m = (window._members || []).find(function(x){ return x.id === pid; });
+    if (!m) { _fnMsg('bad', '🔴 رقم العضوية غير موجود: <b dir="ltr">' + _fnE(pid) + '</b>'); return; }
+    if (tok && m.qrToken && tok !== m.qrToken) { _fnMsg('bad', '🔴 كارت غير صالح أو قديم — اطلب من العضو تحديث «بطاقتي»'); return; }
+    if (m.status !== 'active') { _fnMsg('bad', '🔴 العضوية غير نشطة — ' + _fnE(m.name || '')); return; }
+    const regs = _FN.regs[id] = _FN.regs[id] || [], rid = id + '__' + m.docId;
+    const r = regs.find(function(x){ return x.docId === rid || x.mdoc === m.docId; });
+    if (r && r.att) { _fnMsg('info', '🔵 تم تسجيل حضور <b>' + _fnE(m.name) + '</b> من قبل'); return; }
+    try {
+      if (r) { await _fsPatch('fun_reg', r.docId, { att: true, attAt: new Date(), attBy: window._currentRole || '' }); r.att = true; _fnMsg('ok', '🟢 تم تسجيل حضور: <b>' + _fnE(m.name) + '</b> — <span dir="ltr">' + _fnE(pid) + '</span>'); }
+      else {
+        if (!confirm(m.name + ' (' + pid + ') غير مسجّل مسبقاً في الفعالية.\nتسجيل حضوره الآن؟')) { _fnMsg('info', 'لم يتم التسجيل'); return; }
+        const d = { fun: id, mdoc: m.docId, pid: pid, name: m.name || '', at: new Date(), att: true, attAt: new Date(), attBy: window._currentRole || '', walk: true };
+        await _fsSet('fun_reg', rid, d); regs.push(Object.assign({ docId: rid }, d));
+        _fnMsg('ok', '🟢 تم تسجيل حضور (بدون تسجيل مسبق): <b>' + _fnE(m.name) + '</b>');
+      }
+      window._fnScanCount(); window._fnRender();
+    } catch(e) { _fnMsg('bad', '🔴 تعذّر الحفظ — ' + _fnE(e.message)); }
+  };
+
+  // ── أدوات العجلة في لوحة التحكم ──
+  window._fnWheelSvgA = function(names, id){
+    const PAL = ['#C9A84C','#2a2418','#E2C472','#1d1a14','#B8923A','#2f2a1d','#F0D78C','#24201a','#9A7A32','#1a1711','#D9B95E','#2b261b'];
+    const n = Math.max(2, names.length), a = 360 / n, r = 150, cx = 160, cy = 160; let h = '';
+    for (let i = 0; i < n; i++) {
+      const s = (i * a - 90) * Math.PI / 180, e = ((i + 1) * a - 90) * Math.PI / 180;
+      h += '<path d="M160 160 L' + (cx + r * Math.cos(s)).toFixed(2) + ' ' + (cy + r * Math.sin(s)).toFixed(2) + ' A150 150 0 ' + (a > 180 ? 1 : 0) + ' 1 ' + (cx + r * Math.cos(e)).toFixed(2) + ' ' + (cy + r * Math.sin(e)).toFixed(2) + ' Z" fill="' + PAL[i % PAL.length] + '" stroke="#0b0a07" stroke-width="1.5"/>';
+      const mid = i * a + a / 2 - 90, tx = cx + r * 0.6 * Math.cos(mid * Math.PI / 180), ty = cy + r * 0.6 * Math.sin(mid * Math.PI / 180);
+      let nm = String(names[i] || ''); if (nm.length > 12) nm = nm.slice(0, 11) + '…';
+      let rt = ((mid % 360) + 360) % 360; if (rt > 90 && rt < 270) rt += 180;
+      h += '<text x="' + tx.toFixed(1) + '" y="' + ty.toFixed(1) + '" transform="rotate(' + rt.toFixed(1) + ' ' + tx.toFixed(1) + ' ' + ty.toFixed(1) + ')" fill="' + (i % 2 ? '#F0D78C' : '#141007') + '" font-size="' + (n > 10 ? 11 : 13) + '" font-weight="800" text-anchor="middle" dominant-baseline="middle" font-family="Cairo,sans-serif">' + _fnE(nm) + '</text>';
+    }
+    return '<div class="fn-wheel"><div class="fn-ptr">▼</div><svg viewBox="0 0 320 320" id="' + id + '"><circle cx="160" cy="160" r="156" fill="#0b0a07" stroke="#C9A84C" stroke-width="4"/>' + h + '<circle cx="160" cy="160" r="26" fill="#0b0a07" stroke="#C9A84C" stroke-width="3"/><text x="160" y="161" text-anchor="middle" dominant-baseline="middle" font-size="20">🏆</text></svg></div>';
+  };
+  window._fnSpinToA = function(svgId, n, idx, ms, done){
+    const el = document.getElementById(svgId); if (!el) { if (done) done(); return; }
+    const a = 360 / Math.max(2, n), target = 360 * 7 - (idx * a + a / 2) + (Math.random() - 0.5) * a * 0.6;
+    el.style.transition = 'none'; el.style.transform = 'rotate(0deg)'; void el.getBoundingClientRect();
+    el.style.transition = 'transform ' + (ms / 1000) + 's cubic-bezier(.12,.72,.08,1)'; el.style.transform = 'rotate(' + target + 'deg)';
+    setTimeout(function(){ if (done) done(); }, ms + 120);
+  };
+  window._fnConfettiA = function(){
+    const c = document.createElement('div'); c.className = 'fn-conf'; let h = '';
+    for (let i = 0; i < 40; i++) h += '<i style="left:' + Math.round(Math.random() * 100) + '%;background:' + ['#C9A84C','#F0D78C','#2ecc71','#ff6b6b','#4DA3FF'][i % 5] + ';animation-delay:' + (Math.random() * 0.6).toFixed(2) + 's"></i>';
+    c.innerHTML = h; document.body.appendChild(c); setTimeout(function(){ c.remove(); }, 3200);
+  };
+
   // ── كشف الدوال الداخلية للـ fallback ──
   window._adminShowApp   = showApp;
   window._adminLoadAll   = loadAll;
@@ -6532,7 +6844,7 @@ textarea.pl-pay{min-height:90px}
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r52 · 2026-12-17</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r55 · 2026-12-17</div>
         </div>
 
         <div class="dv-sec">
@@ -7138,6 +7450,7 @@ select.dv-input{background:#17121f;}
       <button class="nav-tab" data-page="subscriptions" onclick="showPage('subscriptions',this)"><span class="nt-ic">💳</span><span class="nt-tx">الاشتراكات</span><span class="notif-badge" id="subs-badge" style="display:none">0</span></button>
       <button class="nav-tab" data-page="store" onclick="showPage('store',this)"><span class="nt-ic">🛒</span><span class="nt-tx">المتجر</span><span class="notif-badge" id="store-badge" style="display:none">0</span></button>
       <button class="nav-tab" data-page="market" onclick="showPage('market',this)"><span class="nt-ic">🚗</span><span class="nt-tx">السوق</span><span class="notif-badge" id="market-badge" style="display:none">0</span></button>
+      <button class="nav-tab" data-page="fun" onclick="showPage('fun',this)"><span class="nt-ic">🎉</span><span class="nt-tx">الترفيه</span></button>
       <button class="nav-tab admin-only" data-page="ratings-admin" onclick="showPage('ratings-admin',this)"><span class="nt-ic">⭐</span><span class="nt-tx">التقييمات</span></button>
       <button class="nav-tab admin-only" data-page="statistics" onclick="showPage('statistics',this)"><span class="nt-ic">📈</span><span class="nt-tx">الإحصائيات</span></button>
       <button class="nav-tab" data-page="activity-log" onclick="showPage('activity-log',this)"><span class="nt-ic">📋</span><span class="nt-tx">السجل</span></button>
@@ -7249,6 +7562,10 @@ select.dv-input{background:#17121f;}
 
     <!-- r17: متجر قطع الغيار -->
     <!-- r21: سوق سيارات بروتون -->
+    <div class="page" id="page-fun">
+      <div class="page-header"><div class="badge">FUN</div><h1>🎉 القسم الترفيهي</h1><p class="sx-sys">فعاليات ومسابقات الأعضاء — الأخضر نشط والأحمر متوقف</p></div>
+      <div id="fn-admin"></div>
+    </div>
     <div class="page" id="page-market">
       <div class="page-header"><div class="badge">MARKET</div><h1>🚗 سوق سيارات بروتون</h1><p id="mk-sys-state" class="sx-sys"></p></div>
       <div class="sx-kpis st-k4" id="mk-kpis"></div>
@@ -7982,6 +8299,7 @@ window._members=[];window._vendors=[];window._licenseBase64='';window._currentCa
 const pageHistory=[];
 
 function showPage(name,btn){
+  try { window._fnScanStop && window._fnScanStop(); var _fm = document.getElementById('fn-modal'); if (_fm) _fm.remove(); } catch(_fs) {}
   if (window._currentRole !== 'admin' && ['statistics','ratings-admin'].indexOf(name) !== -1) { showToast('⛔ للأدمن فقط','error'); return; }
   if (name === 'statistics') { setTimeout(window.loadStatistics, 50); }
   const cur=document.querySelector('.page.active');
@@ -7996,6 +8314,7 @@ function showPage(name,btn){
   if(name==='subscriptions') window.loadSubscriptionsPage();
   if(name==='store') window.loadStorePage && window.loadStorePage();
   if(name==='market') window.loadMarketPage && window.loadMarketPage();
+  if(name==='fun') window.loadFunPage && window.loadFunPage();
   if(name==='offers-admin') renderPendingOffers();
   if(name==='ratings-admin'){ loadRatingsSettings(); window.loadRatingsReport(); }
 }
@@ -8167,7 +8486,7 @@ window.loadStatistics = async function() {
 const FIRESTORE_RULES_TEMPLATE = `rules_version = '2';
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r52, 2026-12-17)
+// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r55, 2026-12-17)
 // مجانية بالكامل (خطة Spark): لا Cloud Functions ولا أي خدمة مدفوعة.
 //
 // الفكرة:
@@ -9127,6 +9446,32 @@ service cloud.firestore {
     // سجل النشاط: يضيف إليه الجميع ويقرؤه الأدمن فقط
     // ── r12: الاشتراكات ─────────────────────────────────────────
     // عدّاد القبول (لتحديد المؤسسين): يزيد بواحد فقط
+    function funOpen(fid) {
+      let f = get(/databases/$(database)/documents/fun/$(fid)).data;
+      return f.active == true
+        && (f.kind == 'event' || (f.kind == 'contest' && f.get('mode', 'reg') == 'reg' && f.get('draws', []).size() == 0));
+    }
+    match /fun/{id} {
+      allow read: if isAdmin() || isStaff() || (signedIn() && resource.data.active == true);
+      allow create, update, delete: if isAdmin() || isStaff();
+    }
+    match /fun_reg/{rid} {
+      allow get: if isAdmin() || isStaff()
+        || (isMember() && rid.split('__').size() == 2 && rid.split('__')[1] == mSess().docId);
+      allow list, update: if isAdmin() || isStaff();
+      allow create: if isAdmin() || isStaff()
+        || (isMember()
+            && request.resource.data.keys().hasOnly(['fun', 'mdoc', 'pid', 'name', 'at'])
+            && request.resource.data.fun is string
+            && rid == request.resource.data.fun + '__' + mSess().docId
+            && request.resource.data.mdoc == mSess().docId
+            && request.resource.data.pid == mSess().pid
+            && request.resource.data.name is string && request.resource.data.name.size() <= 80
+            && request.resource.data.at == request.time
+            && funOpen(request.resource.data.fun));
+      allow delete: if isAdmin() || isStaff()
+        || (isMember() && resource.data.mdoc == mSess().docId && resource.data.get('att', false) == false);
+    }
     match /counters/{kind} {
       allow read: if isAdmin() || isStaff();
       allow create: if (isAdmin() || isStaff()) && request.resource.data.n == 1;
@@ -9180,7 +9525,7 @@ service cloud.firestore {
         'phone_index', 'plate_index', 'req_creds', 'vendor_req', 'reports', 'banned_phones', 'ban_appeals', 'payment_proofs', 'payment_proof_images', 'activity_log',
         'store_items', 'store_item_images', 'store_item_costs', 'store_orders', 'store_stock_moves',
         'market_ads', 'market_details', 'market_photos', 'market_private', 'market_negs', 'market_trust', 'market_daily',
-        'market_pay', 'market_pay_img', 'market_visitors', 'market_vlink'];
+        'market_pay', 'market_pay_img', 'market_visitors', 'market_vlink', 'fun', 'fun_reg'];
     }
     match /{document=**} {
       allow read, write: if false;
