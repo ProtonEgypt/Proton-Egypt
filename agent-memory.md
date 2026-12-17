@@ -888,3 +888,9 @@ Owner decision: all current data is TEST data, so new limits apply strictly (old
 - PEG never shown from the REQ ref alone: status text «✅ تم قبول طلبك» unless creds verified (PEG lookups still show it). request_status no longer stores the PEG: approve writes id:'' and the mirror (`_syncPublicData`) writes id:'' (existing docs get cleared on the next admin sync). Incomplete phone → «رقم الموبايل غير مكتمل…».
 - No rules change. Tests /tmp/vt/r421.py 21/21.
 - Owner said publish at 03:38 Cairo → main fast-forwarded to r42.1 and live.
+
+### r43 (2026-12-17) — refresh button on every admin page header
+- Plain `<style>`+`<script>` before the last `</body>` of admin (source /home/claude/scripts/r43_refresh.js). Injects `.pe-rf-wrap` (absolute, left/top of each `.page > .page-header`, 12 pages): round 58px button + label «آخر تحديث: منذ …» (`.pe-rf-t`, refreshed every 30s).
+- Tap (release before 3s) = SMART refresh: `window._adminLoadAll()` (r37 quick path: touched docs + 7 pending queries ≈ 10–20 reads; falls back to full when r37's rules say so). Hold 3 s (green ring fills; vibrate) = FULL refresh `_adminLoadAll('full')` (≈ all members+vendors+offers). Owner chose 3 s so full is never the easy/accidental option.
+- 30 s cooldown for both (toast «تم التحديث للتو — بعد N ثانية»). Then the active page's own loader: activity-log, subscriptions, store, market, offers-admin, ratings-admin, statistics, dashboard vendors.
+- `window._peRefresh(full)` exposed. Tests /tmp/vt/r43.py (8/9; the failing check was a naive geometry test — visually verified the button sits left of the title) + ring screenshot.
