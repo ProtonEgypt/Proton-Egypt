@@ -6532,7 +6532,7 @@ textarea.pl-pay{min-height:90px}
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r48 · 2026-12-17</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r49 · 2026-12-17</div>
         </div>
 
         <div class="dv-sec">
@@ -8167,7 +8167,7 @@ window.loadStatistics = async function() {
 const FIRESTORE_RULES_TEMPLATE = `rules_version = '2';
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r45, 2026-12-17)
+// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r49, 2026-12-17)
 // مجانية بالكامل (خطة Spark): لا Cloud Functions ولا أي خدمة مدفوعة.
 //
 // الفكرة:
@@ -9010,7 +9010,9 @@ service cloud.firestore {
     match /member_maint/{md} {
       allow read: if isAdmin() || (isMember() && md == mSess().docId);
       allow create, update: if isMember() && md == mSess().docId
-        && request.resource.data.keys().hasOnly(['model', 'trans', 'oilType', 'sparkType', 'odo', 'last', 'hist', 'svc', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['model', 'trans', 'oilType', 'sparkType', 'odo', 'last', 'hist', 'svc', 'updatedAt', 'year', 'exc'])
+        && (!('year' in request.resource.data) || (request.resource.data.year is int && request.resource.data.year >= 1985 && request.resource.data.year <= 2030))
+        && (!('exc' in request.resource.data) || request.resource.data.exc is bool)
         && request.resource.data.model in ['gen2', 'saga', 'preve']
         && request.resource.data.trans in ['at', 'manual', 'cvt']
         && request.resource.data.odo is int && request.resource.data.odo >= 0 && request.resource.data.odo <= 2000000
