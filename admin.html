@@ -1108,7 +1108,7 @@ async function executeFactoryReset() {
 // r30.4: النسخة الاحتياطية (الإصدار 2) — كل بيانات التطبيق بما فيها الصور والمتجر والسوق والزوار والصيانة.
 // معرّف المستند يُحفظ في _id منفصلاً (لأن بعض المستندات فيها حقل اسمه docId مثل مستندات الدفع).
 // لا تُنسخ: الجلسات ورموز الإشعارات (مرتبطة بالجهاز) وحسابات الإدارة.
-window._BK_COLS = ['app_config','settings','counters','members','member_secrets','member_private','member_maint','member_lic_req','plate_index','vendors','vendor_secrets',
+window._BK_COLS = ['app_config','settings','counters','members','member_secrets','member_private','member_maint','member_lic_req','plate_index','req_creds','vendors','vendor_secrets',
   'offers','offer_images','offer_requests','ratings','notifications','public_cards','card_tokens','request_status','phone_index','reports','banned_phones','ban_appeals',
   'payment_proofs','payment_proof_images','activity_log',
   'store_items','store_item_images','store_item_costs','store_orders','store_stock_moves',
@@ -2639,6 +2639,29 @@ window.viewRequest = function(docId) {
   };
 
 
+// ── r42: بصمة بيانات الدخول (رقم المرجع + آخر 9 أرقام من الموبايل) — نفس خوارزمية بوابة الأعضاء ──
+async function _credKeyA(ref, phone){
+  var p = String(phone||'').replace(/[٠-٩]/g, function(d){ return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); }).replace(/\D/g,'').slice(-9);
+  var h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(ref||'').trim().toUpperCase() + '|' + p));
+  return Array.from(new Uint8Array(h)).map(function(b){ return b.toString(16).padStart(2,'0'); }).join('');
+}
+window._credKeyA = _credKeyA;
+function _approvedBox(m){
+  var o = document.getElementById('approved-box'); if (o) o.remove();
+  o = document.createElement('div'); o.id = 'approved-box';
+  o.style.cssText = 'position:fixed;inset:0;z-index:99990;background:rgba(0,0,0,.8);display:flex;align-items:center;justify-content:center;padding:16px;direction:rtl;font-family:Cairo,sans-serif';
+  var bs = 'display:block;width:100%;padding:11px;border-radius:12px;font-family:Cairo,sans-serif;font-size:14px;font-weight:800;cursor:pointer;margin-top:8px';
+  o.innerHTML = '<div style="max-width:380px;width:100%;background:#15110c;border:1px solid rgba(0,200,100,.45);border-radius:18px;padding:18px;color:#EDE0C4;text-align:center">'
+    + '<div style="font-size:34px;line-height:1">✅</div><div style="font-size:16px;font-weight:900;color:#7ef0b0;margin:6px 0">تم قبول العضو</div>'
+    + '<div style="font-size:13px;line-height:1.9"><b>' + esc(m.name||'') + '</b><br>رقم العضوية: <b style="color:var(--gold);direction:ltr;display:inline-block">' + esc(m.id) + '</b></div>'
+    + '<div style="font-size:12px;line-height:1.8;color:var(--text-muted);margin-top:8px;text-align:right">📲 العضو سيستلم رقم العضوية وكلمة السر المؤقتة بنفسه من «استعلام طلب» برقم المرجع ورقم الموبايل، وسيُطلب منه تغيير كلمة السر عند أول دخول. لا حاجة لإرسال رسالة.</div>'
+    + '<button type="button" id="apb-wa" style="' + bs + ';border:1px solid rgba(37,211,102,.45);background:rgba(37,211,102,.1);color:#5ee08f">💬 إرسال البيانات على واتساب (اختياري)</button>'
+    + '<button type="button" id="apb-x" style="' + bs + ';border:1px solid rgba(255,255,255,.18);background:transparent;color:#ccc">تم</button></div>';
+  document.body.appendChild(o);
+  document.getElementById('apb-x').onclick = function(){ o.remove(); };
+  document.getElementById('apb-wa').onclick = function(){ o.remove(); sendWelcomeWA(m); };
+}
+
   async function approveMember(docId) {
   if(window._currentRole!=='admin' && window._currentRole!=='assistant'){ showToast('⛔ غير مسموح','error'); return; }
   { const _bm=(window._members||[]).find(function(x){return x.docId===docId;}); if(_bm && window._isBannedPhone && window._isBannedPhone(_bm.phone) && !confirm('⛔ رقم هاتف هذا الطلب محظور نهائياً من قبل.\nهل تريد القبول رغم ذلك؟')) return; }
@@ -2650,19 +2673,36 @@ window.viewRequest = function(docId) {
     const pass     = generatePassword();
     const passHash = await hashPass(pass);
     const _sub     = await window._subFieldsOnApprove('members');
+    const _mPre    = (window._members||[]).find(x=>x.docId===docId) || {};
+    const _selfServe = !!(_mPre.reqRef && _mPre.phone); // r42: العضو يستلم بياناته من «استعلام طلب»
+    // تُكتب بيانات الدخول أولاً؛ إن رفضتها القواعد (لم تُنشر بعد) نرجع لمسار الواتساب القديم بلا mustChange
+    let _credOk = false, _credKey = '';
+    if (_selfServe) {
+      try {
+        _credKey = await _credKeyA(_mPre.reqRef, _mPre.phone);
+        await _fsSet('req_creds', _credKey, { pid:newId, tmp:pass, mdoc:docId, name:String(_mPre.name||'').split(' ')[0], exp:new Date(Date.now()+7*86400000), createdAt:new Date() });
+        _credOk = true;
+      } catch(_ce) { console.warn('[r42] req_creds', _ce); }
+    }
     await _setSecret('member', docId, passHash);
-    await _fsPatch('members',docId,Object.assign({ status:'active', id:newId }, _sub));
+    try {
+      await _fsPatch('members',docId,Object.assign({ status:'active', id:newId }, _credOk ? { mustChange:true } : {}, _sub));
+    } catch(_pe) { if (_credOk) { try { await _fsDelete('req_creds', _credKey); } catch(_d) {} } throw _pe; }
+    if (_credOk) {
+      try { await _fsSet('request_status', _mPre.reqRef, { reqRef:_mPre.reqRef, mdoc:docId, name:String(_mPre.name||'').split(' ')[0], model:_mPre.model||'', year:String(_mPre.year||''), date:_mPre.date||'', status:'active', id:newId }); } catch(_rs) {}
+    }
     await logActivity('قبول عضو', newId, 'تم قبول العضو وتعيين رقم '+newId + window._subNote(_sub));
     try{
       await _fsCreate('notifications',{
         target:newId, title:'🎉 تم قبول عضويتك',
-        body:'رقم عضويتك: '+newId+' | كلمة المرور أُرسلت على واتساب.',
+        body:'رقم عضويتك: '+newId+(_credOk?' | بيانات الدخول في «استعلام طلب» برقم المرجع ورقم الموبايل.':' | كلمة المرور أُرسلت على واتساب.'),
         type:'member_approved', read:false, createdAt:new Date()
       });
     }catch(_ne){}
     await loadAll();
     const m = window._members.find(x=>x.docId===docId);
-    if(m) sendWelcomeWA({...m, id:newId, password:pass});
+    if(m && _credOk) _approvedBox({...m, id:newId, password:pass});
+    else if(m) sendWelcomeWA({...m, id:newId, password:pass});
     showToast('✅ تم القبول — '+newId+'  🔐 '+pass,'success');
     showPage('members'); (document.querySelector('.nav-tab[data-page="members"]')||{classList:{add(){}}}).classList.add('active');
     const _mApproved = window._members.find(x=>x.docId===docId);
@@ -5286,6 +5326,7 @@ window.deleteMemberOnRequest = async function(docId) {
     try { await _fsDelete('member_private', docId); } catch(_p) {}
     try { await _fsDelete('member_maint', docId); } catch(_mm) {}
     try { await _fsDelete('member_lic_req', docId); } catch(_lr) {}
+    try { if (m.reqRef && m.phone) await _fsDelete('req_creds', await _credKeyA(m.reqRef, m.phone)); } catch(_rc) {}
     await _plateFree(m);
     await _fsDelete('members', docId);
     await logActivity('حذف بيانات عضو بطلبه', m.id||docId, 'تنفيذ طلب حذف البيانات');
@@ -6378,7 +6419,7 @@ textarea.pl-pay{min-height:90px}
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r41 · 2026-12-17</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r42 · 2026-12-17</div>
         </div>
 
         <div class="dv-sec">
@@ -8013,7 +8054,7 @@ window.loadStatistics = async function() {
 const FIRESTORE_RULES_TEMPLATE = `rules_version = '2';
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r41, 2026-12-17)
+// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r42, 2026-12-17)
 // مجانية بالكامل (خطة Spark): لا Cloud Functions ولا أي خدمة مدفوعة.
 //
 // الفكرة:
@@ -8273,7 +8314,7 @@ service cloud.firestore {
       allow update: if isAdmin()
         // المساعد: قبول الطلب المعلّق فقط (الحالة + رقم العضوية + حذف الهاش القديم)
         || (isStaff() && resource.data.status == 'pending'
-            && onlyChanged(['status', 'id', 'password', 'subStart', 'subEnd', 'plan', 'founder', 'seq'])
+            && onlyChanged(['status', 'id', 'password', 'subStart', 'subEnd', 'plan', 'founder', 'seq', 'mustChange'])
             && request.resource.data.status == 'active'
             && subFieldsOk('PEG'))
         || (isStaff() && resource.data.status == 'active'
@@ -8288,7 +8329,8 @@ service cloud.firestore {
             && request.resource.data.passwordResetRequest == true)
         // العضو نفسه: الموافقة على الخصوصية، طلب تعديل البيانات، حذف الهاش القديم
         || (onlyChanged(['privacyAccepted', 'privacyAcceptedAt', 'pendingChanges', 'changeStatus', 'password',
-                         'deletionRequest', 'deletionRequestedAt', 'termsV', 'termsAt'])
+                         'deletionRequest', 'deletionRequestedAt', 'termsV', 'termsAt', 'mustChange'])
+            && request.resource.data.get('mustChange', false) == false
             && request.resource.data.get('deletionRequest', false) in [true, resource.data.get('deletionRequest', false)]
             && isMember() && mSess().docId == id
             && (!('password' in request.resource.data) || request.resource.data.password == resource.data.get('password', null))
@@ -8939,6 +8981,14 @@ service cloud.firestore {
         && resource.data.uid == request.auth.uid && resource.data.mdoc == '';
     }
 
+    // r42: بيانات الدخول المؤقتة بعد القبول — مفتاح المستند بصمة (رقم المرجع + الموبايل)
+    match /req_creds/{key} {
+      allow get: if signedIn() && resource.data.exp > request.time;
+      allow list, create, update: if isAdmin() || isStaff();
+      allow delete: if isAdmin() || isStaff()
+        || (isMember() && resource.data.mdoc == mSess().docId);
+    }
+
     // سجل النشاط: يضيف إليه الجميع ويقرؤه الأدمن فقط
     // ── r12: الاشتراكات ─────────────────────────────────────────
     // عدّاد القبول (لتحديد المؤسسين): يزيد بواحد فقط
@@ -8992,7 +9042,7 @@ service cloud.firestore {
     match /{coll}/{docId} {
       allow create: if isAdmin() && coll in ['app_config', 'settings', 'counters', 'members', 'member_secrets', 'member_private', 'member_maint', 'member_lic_req', 'offer_images',
         'vendors', 'vendor_secrets', 'offers', 'offer_requests', 'ratings', 'notifications', 'public_cards', 'card_tokens', 'request_status',
-        'phone_index', 'plate_index', 'reports', 'banned_phones', 'ban_appeals', 'payment_proofs', 'payment_proof_images', 'activity_log',
+        'phone_index', 'plate_index', 'req_creds', 'reports', 'banned_phones', 'ban_appeals', 'payment_proofs', 'payment_proof_images', 'activity_log',
         'store_items', 'store_item_images', 'store_item_costs', 'store_orders', 'store_stock_moves',
         'market_ads', 'market_details', 'market_photos', 'market_private', 'market_negs', 'market_trust', 'market_daily',
         'market_pay', 'market_pay_img', 'market_visitors', 'market_vlink'];
