@@ -1108,7 +1108,7 @@ async function executeFactoryReset() {
 // r30.4: النسخة الاحتياطية (الإصدار 2) — كل بيانات التطبيق بما فيها الصور والمتجر والسوق والزوار والصيانة.
 // معرّف المستند يُحفظ في _id منفصلاً (لأن بعض المستندات فيها حقل اسمه docId مثل مستندات الدفع).
 // لا تُنسخ: الجلسات ورموز الإشعارات (مرتبطة بالجهاز) وحسابات الإدارة.
-window._BK_COLS = ['app_config','settings','counters','members','member_secrets','member_private','member_maint','member_lic_req','plate_index','req_creds','vendors','vendor_secrets',
+window._BK_COLS = ['app_config','settings','counters','members','member_secrets','member_private','member_maint','member_lic_req','plate_index','req_creds','vendor_req','vendors','vendor_secrets',
   'offers','offer_images','offer_requests','ratings','notifications','public_cards','card_tokens','request_status','phone_index','reports','banned_phones','ban_appeals',
   'payment_proofs','payment_proof_images','activity_log',
   'store_items','store_item_images','store_item_costs','store_orders','store_stock_moves',
@@ -2646,20 +2646,21 @@ async function _credKeyA(ref, phone, n){
   return Array.from(new Uint8Array(h)).map(function(b){ return b.toString(16).padStart(2,'0'); }).join('');
 }
 window._credKeyA = _credKeyA;
-function _approvedBox(m){
+function _approvedBox(m, kind){
+  var isV = kind === 'vendor';
   var o = document.getElementById('approved-box'); if (o) o.remove();
   o = document.createElement('div'); o.id = 'approved-box';
   o.style.cssText = 'position:fixed;inset:0;z-index:99990;background:rgba(0,0,0,.8);display:flex;align-items:center;justify-content:center;padding:16px;direction:rtl;font-family:Cairo,sans-serif';
   var bs = 'display:block;width:100%;padding:11px;border-radius:12px;font-family:Cairo,sans-serif;font-size:14px;font-weight:800;cursor:pointer;margin-top:8px';
   o.innerHTML = '<div style="max-width:380px;width:100%;background:#15110c;border:1px solid rgba(0,200,100,.45);border-radius:18px;padding:18px;color:#EDE0C4;text-align:center">'
-    + '<div style="font-size:34px;line-height:1">✅</div><div style="font-size:16px;font-weight:900;color:#7ef0b0;margin:6px 0">تم قبول العضو</div>'
-    + '<div style="font-size:13px;line-height:1.9"><b>' + esc(m.name||'') + '</b><br>رقم العضوية: <b style="color:var(--gold);direction:ltr;display:inline-block">' + esc(m.id) + '</b></div>'
-    + '<div style="font-size:12px;line-height:1.8;color:var(--text-muted);margin-top:8px;text-align:right">📲 العضو سيستلم رقم العضوية وكلمة السر المؤقتة بنفسه من «استعلام طلب» برقم المرجع ورقم الموبايل، وسيُطلب منه تغيير كلمة السر عند أول دخول. لا حاجة لإرسال رسالة.</div>'
+    + '<div style="font-size:34px;line-height:1">✅</div><div style="font-size:16px;font-weight:900;color:#7ef0b0;margin:6px 0">' + (isV ? 'تم قبول التاجر' : 'تم قبول العضو') + '</div>'
+    + '<div style="font-size:13px;line-height:1.9"><b>' + esc(isV ? (m.storeName||'') : (m.name||'')) + '</b><br>' + (isV ? 'رقم التاجر' : 'رقم العضوية') + ': <b style="color:var(--gold);direction:ltr;display:inline-block">' + esc(m.id) + '</b></div>'
+    + '<div style="font-size:12px;line-height:1.8;color:var(--text-muted);margin-top:8px;text-align:right">' + (isV ? '📲 التاجر سيستلم رقم التاجر وكلمة السر المؤقتة بنفسه من «استلام البيانات» في بوابة التجار بكود الطلب ورقم الموبايل' : '📲 العضو سيستلم رقم العضوية وكلمة السر المؤقتة بنفسه من «استعلام طلب» برقم المرجع ورقم الموبايل') + '، وسيُطلب منه تغيير كلمة السر عند أول دخول. لا حاجة لإرسال رسالة.</div>'
     + '<button type="button" id="apb-wa" style="' + bs + ';border:1px solid rgba(37,211,102,.45);background:rgba(37,211,102,.1);color:#5ee08f">💬 إرسال البيانات على واتساب (اختياري)</button>'
     + '<button type="button" id="apb-x" style="' + bs + ';border:1px solid rgba(255,255,255,.18);background:transparent;color:#ccc">تم</button></div>';
   document.body.appendChild(o);
   document.getElementById('apb-x').onclick = function(){ o.remove(); };
-  document.getElementById('apb-wa').onclick = function(){ o.remove(); sendWelcomeWA(m); };
+  document.getElementById('apb-wa').onclick = function(){ o.remove(); if (isV) sendVendorWA(m); else sendWelcomeWA(m); };
 }
 
   async function approveMember(docId) {
@@ -3036,12 +3037,22 @@ async function approveVendor(docId) {
     const pass   = generatePassword();
     const passHash = await hashPass(pass);
     const _sub   = await window._subFieldsOnApprove('vendors');
+    const _vPre  = (window._vendors||[]).find(x=>x.docId===docId) || {};
+    // r44: التاجر يستلم بياناته من «استلام البيانات» إن كان سجّل بكود طلب (vendor_req)
+    let _credOk = false, _vk = '';
+    try { const _vr = await _fsGetDocRaw('vendor_req', docId, true); _vk = (_vr && _vr.k) || ''; } catch(_vr) {}
+    if (_vk) {
+      try { await _fsSet('req_creds', _vk, { pid:newId, tmp:pass, vdoc:docId, name:String(_vPre.storeName||'').slice(0,60), exp:new Date(Date.now()+7*86400000), createdAt:new Date() }); _credOk = true; }
+      catch(_ce) { console.warn('[r44] vendor req_creds', _ce); }
+    }
     await _setSecret('vendor', docId, passHash);
-    await _fsPatch('vendors',docId,Object.assign({ status:'active', id:newId }, _sub));
+    try { await _fsPatch('vendors',docId,Object.assign({ status:'active', id:newId }, _credOk ? { mustChange:true } : {}, _sub)); }
+    catch(_pe) { if (_credOk) { try { await _fsDelete('req_creds', _vk); } catch(_d) {} } throw _pe; }
     await logActivity('قبول تاجر', newId, 'تم قبول التاجر وتعيين رقم '+newId + window._subNote(_sub));
     await loadAll();
     const v = window._vendors.find(x=>x.docId===docId);
-    if(v) sendVendorWA({...v, id:newId, password:pass}); // WA: plain text مرة واحدة فقط
+    if(v && _credOk) _approvedBox({...v, id:newId, password:pass}, 'vendor');
+    else if(v) sendVendorWA({...v, id:newId, password:pass}); // WA: plain text مرة واحدة فقط
     showToast(t('passwordSent')+' — '+newId,'success');
     const _vApproved = window._vendors.find(x=>x.docId===docId);
     if(_vApproved && _vApproved.reqRef) window.deleteNotifByRef('vendor_request', _vApproved.reqRef);
@@ -3049,6 +3060,8 @@ async function approveVendor(docId) {
   showLoading(false);
 }
 
+// r44: حذف كود طلب التاجر وبيانات دخوله المؤقتة مع التاجر
+async function _vReqClean(docId){ try { const r = await _fsGetDocRaw('vendor_req', docId, true); if (r && r.k) { try { await _fsDelete('req_creds', r.k); } catch(_c) {} } if (r) await _fsDelete('vendor_req', docId); } catch(_e) {} }
 // ── VENDOR: حذف عروض التاجر (helper) ───────────────────────
 async function deleteVendorOffers(vendorId) {
   if(!vendorId) return;
@@ -3063,6 +3076,7 @@ async function rejectVendor(docId) {
   try {
     const v = window._vendors.find(x=>x.docId===docId);
     if(v) await deleteVendorOffers(v.id);
+    await _vReqClean(docId);
     await _fsDelete('vendors',docId);
     await logActivity('رفض تاجر', v?.id||docId, 'تم رفض وحذف طلب التاجر');
     showToast('تم رفض وحذف الطلب','success'); await loadAll();
@@ -5390,6 +5404,7 @@ window.bulkDeleteVendors = async function() {
   for(const docId of sel) {
     const v = window._vendors.find(x=>x.docId===docId);
     if(v) await deleteVendorOffers(v.id);
+    await _vReqClean(docId);
     await _fsDelete('vendors',docId);
   }
   showToast('🗑️ تم الحذف النهائي','success'); await loadAll(); showLoading(false);
@@ -6419,7 +6434,7 @@ textarea.pl-pay{min-height:90px}
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r43 · 2026-12-17</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r44 · 2026-12-17</div>
         </div>
 
         <div class="dv-sec">
@@ -8054,7 +8069,7 @@ window.loadStatistics = async function() {
 const FIRESTORE_RULES_TEMPLATE = `rules_version = '2';
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r42, 2026-12-17)
+// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r44, 2026-12-17)
 // مجانية بالكامل (خطة Spark): لا Cloud Functions ولا أي خدمة مدفوعة.
 //
 // الفكرة:
@@ -8383,7 +8398,7 @@ service cloud.firestore {
             && request.resource.data.get('resetRequest', false) == false);
       allow update: if isAdmin()
         || (isStaff() && resource.data.status == 'pending'
-            && onlyChanged(['status', 'id', 'password', 'subStart', 'subEnd', 'plan', 'founder', 'seq'])
+            && onlyChanged(['status', 'id', 'password', 'subStart', 'subEnd', 'plan', 'founder', 'seq', 'mustChange'])
             && request.resource.data.status == 'active'
             && subFieldsOk('SRV'))
         || (isStaff() && resource.data.status == 'active'
@@ -8391,7 +8406,8 @@ service cloud.firestore {
             && request.resource.data.subEnd is timestamp)
         || (signedIn() && onlyChanged(['resetRequest'])
             && request.resource.data.resetRequest == true)
-        || (onlyChanged(['storeName', 'manager', 'phone', 'location', 'lat', 'lng', 'password', 'termsV', 'termsAt'])
+        || (onlyChanged(['storeName', 'manager', 'phone', 'location', 'lat', 'lng', 'password', 'termsV', 'termsAt', 'mustChange'])
+            && request.resource.data.get('mustChange', false) in [false, resource.data.get('mustChange', false)]
             && isVendor() && vSess().docId == id
             && (!('password' in request.resource.data) || request.resource.data.password == resource.data.get('password', '')));
       allow delete: if isAdmin()
@@ -8986,7 +9002,19 @@ service cloud.firestore {
       allow get: if signedIn() && resource.data.exp > request.time;
       allow list, create, update: if isAdmin() || isStaff();
       allow delete: if isAdmin() || isStaff()
-        || (isMember() && resource.data.mdoc == mSess().docId);
+        || (isMember() && resource.data.get('mdoc', '') == mSess().docId)
+        || (isVendor() && resource.data.get('vdoc', '') == vSess().docId);
+    }
+
+    // r44: بصمة كود طلب التاجر (كود + موبايل) — يكتبها الجهاز الذي سجّل الطلب فقط
+    match /vendor_req/{id} {
+      allow read, delete: if isAdmin() || isStaff()
+        || (isVendor() && vSess().docId == id);
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['k', 'createdAt'])
+        && request.resource.data.k is string && request.resource.data.k.size() == 64
+        && get(/databases/$(database)/documents/vendors/$(id)).data.status == 'pending'
+        && get(/databases/$(database)/documents/vendors/$(id)).data.get('cuid', '') == request.auth.uid;
     }
 
     // سجل النشاط: يضيف إليه الجميع ويقرؤه الأدمن فقط
@@ -9042,7 +9070,7 @@ service cloud.firestore {
     match /{coll}/{docId} {
       allow create: if isAdmin() && coll in ['app_config', 'settings', 'counters', 'members', 'member_secrets', 'member_private', 'member_maint', 'member_lic_req', 'offer_images',
         'vendors', 'vendor_secrets', 'offers', 'offer_requests', 'ratings', 'notifications', 'public_cards', 'card_tokens', 'request_status',
-        'phone_index', 'plate_index', 'req_creds', 'reports', 'banned_phones', 'ban_appeals', 'payment_proofs', 'payment_proof_images', 'activity_log',
+        'phone_index', 'plate_index', 'req_creds', 'vendor_req', 'reports', 'banned_phones', 'ban_appeals', 'payment_proofs', 'payment_proof_images', 'activity_log',
         'store_items', 'store_item_images', 'store_item_costs', 'store_orders', 'store_stock_moves',
         'market_ads', 'market_details', 'market_photos', 'market_private', 'market_negs', 'market_trust', 'market_daily',
         'market_pay', 'market_pay_img', 'market_visitors', 'market_vlink'];

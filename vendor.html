@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- build r44 · pe-portal -->
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8">
@@ -423,6 +424,7 @@ document.addEventListener('input', function(e){
 <div class="nav-tabs" role="tablist">
   <button class="nav-tab-btn active" id="ntab-register" onclick="showMainSection('register-section', this)"><span class="tb-ic">📝</span><span class="tb-tx">تسجيل جديد</span></button>
   <button class="nav-tab-btn" id="ntab-login"    onclick="showMainSection('login-section', this)"><span class="tb-ic">🔐</span><span class="tb-tx">دخول التجار</span></button>
+  <button class="nav-tab-btn" id="ntab-inquiry"  onclick="showMainSection('inquiry-section', this)"><span class="tb-ic">🔍</span><span class="tb-tx">استلام البيانات</span></button>
   <button class="nav-tab-btn" id="ntab-reset"    onclick="showMainSection('reset-section', this)"><span class="tb-ic">🔑</span><span class="tb-tx">نسيت كلمة المرور</span></button>
 </div>
 
@@ -589,6 +591,19 @@ document.addEventListener('input', function(e){
       <span onclick="var i=document.getElementById('login-pass');i.type=i.type==='password'?'text':'password'" style="position:absolute;left:12px;top:50%;transform:translateY(-50%);cursor:pointer;font-size:18px;color:rgba(201,168,76,0.5);">&#128065;</span>
     </div>
     <button class="submit-btn" id="login-btn" onclick="doVendorLogin()">دخول</button>
+  </div>
+</div>
+
+<!-- r44: استلام بيانات الدخول بعد القبول -->
+<div class="main-section" id="inquiry-section" style="display:none">
+  <div class="card-box">
+    <div class="sec-head">🔍 استلام بيانات الدخول</div>
+    <div style="font-size:13px;color:var(--text-muted);line-height:1.8;margin-bottom:12px">بعد قبول طلب الانضمام (خلال 24 ساعة) أدخل كود الطلب الذي ظهر لك بعد التسجيل ورقم الموبايل الذي سجّلت به، وسيظهر لك رقم التاجر وكلمة سر مؤقتة.</div>
+    <div class="login-error" id="vinq-error"></div>
+    <input class="fi" id="vinq-code" type="text" placeholder="كود الطلب VRQ-XXXXXXXX" style="margin-bottom:8px;direction:ltr;text-align:right;text-transform:uppercase" onkeydown="if(event.key==='Enter')vInquiry()">
+    <input class="fi" id="vinq-phone" type="tel" inputmode="numeric" placeholder="رقم الموبايل المسجل" style="margin-bottom:10px;direction:ltr;text-align:right" onkeydown="if(event.key==='Enter')vInquiry()">
+    <button class="submit-btn" id="vinq-btn" onclick="vInquiry()">🔍 استعلام</button>
+    <div id="vinq-result"></div>
   </div>
 </div>
 
@@ -1267,14 +1282,18 @@ async function submitVendorReg() {
     let _banned = false;
     try { const _bk = String(phone).replace(/\D/g,'').slice(-10); if (_bk.length >= 7) { const _b = await _fbGetDoc(_fbDoc(db,'banned_phones',_bk)); _banned = _b.exists(); } } catch(_bp) {}
     if (_banned) { showErr('reg-error', '⛔ لا يمكن التسجيل بهذا الرقم — للاستفسار تواصل مع الإدارة'); setBtn('reg-btn', false, '📨 إرسال طلب الانضمام'); return; }
-    await _fbAddDoc(_fbCollection(db,'vendors'), {
+    const _vCode = _vRandCode(); let _vCodeOk = false;
+    const _vRef = await _fbAddDoc(_fbCollection(db,'vendors'), {
       id:'', reqRef, storeName, manager, phone, category, location,
+      cuid: (_fbAuth && _fbAuth.currentUser) ? _fbAuth.currentUser.uid : '',
       gov: vGov, area: vArea,
       lat: window._vendorLat||'', lng: window._vendorLng||'',
       status:'pending', password:'', resetRequest:false,
       createdAt: _fbServerTimestamp(),
       date: new Date().toISOString().split('T')[0]
     });
+    // r44: بصمة (كود الطلب + الموبايل) في مجموعة خاصة — الكود نفسه لا يُحفظ في دليل التجار العام
+    try { await _fbSetDoc(_fbDoc(db,'vendor_req',_vRef.id), { k: await _vCredKey(_vCode, phone), createdAt: _fbServerTimestamp() }); _vCodeOk = true; } catch(_vq) {}
     // إشعار للأدمن
     sendNotificationVendor('admin',
       '🏪 طلب انضمام تاجر جديد',
@@ -1291,7 +1310,8 @@ async function submitVendorReg() {
     if (locBtn) locBtn.textContent = '📍 تحديد موقعي تلقائياً';
     const mapWrap = document.getElementById('map-link-wrap');
     if (mapWrap) mapWrap.style.display = 'none';
-    showMainSection('login-section', document.getElementById('ntab-login'));
+    if (_vCodeOk) _vRegDone(_vCode);
+    else showMainSection('login-section', document.getElementById('ntab-login'));
   } catch(e) { showErr('reg-error', '⚠️ خطأ: ' + e.message); }
   setBtn('reg-btn', false, '📨 إرسال طلب الانضمام');
 }
@@ -1543,6 +1563,7 @@ function openDashboard() {
     _vendorTermsGate().then(function(shown){ if (!shown) { window._vTermsOkFor = _vendor.docId; openDashboard(); } });
     return;
   }
+  if (_vendor && _vendor.mustChange) { _vForcePassBox(); return; }
   document.querySelector('.nav-tabs').style.display = 'none';
   showMainSection('dashboard-section', null);
   document.getElementById('dash-store-name').textContent = _vendor.storeName;
@@ -3160,6 +3181,108 @@ window.bioVendorLogin = window._tryBioVendorOnFocus;
   };
 
 })();
+</script>
+<script>
+// ══ r44: استلام التاجر بياناته بنفسه — كود الطلب (VRQ-…) + الموبايل، وتغيير إلزامي لكلمة السر ══
+function _vDigits(s){ return String(s || '').replace(/[٠-٩]/g, function(d){ return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); }).replace(/[۰-۹]/g, function(d){ return '۰۱۲۳۴۵۶۷۸۹'.indexOf(d); }).replace(/\D/g, ''); }
+async function _vCredKey(code, phone){
+  var s = String(code || '').trim().toUpperCase() + '|' + _vDigits(phone).slice(-8);
+  var h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+  return Array.from(new Uint8Array(h)).map(function(b){ return b.toString(16).padStart(2, '0'); }).join('');
+}
+function _vRandCode(){
+  var A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', r = crypto.getRandomValues(new Uint8Array(8));
+  return 'VRQ-' + Array.from(r).map(function(b){ return A[b % A.length]; }).join('');
+}
+function _vCopy(v){ try { navigator.clipboard.writeText(v); } catch(e) {} showToast('📋 تم النسخ', 'success'); }
+function _vBox(id, inner, border){
+  var o = document.getElementById(id); if (o) o.remove();
+  o = document.createElement('div'); o.id = id;
+  o.style.cssText = 'position:fixed;inset:0;z-index:99998;background:rgba(0,0,0,.86);display:flex;align-items:center;justify-content:center;padding:18px;direction:rtl;font-family:Cairo,sans-serif';
+  o.innerHTML = '<div style="max-width:390px;width:100%;max-height:92vh;overflow:auto;background:#15110c;border:1px solid ' + (border || 'rgba(201,168,76,.5)') + ';border-radius:18px;padding:20px;color:#EDE0C4">' + inner + '</div>';
+  document.body.appendChild(o); return o;
+}
+// بعد إرسال طلب الانضمام: عرض كود الطلب
+function _vRegDone(code){
+  var o = _vBox('v-reg-done', '<div style="text-align:center;font-size:36px;line-height:1">✅</div>'
+    + '<div style="text-align:center;font-size:17px;font-weight:900;color:#7ef0b0;margin:8px 0">تم إرسال طلب الانضمام</div>'
+    + '<div style="text-align:center;font-size:13px;color:rgba(237,224,196,.75);margin-bottom:8px">كود الطلب الخاص بك — احتفظ به:</div>'
+    + '<div style="text-align:center;font-family:Rajdhani,monospace;font-size:28px;font-weight:900;letter-spacing:3px;color:#E2C472;direction:ltr;border:1.5px dashed #C9A84C;border-radius:12px;padding:10px">' + _vEsc(code) + '</div>'
+    + '<button type="button" class="submit-btn" style="margin-top:10px" onclick="_vCopy(\'' + _vEsc(code) + '\')">📋 نسخ كود الطلب</button>'
+    + '<div style="font-size:12.5px;line-height:1.9;margin-top:12px;color:rgba(237,224,196,.85)">📌 صوّر هذه الشاشة أو انسخ الكود الآن<br>⏳ تتم مراجعة الطلب خلال 24 ساعة<br>🔍 بعدها افتح تبويب «استلام البيانات» وأدخل كود الطلب + رقم الموبايل الذي سجّلت به<br>🎉 عند القبول يظهر لك رقم التاجر وكلمة سر مؤقتة للدخول</div>'
+    + '<button type="button" class="submit-btn" id="v-reg-done-x" style="margin-top:12px;background:transparent;border:1px solid rgba(255,255,255,.2);color:#ddd">تم</button>');
+  document.getElementById('v-reg-done-x').onclick = function(){ o.remove(); showMainSection('inquiry-section', document.getElementById('ntab-inquiry')); };
+}
+// تبويب «استلام البيانات»
+async function vInquiry(){
+  var code = String(document.getElementById('vinq-code').value || '').trim().toUpperCase();
+  var ph = _vDigits(document.getElementById('vinq-phone').value);
+  var out = document.getElementById('vinq-result'), err = document.getElementById('vinq-error');
+  err.classList.remove('show'); out.innerHTML = '';
+  if (!/^VRQ-[A-Z0-9]{8}$/.test(code)) { err.textContent = '⚠️ اكتب كود الطلب كما ظهر لك بعد التسجيل (مثل VRQ-AB12CD34)'; err.classList.add('show'); return; }
+  if (ph.length < 8) { err.textContent = '⚠️ اكتب رقم الموبايل كاملاً كما سجّلت به'; err.classList.add('show'); return; }
+  setBtn('vinq-btn', true, '⏳ جارٍ البحث…');
+  var c = null;
+  try { if (!db) await initFirebase(); var d = await _fbGetDoc(_fbDoc(db, 'req_creds', await _vCredKey(code, ph))); if (d.exists()) c = d.data(); } catch(e) {}
+  setBtn('vinq-btn', false, '🔍 استعلام');
+  var row = 'display:flex;align-items:center;justify-content:space-between;gap:8px;background:rgba(0,0,0,.35);border:1px solid rgba(201,168,76,.35);border-radius:10px;padding:10px 12px;margin-top:8px';
+  var val = 'font-family:Rajdhani,monospace;font-size:20px;font-weight:900;color:#E2C472;letter-spacing:2px;direction:ltr';
+  var cb = 'flex-shrink:0;background:rgba(201,168,76,.15);border:1px solid rgba(201,168,76,.45);color:#E2C472;border-radius:8px;padding:6px 10px;font-family:Cairo,sans-serif;font-size:12px;font-weight:800;cursor:pointer';
+  if (c) {
+    out.innerHTML = '<div style="margin-top:14px;padding:14px;border-radius:14px;background:linear-gradient(135deg,rgba(0,200,100,.12),rgba(201,168,76,.08));border:1px solid rgba(0,200,100,.4);text-align:center">'
+      + '<div style="font-size:32px;line-height:1">🎉</div><div style="font-size:17px;font-weight:900;color:#7ef0b0;margin:6px 0">مبروك! تم قبول متجرك' + (c.name ? ' «' + _vEsc(c.name) + '»' : '') + '</div>'
+      + '<div style="' + row + '"><div style="text-align:right"><div style="font-size:11px;color:var(--text-muted)">رقم التاجر</div><div style="' + val + '">' + _vEsc(c.pid) + '</div></div><button type="button" style="' + cb + '" onclick="_vCopy(\'' + _vEsc(c.pid) + '\')">📋 نسخ</button></div>'
+      + '<div style="' + row + '"><div style="text-align:right"><div style="font-size:11px;color:var(--text-muted)">كلمة السر المؤقتة</div><div style="' + val + '">' + _vEsc(c.tmp) + '</div></div><button type="button" style="' + cb + '" onclick="_vCopy(\'' + _vEsc(c.tmp) + '\')">📋 نسخ</button></div>'
+      + '<div style="font-size:12px;color:#ffcc80;line-height:1.8;margin-top:10px;text-align:right">🔐 عند أول دخول سيُطلب منك اختيار كلمة سر جديدة — وبعدها لن تظهر هذه البيانات هنا مرة أخرى.<br>⏳ كلمة السر المؤقتة صالحة 7 أيام من تاريخ القبول.</div>'
+      + '<button type="button" class="submit-btn" style="margin-top:10px" onclick="_vGoLogin(\'' + _vEsc(c.pid) + '\')">🔑 الدخول إلى حسابي</button></div>';
+  } else {
+    out.innerHTML = '<div style="margin-top:14px;padding:12px;border-radius:12px;background:rgba(201,168,76,.06);border:1px solid rgba(201,168,76,.25);font-size:12.5px;line-height:1.9;color:var(--text-muted);text-align:right">لا توجد بيانات دخول لهذا الطلب الآن. السبب واحد من:<br>⏳ الطلب ما زال قيد المراجعة (خلال 24 ساعة)<br>✏️ كود الطلب أو رقم الموبايل غير مطابق لما سجّلت به<br>🔐 استلمت بياناتك ودخلت وغيّرت كلمة السر بالفعل، أو انتهت صلاحيتها (7 أيام)<br>للمساعدة تواصل مع الإدارة.</div>';
+  }
+}
+function _vGoLogin(pid){
+  showMainSection('login-section', document.getElementById('ntab-login'));
+  setTimeout(function(){ var i = document.getElementById('login-vid'); if (i) i.value = pid; var p = document.getElementById('login-pass'); if (p) { p.value = ''; p.focus(); } }, 120);
+}
+// تغيير كلمة السر (الإلزامي بعد الدخول بالمؤقتة)
+async function _vSetPass(newPass){
+  var newHashed = await hashPass(newPass);
+  if (await _vRulesV2()) {
+    await _fbUpdateDoc(_fbDoc(db, 'vendor_secrets', _vendor.docId), { hash: newHashed, updatedAt: _fbServerTimestamp() });
+    try { await _bindVendorSession(_vendor.docId, _vendor.id, newHashed); } catch(_rb) {}
+    try { await _fbUpdateDoc(_fbDoc(db, 'vendors', _vendor.docId), { password: _fbDeleteField() }); } catch(_rp) {}
+  } else {
+    await _fbUpdateDoc(_fbDoc(db, 'vendors', _vendor.docId), { password: newHashed }); _vendor.password = newHashed;
+  }
+  window._vendorProof = newHashed;
+  try { await _fbUpdateDoc(_fbDoc(db, 'vendors', _vendor.docId), { mustChange: false }); } catch(_mc) {}
+  _vendor.mustChange = false;
+  try {
+    var q = await _fbGetDoc(_fbDoc(db, 'vendor_req', _vendor.docId));
+    if (q.exists() && q.data().k) { try { await _fbDeleteDoc(_fbDoc(db, 'req_creds', q.data().k)); } catch(_dc) {} }
+    await _fbDeleteDoc(_fbDoc(db, 'vendor_req', _vendor.docId));
+  } catch(_vq) {}
+}
+function _vForcePassBox(){
+  var o = _vBox('v-force-pass', '<div style="text-align:center;font-size:36px;line-height:1">🔐</div>'
+    + '<div style="text-align:center;font-size:17px;font-weight:900;color:#E2C472;margin:8px 0 4px">اختر كلمة سر جديدة</div>'
+    + '<div style="font-size:12.5px;line-height:1.8;color:rgba(237,224,196,.75);margin-bottom:12px;text-align:center">أنت تدخل بكلمة سر مؤقتة. لحماية حسابك يجب تغييرها الآن قبل المتابعة.</div>'
+    + '<div class="login-error" id="vfp-err"></div>'
+    + '<input class="fi" id="vfp-new" type="password" placeholder="كلمة السر الجديدة (8 أحرف على الأقل)" style="margin-bottom:8px">'
+    + '<input class="fi" id="vfp-conf" type="password" placeholder="أعد كتابة كلمة السر" style="margin-bottom:12px">'
+    + '<button type="button" class="submit-btn" id="vfp-save">💾 حفظ ومتابعة</button>'
+    + '<div style="text-align:center;margin-top:10px"><button type="button" id="vfp-out" style="background:none;border:none;color:#aaa;font-family:Cairo,sans-serif;font-size:13px;cursor:pointer;text-decoration:underline">تسجيل الخروج</button></div>');
+  var err = function(m){ var e = document.getElementById('vfp-err'); e.textContent = m; e.classList.toggle('show', !!m); };
+  document.getElementById('vfp-out').onclick = function(){ o.remove(); doVendorLogout(); };
+  document.getElementById('vfp-save').onclick = async function(){
+    var a = document.getElementById('vfp-new').value.trim(), b = document.getElementById('vfp-conf').value.trim();
+    if (a.length < 8) return err('⚠️ كلمة السر يجب أن تكون 8 أحرف على الأقل');
+    if (/^PRO-/i.test(a)) return err('⚠️ اختر كلمة سر جديدة خاصة بك وليست كلمة السر المؤقتة');
+    if (a !== b) return err('⚠️ كلمتا السر غير متطابقتين');
+    var btn = this; btn.disabled = true; btn.textContent = '⏳ جارٍ الحفظ…'; err('');
+    try { if (!db) await initFirebase(); await _vSetPass(a); o.remove(); showToast('✅ تم حفظ كلمة السر الجديدة', 'success'); openDashboard(); }
+    catch(e) { btn.disabled = false; btn.textContent = '💾 حفظ ومتابعة'; err('❌ تعذّر الحفظ: ' + e.message); }
+  };
+}
 </script>
 </body>
 </html>
