@@ -360,41 +360,76 @@ function haversine(a,b,c,d){
 }
 function fmtDist(km){ return km<1?{num:Math.round(km*1000),unit:'متر'}:{num:km.toFixed(1),unit:'كم'}; }
 
-async function loadRepair(lat,lng){
-  var el=document.getElementById('repair-list');
-  try{
+// r58: قراءة كل التجار النشطين مرة واحدة (مع الصفحات) — الإحداثيات تُقبل رقماً أو نصاً (بوابة التجار تحفظها نصاً)
+var _emVendorsP = null;
+function _emNum(v){ if(!v) return 0; var x = v.doubleValue!=null ? v.doubleValue : (v.integerValue!=null ? v.integerValue : v.stringValue); x = parseFloat(x); return isFinite(x) ? x : 0; }
+function _emStr(v){ return (v && v.stringValue) ? String(v.stringValue).trim() : ''; }
+function _emVendors(){
+  if (_emVendorsP) return _emVendorsP;
+  _emVendorsP = (async function(){
     await _emTokenReady;
-    var url='https://firestore.googleapis.com/v1/projects/proton-egypt-official/databases/(default)/documents/vendors?key=AIzaSyAxc-i2-VmE14fhFCdf-vGi2GaRzg1VqoQ&pageSize=100';
-    var res=await fetch(url,{headers:_emFsHeaders()});
-    var data=await res.json();
-    var docs=(data.documents||[]).map(function(d){
-      var f=d.fields||{};
-      if((f.status&&f.status.stringValue||'')!=='active')return null;
-      var vLat=parseFloat((f.lat&&(f.lat.doubleValue||f.lat.integerValue))||0);
-      var vLng=parseFloat((f.lng&&(f.lng.doubleValue||f.lng.integerValue))||0);
-      if(!vLat||!vLng)return null;
-      return {
-        name:(f.storeName&&f.storeName.stringValue)||'مركز صيانة',
-        area:(f.area&&f.area.stringValue)||'',
-        phone:(f.phone&&f.phone.stringValue)||'',
-        lat:vLat,lng:vLng,
-        dist:haversine(lat,lng,vLat,vLng)
-      };
-    }).filter(Boolean).sort(function(a,b){return a.dist-b.dist;}).slice(0,5);
-
-    if(!docs.length){el.innerHTML='<div class="em-loading">🛠️<br>لا توجد مراكز صيانة مسجّلة قريبة</div>';return;}
-    el.innerHTML=docs.map(function(v){
-      var d=fmtDist(v.dist);
-      var act=v.phone?('window.open(\'https://wa.me/'+fmtPhone(v.phone)+'\',\'_blank\')'):'openMap('+v.lat+','+v.lng+')';
-      return '<div class="place-card" onclick="'+act.replace(/"/g,"'")+'">'
-        +'<div class="place-icon">🔧</div>'
-        +'<div class="place-info"><div class="place-name">'+esc(v.name)+'</div>'
-        +'<div class="place-addr">'+esc(v.area||'اضغط للتواصل')+'</div></div>'
-        +'<div class="place-dist"><span class="place-dist-num">'+d.num+'</span>'
-        +'<span class="place-dist-unit">'+d.unit+'</span></div></div>';
-    }).join('');
-  }catch(e){
-    el.innerHTML='<div class="em-loading">❌<br>تعذّر تحميل مراكز الصيانة</div>';
+    var out = [], pt = '', n = 0;
+    do {
+      var url = 'https://firestore.googleapis.com/v1/projects/proton-egypt-official/databases/(default)/documents/vendors?key=AIzaSyAxc-i2-VmE14fhFCdf-vGi2GaRzg1VqoQ&pageSize=300' + (pt ? '&pageToken=' + encodeURIComponent(pt) : '');
+      var res = await fetch(url, { headers: _emFsHeaders() });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      var data = await res.json();
+      (data.documents || []).forEach(function(d){
+        var f = d.fields || {};
+        if (_emStr(f.status) !== 'active') return;
+        var la = _emNum(f.lat), ln = _emNum(f.lng);
+        if (!(Math.abs(la) > 0.0001 && Math.abs(ln) > 0.0001 && Math.abs(la) <= 90 && Math.abs(ln) <= 180)) { la = 0; ln = 0; }
+        out.push({ name: _emStr(f.storeName) || 'مركز صيانة', area: _emStr(f.area) || _emStr(f.gov), cat: _emStr(f.category), phone: _emStr(f.phone), lat: la, lng: ln });
+      });
+      pt = data.nextPageToken || ''; n++;
+    } while (pt && n < 10);
+    // نفس الاسم ونفس الموقع = نفس المركز مكرراً → يظهر مرة واحدة
+    var seen = {}, res2 = [];
+    out.forEach(function(v){ var k = v.name.replace(/\s+/g, ' ') + '|' + (v.lat ? v.lat.toFixed(4) + ',' + v.lng.toFixed(4) : (v.phone || v.area)); if (seen[k]) { if (!seen[k].area && v.area) seen[k].area = v.area; if (!seen[k].phone && v.phone) seen[k].phone = v.phone; return; } seen[k] = v; res2.push(v); });
+    return res2;
+  })();
+  _emVendorsP.catch(function(){ _emVendorsP = null; });
+  return _emVendorsP;
+}
+function _emCard(v, dist){
+  var act = v.phone ? ('window.open(\'https://wa.me/' + fmtPhone(v.phone) + '\',\'_blank\')') : (v.lat ? 'openMap(' + v.lat + ',' + v.lng + ')' : '');
+  var d = dist != null ? fmtDist(dist) : null;
+  var sub = [v.area, v.cat].filter(Boolean).join(' · ') || 'اضغط للتواصل';
+  return '<div class="place-card"' + (act ? ' onclick="' + act.replace(/"/g, "'") + '"' : '') + '>'
+    + '<div class="place-icon">🔧</div>'
+    + '<div class="place-info"><div class="place-name">' + esc(v.name) + '</div>'
+    + '<div class="place-addr">' + esc(sub) + '</div></div>'
+    + (d ? '<div class="place-dist"><span class="place-dist-num">' + d.num + '</span><span class="place-dist-unit">' + d.unit + '</span></div>'
+         : '<div class="place-dist"><span style="font-size:10px;color:rgba(255,255,255,0.35);white-space:nowrap">' + (v.lat ? '—' : 'بدون موقع') + '</span></div>')
+    + '</div>';
+}
+var _emHadLoc = false;
+async function loadRepair(lat,lng){
+  var el = document.getElementById('repair-list');
+  try {
+    var all = await _emVendors();
+    if (lat == null && _emHadLoc) return; // الترتيب بالموقع وصل أولاً — لا نستبدله بالقائمة غير المرتبة
+    if (!all.length) { el.innerHTML = '<div class="em-loading">🛠️<br>لا توجد مراكز صيانة مسجّلة</div>'; return; }
+    var hasLoc = (lat != null && lng != null && isFinite(lat) && isFinite(lng));
+    if (hasLoc) _emHadLoc = true;
+    var withC = all.filter(function(v){ return v.lat; }), noC = all.filter(function(v){ return !v.lat; });
+    var h = '';
+    if (hasLoc) {
+      withC.forEach(function(v){ v._d = haversine(lat, lng, v.lat, v.lng); });
+      withC.sort(function(a, b){ return a._d - b._d; });
+      h += withC.map(function(v){ return _emCard(v, v._d); }).join('');
+    } else {
+      withC.sort(function(a, b){ return a.name.localeCompare(b.name, 'ar'); });
+      h += withC.map(function(v){ return _emCard(v, null); }).join('');
+    }
+    if (noC.length) {
+      noC.sort(function(a, b){ return a.name.localeCompare(b.name, 'ar'); });
+      h += '<div style="font-size:11px;color:rgba(255,255,255,0.4);margin:14px 4px 8px">📍 مراكز لم تحدد موقعها على الخريطة بعد (' + noC.length + ')</div>'
+        + noC.map(function(v){ return _emCard(v, null); }).join('');
+    }
+    el.innerHTML = '<div style="font-size:11px;color:rgba(255,255,255,0.4);margin:0 4px 10px">' + (hasLoc ? 'مرتبة من الأقرب إليك' : 'فعّل الموقع لترتيبها من الأقرب') + ' · ' + (all.length === 1 ? 'مركز واحد' : all.length === 2 ? 'مركزان' : all.length + (all.length <= 10 ? ' مراكز' : ' مركزاً')) + '</div>' + h;
+  } catch(e) {
+    el.innerHTML = '<div class="em-loading">❌<br>تعذّر تحميل مراكز الصيانة</div>';
   }
 }
 
@@ -418,36 +453,10 @@ async function loadRepair(lat,lng){
   }
 })();
 
-function loadRepairNoLoc(){
-  // تحميل كل مراكز الصيانة بدون ترتيب بالمسافة
-  var el=document.getElementById('repair-list');
-  _emTokenReady.then(function(){
-  return fetch('https://firestore.googleapis.com/v1/projects/proton-egypt-official/databases/(default)/documents/vendors?key=AIzaSyAxc-i2-VmE14fhFCdf-vGi2GaRzg1VqoQ&pageSize=10',{headers:_emFsHeaders()});
-  })
-  .then(function(r){return r.json();})
-  .then(function(data){
-    var docs=(data.documents||[]).filter(function(d){
-      return (d.fields&&d.fields.status&&d.fields.status.stringValue)==='active';
-    }).slice(0,5);
-    if(!docs.length){el.innerHTML='<div class="em-loading">🛠️<br>لا توجد مراكز مسجّلة</div>';return;}
-    el.innerHTML=docs.map(function(d){
-      var f=d.fields||{};
-      var name=(f.storeName&&f.storeName.stringValue)||'مركز صيانة';
-      var area=(f.area&&f.area.stringValue)||'';
-      var phone=(f.phone&&f.phone.stringValue)||'';
-      var vLat=parseFloat((f.lat&&(f.lat.doubleValue||f.lat.integerValue))||0);
-      var vLng=parseFloat((f.lng&&(f.lng.doubleValue||f.lng.integerValue))||0);
-      var act=phone?('window.open(\'https://wa.me/'+fmtPhone(phone)+'\',\'_blank\')'):'openMap('+vLat+','+vLng+')';
-      return '<div class="place-card" onclick="'+act.replace(/"/g,"'")+'">'
-        +'<div class="place-icon">🔧</div>'
-        +'<div class="place-info"><div class="place-name">'+esc(name)+'</div>'
-        +'<div class="place-addr">'+esc(area||'اضغط للتواصل')+'</div></div>'
-        +'<div class="place-dist"><span style="font-size:10px;color:rgba(255,255,255,0.3)">—</span></div></div>';
-    }).join('');
-  }).catch(function(){ el.innerHTML='<div class="em-loading">❌<br>تعذّر تحميل مراكز الصيانة</div>'; });
-}
+function loadRepairNoLoc(){ loadRepair(null, null); }
 
 window.refreshLocation = function() {
+  _emVendorsP = null; // r58: إعادة قراءة المراكز عند التحديث
   var btn = document.getElementById('refresh-btn');
   var locTxt = document.getElementById('refresh-loc-txt');
   if(btn) btn.classList.add('spinning');
