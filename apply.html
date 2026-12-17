@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- build r56 · pe-portal -->
+<!-- build r57 · pe-portal -->
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8">
@@ -1192,7 +1192,30 @@ window.loadMemberDashOffers = async function() {
       container.innerHTML = '<div class="card-box" style="text-align:center;padding:20px;color:var(--text-muted)">لا توجد عروض متاحة حالياً</div>';
       return;
     }
+    // r57: لون مميز لكل تاجر + تجميع عروض التاجر الواحد متتالية تحت عنوان بلونه
+    var _vk = function(o){ return String(o.vendorId || o.storeName || '-'); };
+    var _VPAL = ['#C9A84C','#4DA3FF','#2ECC71','#A78BFA','#FF9F43','#1ABC9C','#FF6B9A','#22D3EE','#E2C472','#7C9CFF'];
+    var _vName = {}, _vCnt = {};
+    offers.forEach(function(o){ var k = _vk(o); _vCnt[k] = (_vCnt[k] || 0) + 1; if (!_vName[k]) _vName[k] = String(o.storeName || ''); });
+    offers.sort(function(a, b){ var ka = _vk(a), kb = _vk(b); if (ka === kb) return 0; return (_vName[ka] || ka).localeCompare(_vName[kb] || kb, 'ar') || (ka < kb ? -1 : 1); });
+    var _vCol = {}, _used = {};
+    Object.keys(_vCnt).sort().forEach(function(k){
+      var h = 0; for (var i = 0; i < k.length; i++) h = (h * 31 + k.charCodeAt(i)) >>> 0;
+      var ix = h % _VPAL.length, n = 0;
+      while (_used[ix] && n < _VPAL.length) { ix = (ix + 1) % _VPAL.length; n++; }
+      _used[ix] = 1; _vCol[k] = _VPAL[ix];
+    });
+    var _rgba = function(hex, a){ var n = parseInt(hex.slice(1), 16); return 'rgba(' + (n >> 16 & 255) + ',' + (n >> 8 & 255) + ',' + (n & 255) + ',' + a + ')'; };
+    var _prevK = null;
     container.innerHTML = offers.map(function(o) {
+      var _k = _vk(o), _c = _vCol[_k], _head = '';
+      if (_k !== _prevK) {
+        _head = '<div style="display:flex;align-items:center;gap:8px;margin:' + (_prevK === null ? '2px' : '22px') + ' 2px 10px;padding:8px 12px;border-radius:12px;background:linear-gradient(90deg,' + _rgba(_c, .16) + ',' + _rgba(_c, .02) + ');border:1px solid ' + _rgba(_c, .35) + '">'
+          + '<span style="width:10px;height:10px;border-radius:50%;background:' + _c + ';box-shadow:0 0 8px ' + _rgba(_c, .8) + ';flex-shrink:0"></span>'
+          + '<span style="font-size:13px;font-weight:900;color:' + _c + ';flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">🏪 ' + esc(_vName[_k] || 'تاجر') + '</span>'
+          + '<span style="font-size:11px;font-weight:800;color:#111;background:' + _c + ';padding:2px 9px;border-radius:20px;flex-shrink:0">' + (_vCnt[_k] === 1 ? 'عرض واحد' : (_vCnt[_k] === 2 ? 'عرضان' : _vCnt[_k] + (_vCnt[_k] <= 10 ? ' عروض' : ' عرضاً'))) + '</span></div>';
+        _prevK = _k;
+      }
       var safeOid = (o.docId||'').replace(/"/g,'');
       var safeVid    = (o.vendorId||'').replace(/"/g,'');
       var safeOTitle  = (o.title||'').replace(/"/g,'').replace(/'/g,'');
@@ -1231,13 +1254,13 @@ window.loadMemberDashOffers = async function() {
           + (nImg ? '<button type="button" onclick="window._mOfferImgs(\''+safeOid+'\',-1)" style="margin-top:8px;width:100%;background:rgba(201,168,76,0.1);border:1px solid rgba(201,168,76,0.35);color:var(--gold);border-radius:8px;padding:7px;font-family:Cairo,sans-serif;font-size:12px;font-weight:700;cursor:pointer">📷 عرض صور الأصناف ('+nImg+')</button>' : '')
           + '</div>';
       }
-      return '<div class="card-box" style="margin-bottom:14px">'
+      return _head + '<div class="card-box" style="margin-bottom:14px;border:1px solid ' + _rgba(_c, .42) + ';border-right:4px solid ' + _c + ';background:linear-gradient(225deg,' + _rgba(_c, .09) + ' 0%,rgba(255,255,255,0.02) 55%)">'
         + '<div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:6px">'
         + '<div>'
         + '<div style="font-size:15px;font-weight:900;color:white">'+(esc(o.title)||esc(o.storeName)||'')
           + (o.discount ? ' <span style="color:var(--gold);font-size:13px">'+esc(o.discount)+'% خصم</span>' : '')
           + '</div>'
-        + '<div style="font-size:12px;color:var(--text-muted);margin-top:2px">🏪 '+(esc(o.storeName)||'')+(o.category?' | '+esc(o.category):'')+'</div>'
+        + '<div style="font-size:12px;margin-top:4px;display:flex;align-items:center;gap:6px;flex-wrap:wrap"><span style="display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:20px;background:' + _rgba(_c, .14) + ';border:1px solid ' + _rgba(_c, .4) + ';color:' + _c + ';font-weight:800"><span style="width:7px;height:7px;border-radius:50%;background:' + _c + '"></span>'+(esc(o.storeName)||'')+'</span>'+(o.category?'<span style="color:var(--text-muted)">'+esc(o.category)+'</span>':'')+'</div>'
         + (o.description ? '<div style="font-size:12px;margin-top:4px;color:rgba(255,255,255,0.7)">'+esc(o.description)+'</div>' : '')
         + '<div style="font-size:11px;color:var(--text-muted);margin-top:4px">'
         + (o.offerType==='date' ? '⏱️ حتى: '+esc(o.offerEndDate)
