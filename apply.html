@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- build r50.1 · pe-portal -->
+<!-- build r51 · pe-portal -->
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8">
@@ -2457,6 +2457,28 @@ window._peFit = function(src, sides, max){
 .mx-stats{display:flex;gap:8px}.mx-stats div{flex:1;text-align:center;border-radius:12px;padding:8px 4px;font-size:11.5px;color:#ccc;background:rgba(255,255,255,.04)}
 .mx-stats b{display:block;font-size:18px}.mx-stats .ok b{color:#2ecc71}.mx-stats .yel b{color:#F5A623}.mx-stats .red b{color:#ff6b5b}.mx-stats .unk b{color:#999}
 .mx-upd .mx-row{display:flex;gap:8px}.mx-upd .mx-row input{flex:1}.mx-upd .mx-row .mx-btn{width:auto;margin:0;padding:12px 18px;font-size:14px}
+.mx-refbtn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin:0 0 12px;padding:12px;border-radius:14px;border:1.5px solid rgba(46,204,113,.5);background:linear-gradient(170deg,rgba(46,204,113,.12),rgba(46,204,113,.03));color:#7ef0b0;font-family:Cairo,sans-serif;font-size:14.5px;font-weight:900;cursor:pointer}
+#mx-ref{position:fixed;inset:0;z-index:99990;background:#0a0a0a;display:flex;flex-direction:column;direction:rtl;font-family:Cairo,sans-serif}
+#mx-ref .hd{display:flex;align-items:center;gap:10px;padding:14px 14px 10px;color:#fff}
+#mx-ref .hd b{flex:1;font-size:15.5px;line-height:1.5}#mx-ref .hd small{display:block;font-size:11.5px;color:rgba(237,224,196,.65);font-weight:700}
+#mx-ref .x{flex-shrink:0;width:38px;height:38px;border-radius:12px;border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.06);color:#fff;font-size:18px;cursor:pointer}
+#mx-ref .wrap{flex:0 1 auto;overflow:auto;direction:ltr;margin:0 10px;border-radius:14px;background:#f2f2f2;-webkit-overflow-scrolling:touch}
+#mx-ref table{border-collapse:separate;border-spacing:0;direction:ltr;font-family:Arial,Cairo,sans-serif;color:#111;min-width:100%}
+#mx-ref th,#mx-ref td{border-bottom:2px solid #fff;border-left:2px solid #fff;text-align:center;padding:0;white-space:nowrap}
+#mx-ref thead th{background:#d9d9d9;position:sticky;top:0;z-index:2}
+#mx-ref thead tr:nth-child(2) th{top:86px;background:#fff;font-size:10px;font-weight:700;padding:4px 3px;border-bottom:2px solid #9a9a9a}
+#mx-ref thead .km{height:86px;width:46px;min-width:46px}
+#mx-ref thead .km span{display:inline-block;writing-mode:vertical-rl;transform:rotate(180deg);font-weight:900;font-size:12px;letter-spacing:.3px}
+#mx-ref .lb{position:sticky;left:0;z-index:1;background:#efefef;text-align:left;padding:4px 6px;font-size:9.5px;font-weight:700;width:112px;min-width:112px;max-width:112px;white-space:normal;line-height:1.25;box-shadow:2px 0 0 #c9c9c9}
+#mx-ref .lb i{display:block;font-style:normal;font-family:Cairo,sans-serif;font-weight:800;color:#222;font-size:11px;direction:rtl;text-align:left}
+#mx-ref thead .lb{z-index:3;background:#d9d9d9;font-size:12px;font-weight:900;line-height:1.35;padding:8px}
+#mx-ref tbody td{background:#efefef;height:34px}
+#mx-ref tbody tr:nth-child(odd) td{background:#e9e9e9}
+#mx-ref .ck{display:inline-block;width:13px;height:13px;border-radius:3px;background:#7a7a7a;position:relative;vertical-align:middle}
+#mx-ref .ck:after{content:"";position:absolute;left:4px;top:1.5px;width:3px;height:6px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
+#mx-ref .bx{display:inline-block;width:12px;height:12px;border-radius:3px;border:1.5px solid #555;background:#fff;vertical-align:middle}
+#mx-ref .nx{background:#d8f5e3 !important}#mx-ref thead .nx{background:#2ecc71 !important;color:#fff}
+#mx-ref .ft{padding:10px 14px 16px;font-size:12px;line-height:1.8;color:rgba(237,224,196,.8)}
 .mx-seg{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;background:rgba(255,255,255,.04);padding:5px;border-radius:14px;margin-bottom:12px}
 .mx-seg button{border:none;background:transparent;color:#bbb;font-family:Cairo,sans-serif;font-weight:800;font-size:13px;padding:9px 4px;border-radius:10px;cursor:pointer}
 .mx-seg button.on{background:linear-gradient(135deg,#B08030,#E2C472);color:#0A0A0A}
@@ -3229,6 +3251,37 @@ window._bioportal = 'apply';
     if (m % 100000 === 0) a.push('سير الإدارة (المجموعات)', 'طقم سير الكاتينة');
     return a;
   }
+  // r51: الجدول المرجعي — نسخة طبق الأصل من جدول التوكيل (ساجا 2024–2026) كجدول حقيقي داخل التطبيق
+  var REF_ROWS = [
+    ['ENGINE OIL', 'زيت محرك', 10], ['ENGINE OIL FILTER', 'فلتر زيت محرك', 10], ['DRN PLUG WASHER', 'وردة طبة زيت', 10],
+    ['FUEL FILTER', 'فلتر البنزين', 20], ['AIR FILTER', 'فلتر هواء', 20], ['CABIN FILTER', 'فلتر التكييف', 0],
+    ['POWER STEERING FLUID', 'زيت باور', 40], ['TRANSMISSION OIL', 'زيت فتيس', 60], ['SPARK PLUGS', 'شمعة الإحتراق (البوجيهات)', 20],
+    ['DRIVE BELT', 'سير إدارة', 100], ['TIMING BELT KIT', 'طقم سير كاتينة', 100], ['ENGINE COOLANT', 'سائل تبريد المحرك', 40],
+    ['BRAKE FLUID', 'سائل الفرامل', 40], ['ADDS-ON', 'الإضافات', -1]
+  ];
+  window.calcRef = function(){
+    var o = document.getElementById('mx-ref'); if (o) o.remove();
+    var d = C.d, nx = OFF(d) ? Math.floor((d.odo || 0) / 10000) * 10 + 10 : 0;
+    var cols = []; for (var k = 10; k <= 200; k += 10) cols.push(k);
+    var h = '<div class="hd"><b>📘 الجدول المرجعي للصيانات الدورية<small>بروتون ساجا 2024 – 2026 · حسب جدول التوكيل المعتمد · كل 10,000 كم أو 6 شهور — أيهما أسبق</small></b><button type="button" class="x" onclick="document.getElementById(\'mx-ref\').remove()">✕</button></div>'
+      + '<div class="wrap"><table><thead><tr><th class="lb" rowspan="2">RECOMMENDED<br>SERVICE</th>'
+      + cols.map(function(k){ return '<th class="km' + (k === nx ? ' nx' : '') + '"><span>' + (k * 1000).toLocaleString('en-US') + ' KM</span></th>'; }).join('') + '</tr><tr>'
+      + cols.map(function(k){ return '<th' + (k === nx ? ' class="nx"' : '') + '>' + (k / 10 * 6) + '-MONTH</th>'; }).join('') + '</tr></thead><tbody>'
+      + REF_ROWS.map(function(r){
+          return '<tr><td class="lb">' + r[0] + '<i>' + r[1] + '</i></td>' + cols.map(function(k){
+            var c = r[2] === -1 ? '<span class="bx"></span>' : (r[2] > 0 && k % r[2] === 0 ? '<span class="ck"></span>' : '');
+            return '<td' + (k === nx ? ' class="nx"' : '') + '>' + c + '</td>'; }).join('') + '</tr>';
+        }).join('')
+      + '</tbody></table></div>'
+      + '<div class="ft">↔️ اسحب الجدول يميناً ويساراً لرؤية كل المواعيد حتى 200,000 كم.'
+      + (nx ? '<br>🟩 العمود المظلّل = صيانتك القادمة (' + (nx * 1000).toLocaleString('ar-EG') + ' كم).' : '')
+      + '<br>📌 يخص هذا الجدول بروتون ساجا موديلات 2024 – 2026. لباقي الموديلات راجع كتيب الصيانة أو مركز الخدمة.</div>';
+    o = document.createElement('div'); o.id = 'mx-ref'; o.innerHTML = h;
+    o.addEventListener('click', function(e){ if (e.target === o) o.remove(); });
+    document.body.appendChild(o);
+    if (nx) { try { var w = o.querySelector('.wrap'), c = o.querySelector('thead th.nx'); if (w && c) w.scrollLeft = Math.max(0, c.offsetLeft - 112 - 46); } catch(e) {} }
+  };
+  function refBtn(){ return '<button type="button" class="mx-refbtn" onclick="window.calcRef()">📘 الجدول المرجعي</button>'; }
   function sagaPlan(d){
     if (!OFF(d)) return '';
     var y = parseInt(d.year, 10) || 0, m = Math.floor((d.odo || 0) / 10000) * 10000 + 10000, mo = (m / 10000) * 6;
@@ -3354,6 +3407,7 @@ window._bioportal = 'apply';
       + (d.model === 'saga' && !(parseInt(d.year, 10) > 0) ? '<div class="mx-alert y" style="display:flex"><div style="font-size:22px">📅</div><div><b>حدّد سنة موديل ساجا</b><small>اضغط «تعديل بيانات السيارة» واختر السنة — موديلات 2024 وأحدث لها تعامل خاص بسبب الضمان</small></div></div>' : '')
       + '<div class="mx-card mx-upd"><div class="mx-t">📍 تحديث العداد</div><div class="mx-s">اكتب قراءة العداد الآن لتعرف موعد صيانتك القادمة</div>'
       + '<div class="mx-row"><input id="mx-odo" type="number" inputmode="numeric" placeholder="' + km(d.odo) + '" dir="ltr"><button class="mx-btn" onclick="window.calcOdo()">تحديث</button></div></div>'
+      + refBtn()
       + '<div class="mx-seg">' + [['status','📋 الحالة'],['log','🧾 السجل'],['check','🔍 فحص دوري']].map(function(v){ return '<button class="' + (C.view === v[0] ? 'on' : '') + '" onclick="window.calcSwitchView(\'' + v[0] + '\')">' + v[1] + '</button>'; }).join('') + '</div>'
       + (C.view === 'log' ? logHtml(d) : C.view === 'check' ? checkHtml(d) : war ? warHtml(d) : sagaPlan(d) + partsHtml(rs))
       + '<button class="mx-btn ghost" onclick="window.calcEdit()">⚙️ تعديل بيانات السيارة</button>';
@@ -3388,7 +3442,7 @@ window._bioportal = 'apply';
   function formHtml(){
     var d = C.d || C.sug || { model:'', trans:'', odo:'', oilType:'full', sparkType:'normal', last:{} };
     var ts = (TMAP[d.model] || []);
-    return (C.sug && !C.d ? '<div class="mx-alert y" style="display:flex"><div style="font-size:22px">💡</div><div><b>وجدنا بيانات صيانة سابقة على هذا الجهاز</b><small>راجعها جيداً — قد تكون لعضو آخر استخدم نفس الجهاز — ثم احفظها لحسابك أو امسحها</small></div></div>' : '')
+    return refBtn() + (C.sug && !C.d ? '<div class="mx-alert y" style="display:flex"><div style="font-size:22px">💡</div><div><b>وجدنا بيانات صيانة سابقة على هذا الجهاز</b><small>راجعها جيداً — قد تكون لعضو آخر استخدم نفس الجهاز — ثم احفظها لحسابك أو امسحها</small></div></div>' : '')
       + '<div class="mx-card"><div class="mx-t">🚗 بيانات سيارتك</div><div class="mx-s">تُحفظ في حسابك أنت فقط، ولا تظهر لأي عضو آخر</div>'
       + '<label>الموديل</label><select id="mx-model" onchange="window.calcUpdateTransmission();window._mxYear()"><option value="">— اختر الموديل —</option>' + Object.keys(MODELS).map(function(k){ return '<option value="' + k + '"' + (d.model === k ? ' selected' : '') + '>' + MODELS[k] + '</option>'; }).join('') + '</select>'
       + '<div id="mx-year-box">' + yearBox(d) + '</div>'
