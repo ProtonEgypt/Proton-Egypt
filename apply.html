@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- build r45 · pe-portal -->
+<!-- build r46 · pe-portal -->
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8">
@@ -297,7 +297,7 @@ window.submitApplication=async function(){
 };
 
 function showSuccess(name,reqRef){
-  try { var _rb=document.getElementById('succ-rev'); if(!_rb){ _rb=document.createElement('div'); _rb.id='succ-rev'; var _rf=document.getElementById('success-ref'); _rf.parentNode.insertBefore(_rb,_rf.nextSibling); } _rb.innerHTML=window._peRevBox(Date.now(),'member'); window._peCD('pe-cd-rev', Date.now()+window._peDAY); } catch(_cd) {}
+  try { var _sc=document.getElementById('succ-card'); _sc.innerHTML=window._peRegCard({kind:'member',name:name,ref:reqRef,copyFn:'window._inqCopy',startMs:Date.now()}); window._peCD('pe-cd-rev', Date.now()+window._peDAY, function(){ var b=document.getElementById('pe-box-rev'); if(b) b.outerHTML=window._peOverdueBox(); }); } catch(_cd) {}
   document.getElementById('form-section').style.display='none';
   document.getElementById('success-section').style.display='block';
   document.getElementById('success-name').textContent=name;
@@ -361,14 +361,7 @@ window._renderInqCreds = function(found, creds, ref, ph){
     if (creds.seen && creds.seen.toMillis) _tEnd = creds.seen.toMillis() + window._peDAY;
     else { _tEnd = Date.now() + window._peDAY; if (window._inqKey) { updateDoc(doc(db,'req_creds',window._inqKey), { seen: serverTimestamp() }).catch(function(){}); } }
     if (_tEnd <= Date.now()) { box.innerHTML = window._peTmpExpiredBox(); box.style.display = 'block'; return; }
-    h = '<div style="margin-top:12px;padding:14px;border-radius:14px;background:linear-gradient(135deg,rgba(0,200,100,.12),rgba(201,168,76,.08));border:1px solid rgba(0,200,100,.4);text-align:center">'
-      + '<div style="font-size:34px;line-height:1">🎉</div><div style="font-size:17px;font-weight:900;color:#7ef0b0;margin:6px 0">مبروك! تم قبول عضويتك</div>'
-      + '<div style="font-size:12.5px;color:var(--text-muted);line-height:1.8">مرحباً بك في Proton Egypt Official Group. هذه بيانات دخولك:</div>'
-      + '<div style="' + row + '"><div style="text-align:right"><div style="font-size:11px;color:var(--text-muted)">رقم العضوية</div><div style="' + val + '">' + E(creds.pid) + '</div></div><button type="button" style="' + cbtn + '" onclick="window._inqCopy(\'' + E(creds.pid) + '\')">📋 نسخ</button></div>'
-      + '<div style="' + row + '"><div style="text-align:right"><div style="font-size:11px;color:var(--text-muted)">كلمة السر المؤقتة</div><div style="' + val + '">' + E(creds.tmp) + '</div></div><button type="button" style="' + cbtn + '" onclick="window._inqCopy(\'' + E(creds.tmp) + '\')">📋 نسخ</button></div>'
-      + window._peTmpBox(_tEnd, 'member')
-      + '<div style="font-size:12px;color:var(--text-muted);line-height:1.8;margin-top:8px;text-align:right">بعد تغيير كلمة السر لن تظهر هذه البيانات هنا مرة أخرى.</div>'
-      + '<button type="button" class="submit-btn" style="margin-top:10px" onclick="window._inqGoLogin(\'' + E(creds.pid) + '\')">🔑 الدخول إلى حسابي</button></div>';
+    h = window._peCredsCard({ kind:'member', pid:creds.pid, tmp:creds.tmp, endMs:_tEnd, copyFn:'window._inqCopy', loginFn:'window._inqGoLogin' });
   } else if (found.status === 'active') {
     h = '<div style="margin-top:12px;padding:12px;border-radius:12px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.12);font-size:12.5px;line-height:1.9;color:var(--text-muted);text-align:right">'
       + (ph && ph.length >= 8
@@ -2275,14 +2268,10 @@ window._peFit = function(src, sides, max){
     </div>
   </div>
   <div id="success-section" style="display:none">
-    <div class="success-card">
-      <div style="font-size:56px;margin-bottom:14px">✅</div>
-      <div style="font-size:21px;font-weight:900;color:white;margin-bottom:8px">تم إرسال طلبك!</div>
-      <div style="color:var(--text-muted);font-size:14px;line-height:1.8;margin-bottom:10px">مرحباً <strong id="success-name" style="color:white"></strong>! رقم المرجع:</div>
-      <div class="ref-box" id="success-ref"></div>
-      <div class="notice-box">📌 <b>احتفظ برقم المرجع</b> — صوّره أو انسخه الآن<br>🔍 تابع طلبك من تبويب «استعلام طلب» برقم المرجع + رقم الموبايل الذي سجّلت به<br>🎉 عند القبول يظهر لك هناك رقم العضوية وكلمة سر مؤقتة للدخول</div>
-      <button type="button" class="submit-btn" style="margin:8px 0" onclick="(function(){var r=document.getElementById('success-ref').textContent;try{navigator.clipboard.writeText(r);}catch(e){}window.showToast&&window.showToast('📋 تم نسخ رقم المرجع','success');})()">📋 نسخ رقم المرجع</button>
-      <a class="wa-btn" id="whatsapp-share-btn" href="#" target="_blank" rel="noopener noreferrer"><span style="font-size:20px">💬</span> شارك عبر WhatsApp</a>
+    <div class="success-card" style="border-color:rgba(0,200,100,.35);padding:26px 16px 18px">
+      <div id="succ-card"></div>
+      <span id="success-name" style="display:none"></span><span id="success-ref" style="display:none"></span>
+      <a class="wa-btn" id="whatsapp-share-btn" href="#" target="_blank" rel="noopener noreferrer" style="margin-top:14px"><span style="font-size:20px">💬</span> شارك عبر WhatsApp</a>
       <br><span class="back-link" onclick="location.reload()">← تقديم طلب جديد</span>
     </div>
   </div>
@@ -5721,17 +5710,110 @@ window._pmFillMethods = function(sel, list){
 })();
 </script>
 <script>
-/* r45: عدّادات تنازلية محلية (بدون أي قراءات) — مهلة المراجعة 24 ساعة، ومهلة كلمة السر المؤقتة 24 ساعة */
+/* r46: تصميم احترافي لبطاقات التسجيل والانتظار وكلمة السر المؤقتة — عدّادات محلية بدون أي قراءات */
 (function(){
-  var DAY = 86400000, timers = {};
+  var DAY = 86400000, timers = {}, RC = 201.06;
   function pad(n){ return (n < 10 ? '0' : '') + n; }
-  function fmt(ms){ ms = Math.max(0, ms); var s = Math.floor(ms / 1000); return pad(Math.floor(s / 3600)) + ':' + pad(Math.floor(s / 60) % 60) + ':' + pad(s % 60); }
+  function parts(ms){ ms = Math.max(0, ms); var s = Math.floor(ms / 1000); return [pad(Math.floor(s / 3600)), pad(Math.floor(s / 60) % 60), pad(s % 60)]; }
+  function fmt(ms){ return parts(ms).join(':'); }
+  function E(s){ return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
   window._peDAY = DAY;
+  // ── الأنماط ──
+  if (!document.getElementById('pe-ui-css')) {
+    var st = document.createElement('style'); st.id = 'pe-ui-css';
+    st.textContent = [
+      '.pe-card{position:relative;margin-top:14px;padding:18px 16px 16px;border-radius:20px;text-align:center;direction:rtl;font-family:Cairo,sans-serif;color:#EDE0C4;overflow:hidden;box-shadow:0 10px 30px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.05)}',
+      '.pe-card:before{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(120% 70% at 50% -10%,var(--pe-glow),transparent 60%)}',
+      '.pe-card>*{position:relative}',
+      '.pe-gold{--pe-a:#E2C472;--pe-b:#C9A84C;--pe-glow:rgba(201,168,76,.22);background:linear-gradient(170deg,#1b160c,#0f0c07);border:1px solid rgba(201,168,76,.45)}',
+      '.pe-amber{--pe-a:#FFCC80;--pe-b:#FF9F1C;--pe-glow:rgba(255,159,28,.22);background:linear-gradient(170deg,#1f1408,#110b05);border:1px solid rgba(255,183,77,.55)}',
+      '.pe-blue{--pe-a:#9FD0FF;--pe-b:#4DA3FF;--pe-glow:rgba(77,163,255,.18);background:linear-gradient(170deg,#0d1622,#090d13);border:1px solid rgba(100,180,255,.4)}',
+      '.pe-red{--pe-a:#FF9E95;--pe-b:#FF6B6B;--pe-glow:rgba(255,107,107,.18);background:linear-gradient(170deg,#1f0d0d,#120808);border:1px solid rgba(255,107,107,.42)}',
+      '.pe-green{--pe-a:#7EF0B0;--pe-b:#00C864;--pe-glow:rgba(0,200,100,.2);background:linear-gradient(170deg,#0c1a12,#080f0b);border:1px solid rgba(0,200,100,.42)}',
+      '.pe-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 12px;border-radius:999px;font-size:11.5px;font-weight:800;color:var(--pe-a);background:rgba(255,255,255,.05);border:1px solid var(--pe-b);letter-spacing:.2px}',
+      '.pe-dot{width:7px;height:7px;border-radius:50%;background:var(--pe-b);box-shadow:0 0 0 0 var(--pe-b);animation:pePulse 1.8s infinite}',
+      '@keyframes pePulse{0%{box-shadow:0 0 0 0 var(--pe-glow)}70%{box-shadow:0 0 0 8px rgba(0,0,0,0)}100%{box-shadow:0 0 0 0 rgba(0,0,0,0)}}',
+      '.pe-ttl{font-size:17px;font-weight:900;color:#fff;margin:10px 0 2px;line-height:1.5}',
+      '.pe-sub{font-size:12.5px;color:rgba(237,224,196,.7);line-height:1.7}',
+      '.pe-ring{width:84px;height:84px;margin:4px auto 0;position:relative}',
+      '.pe-ring svg{width:84px;height:84px;transform:rotate(-90deg)}',
+      '.pe-ring .bg{fill:none;stroke:rgba(255,255,255,.07);stroke-width:6}',
+      '.pe-ring .fg{fill:none;stroke:url(#peGr);stroke-width:6;stroke-linecap:round;transition:stroke-dashoffset 1s linear}',
+      '.pe-ring .ic{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:30px}',
+      '.pe-clock{display:flex;justify-content:center;align-items:flex-start;gap:6px;direction:ltr;margin:14px 0 6px}',
+      '.pe-t{flex:1;max-width:84px;padding:10px 0 6px;border-radius:14px;background:linear-gradient(180deg,rgba(255,255,255,.07),rgba(255,255,255,.02));border:1px solid rgba(255,255,255,.09);box-shadow:inset 0 -2px 0 rgba(0,0,0,.35)}',
+      '.pe-t b{display:block;font-family:Rajdhani,monospace;font-size:34px;line-height:1;font-weight:700;color:var(--pe-a);font-variant-numeric:tabular-nums;text-shadow:0 0 18px var(--pe-glow)}',
+      '.pe-t i{display:block;font-style:normal;font-size:10.5px;color:rgba(237,224,196,.55);margin-top:5px;font-weight:700}',
+      '.pe-col{font-family:Rajdhani,monospace;font-size:28px;font-weight:700;color:var(--pe-b);padding-top:12px;animation:peBlink 1s steps(2) infinite}',
+      '@keyframes peBlink{50%{opacity:.25}}',
+      '.pe-bar{height:6px;border-radius:6px;background:rgba(255,255,255,.07);overflow:hidden;margin:10px 2px 4px}',
+      '.pe-bar>span{display:block;height:100%;border-radius:6px;background:linear-gradient(90deg,var(--pe-b),var(--pe-a));transition:width 1s linear;margin-right:auto}',
+      '.pe-dl{display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap;font-size:12px;color:rgba(237,224,196,.75);margin-top:6px}',
+      '.pe-dl b{color:var(--pe-a);font-weight:800}',
+      '.pe-steps{display:flex;justify-content:space-between;align-items:flex-start;margin:16px 4px 4px;position:relative}',
+      '.pe-steps:before{content:"";position:absolute;top:15px;right:16%;left:16%;height:2px;background:linear-gradient(270deg,var(--pe-b) 50%,rgba(255,255,255,.12) 50%)}',
+      '.pe-st{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;font-size:11px;font-weight:700;color:rgba(237,224,196,.5);line-height:1.4}',
+      '.pe-st span{width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:14px;background:#14110b;border:2px solid rgba(255,255,255,.14)}',
+      '.pe-st.done span{background:var(--pe-b);border-color:var(--pe-b);color:#111;font-weight:900}',
+      '.pe-st.now span{border-color:var(--pe-b);box-shadow:0 0 0 4px var(--pe-glow)}',
+      '.pe-st.done,.pe-st.now{color:var(--pe-a)}',
+      '.pe-list{list-style:none;margin:14px 0 0;padding:12px;border-radius:14px;background:rgba(0,0,0,.28);border:1px solid rgba(255,255,255,.06);text-align:right}',
+      '.pe-list li{display:flex;gap:10px;align-items:flex-start;font-size:12.5px;line-height:1.75;color:rgba(237,224,196,.88);padding:4px 0}',
+      '.pe-list li+li{border-top:1px dashed rgba(255,255,255,.07)}',
+      '.pe-list .n{flex-shrink:0;width:22px;height:22px;border-radius:7px;display:flex;align-items:center;justify-content:center;font-size:11.5px;font-weight:900;background:rgba(255,255,255,.06);color:var(--pe-a);border:1px solid rgba(255,255,255,.1);margin-top:2px}',
+      '.pe-list b{color:var(--pe-a)}',
+      '.pe-btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin-top:12px;padding:13px;border-radius:14px;border:none;cursor:pointer;font-family:Cairo,sans-serif;font-size:15px;font-weight:900;color:#141007;background:linear-gradient(135deg,#F0D78C,#C9A84C 55%,#A8862F);box-shadow:0 6px 18px rgba(201,168,76,.28)}',
+      '.pe-btn.ghost{background:rgba(255,255,255,.04);color:var(--pe-a);border:1px solid var(--pe-b);box-shadow:none;font-size:14px}',
+      '.pe-btn.wa{background:rgba(37,211,102,.1);color:#5ee08f;border:1px solid rgba(37,211,102,.45);box-shadow:none;font-size:14px}',
+      '.pe-badge{width:66px;height:66px;margin:0 auto;border-radius:50%;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 35% 30%,var(--pe-a),var(--pe-b));box-shadow:0 0 0 7px var(--pe-glow),0 10px 26px rgba(0,0,0,.4);animation:pePop .6s cubic-bezier(.2,1.6,.4,1) both}',
+      '.pe-badge svg{width:34px;height:34px}',
+      '.pe-badge path{fill:none;stroke:#0e0b06;stroke-width:3.4;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:40;stroke-dashoffset:40;animation:peDraw .5s .35s ease forwards}',
+      '@keyframes pePop{from{transform:scale(.4);opacity:0}to{transform:scale(1);opacity:1}}',
+      '@keyframes peDraw{to{stroke-dashoffset:0}}',
+      '.pe-ticket{position:relative;margin:14px 0 4px;padding:14px 14px 12px;border-radius:16px;background:linear-gradient(135deg,rgba(201,168,76,.16),rgba(201,168,76,.04));border:1.5px dashed rgba(226,196,114,.6)}',
+      '.pe-ticket:before,.pe-ticket:after{content:"";position:absolute;top:50%;width:18px;height:18px;margin-top:-9px;border-radius:50%;background:#0d0b07;border:1.5px dashed rgba(226,196,114,.6)}',
+      '.pe-ticket:before{right:-10px}.pe-ticket:after{left:-10px}',
+      '.pe-ticket small{display:block;font-size:11px;font-weight:800;color:rgba(237,224,196,.6);letter-spacing:.3px}',
+      '.pe-ticket strong{display:block;font-family:Rajdhani,monospace;font-size:28px;font-weight:700;letter-spacing:3px;color:#F0D78C;direction:ltr;margin-top:2px;word-break:break-all}',
+      '.pe-cred{display:flex;align-items:center;gap:10px;padding:11px 12px;margin-top:9px;border-radius:14px;background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.09);text-align:right}',
+      '.pe-cred .ic{flex-shrink:0;width:38px;height:38px;border-radius:11px;display:flex;align-items:center;justify-content:center;font-size:18px;background:rgba(226,196,114,.1);border:1px solid rgba(226,196,114,.3)}',
+      '.pe-cred .tx{flex:1;min-width:0}',
+      '.pe-cred small{display:block;font-size:11px;font-weight:700;color:rgba(237,224,196,.6)}',
+      '.pe-cred strong{display:block;font-family:Rajdhani,monospace;font-size:22px;font-weight:700;letter-spacing:2px;color:#F0D78C;direction:ltr;text-align:right;overflow:hidden;text-overflow:ellipsis}',
+      '.pe-cp{flex-shrink:0;padding:7px 12px;border-radius:10px;cursor:pointer;font-family:Cairo,sans-serif;font-size:12px;font-weight:800;color:#E2C472;background:rgba(201,168,76,.12);border:1px solid rgba(201,168,76,.45)}',
+      '.pe-hd{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:2px 2px 12px;margin-bottom:4px;border-bottom:1px solid rgba(255,255,255,.07)}',
+      '.pe-hd .brand{font-size:11px;font-weight:800;color:rgba(237,224,196,.55);letter-spacing:.4px;text-align:right;line-height:1.4}',
+      '.pe-note{margin-top:10px;font-size:11.5px;color:rgba(237,224,196,.55);line-height:1.7}',
+      '.pe-nest{margin-top:14px;text-align:right}.pe-nest .pe-card{margin-top:0}',
+      '@media (max-width:360px){.pe-t b{font-size:28px}.pe-ticket strong{font-size:23px}.pe-cred strong{font-size:19px}}'
+    ].join('\n');
+    (document.head || document.documentElement).appendChild(st);
+  }
+  function ringSvg(id, left){
+    var off = (RC * (1 - Math.max(0, Math.min(1, left / DAY)))).toFixed(2);
+    return '<svg viewBox="0 0 76 76"><defs><linearGradient id="peGr" x1="0" y1="0" x2="1" y2="1"><stop offset="0" style="stop-color:var(--pe-a)"/><stop offset="1" style="stop-color:var(--pe-b)"/></linearGradient></defs>'
+      + '<circle class="bg" cx="38" cy="38" r="32"/><circle class="fg" data-pe-ring="' + id + '" cx="38" cy="38" r="32" stroke-dasharray="' + RC + '" stroke-dashoffset="' + off + '"/></svg>';
+  }
+  function clock(id, left){
+    var p = parts(left);
+    return '<div class="pe-clock" id="' + id + '">'
+      + '<div class="pe-t"><b class="pe-h">' + p[0] + '</b><i>ساعة</i></div><span class="pe-col">:</span>'
+      + '<div class="pe-t"><b class="pe-m">' + p[1] + '</b><i>دقيقة</i></div><span class="pe-col">:</span>'
+      + '<div class="pe-t"><b class="pe-s">' + p[2] + '</b><i>ثانية</i></div></div>';
+  }
+  function bar(id, left){ return '<div class="pe-bar"><span data-pe-bar="' + id + '" style="width:' + (Math.max(0, Math.min(1, left / DAY)) * 100).toFixed(2) + '%"></span></div>'; }
+  function li(n, t){ return '<li><span class="n">' + n + '</span><span>' + t + '</span></li>'; }
   window._peCD = function(id, endMs, onDone){
     if (timers[id]) clearInterval(timers[id]);
     function tick(){
       var el = document.getElementById(id); if (!el) { clearInterval(timers[id]); delete timers[id]; return; }
-      var left = endMs - Date.now(); el.textContent = fmt(left);
+      var left = endMs - Date.now(), p = parts(left);
+      var h = el.querySelector('.pe-h');
+      if (h) { h.textContent = p[0]; el.querySelector('.pe-m').textContent = p[1]; el.querySelector('.pe-s').textContent = p[2]; }
+      else el.textContent = fmt(left);
+      var f = Math.max(0, Math.min(1, left / DAY));
+      var r = document.querySelector('[data-pe-ring="' + id + '"]'); if (r) r.setAttribute('stroke-dashoffset', (RC * (1 - f)).toFixed(2));
+      var b = document.querySelector('[data-pe-bar="' + id + '"]'); if (b) b.style.width = (f * 100).toFixed(2) + '%';
       if (left <= 0) { clearInterval(timers[id]); delete timers[id]; if (onDone) onDone(); }
     }
     tick(); timers[id] = setInterval(tick, 1000);
@@ -5740,36 +5822,80 @@ window._pmFillMethods = function(sel, list){
     try { return new Date(ms).toLocaleString('ar-EG', { weekday:'long', day:'numeric', month:'long', hour:'numeric', minute:'2-digit' }); }
     catch(e) { return new Date(ms).toLocaleString(); }
   };
-  var clock = 'font-family:Rajdhani,monospace;font-size:32px;font-weight:900;letter-spacing:3px;direction:ltr;white-space:nowrap;margin:6px 0';
-  // مهلة المراجعة (طلب قيد المراجعة)
+  var refName = function(kind){ return kind === 'vendor' ? 'كود الطلب' : 'رقم المرجع'; };
+  // ── مهلة المراجعة ──
   window._peRevBox = function(startMs, kind){
-    var end = startMs + DAY;
-    if (Date.now() >= end) return window._peOverdueBox();
-    return '<div style="margin-top:12px;padding:14px;border-radius:14px;background:rgba(201,168,76,.08);border:1.5px solid rgba(201,168,76,.55);text-align:center">'
-      + '<div style="font-size:15px;font-weight:900;color:#E2C472">⏳ تتم مراجعة طلبك خلال 24 ساعة</div>'
-      + '<div id="pe-cd-rev" style="' + clock + ';color:#E2C472">' + fmt(end - Date.now()) + '</div>'
-      + '<div style="font-size:12.5px;line-height:1.9;color:rgba(237,224,196,.85)">تابع حالة طلبك من «استعلام طلب» ب' + (kind === 'vendor' ? 'كود الطلب' : 'رقم المرجع') + ' ورقم الموبايل خلال هذه المدة.<br>📌 احتفظ ب' + (kind === 'vendor' ? 'كود الطلب' : 'رقم المرجع') + ' — بدونه لا يمكنك استلام بيانات الدخول.</div></div>';
+    var end = startMs + DAY, left = end - Date.now();
+    if (left <= 0) return window._peOverdueBox();
+    return '<div class="pe-card pe-gold" id="pe-box-rev">'
+      + '<span class="pe-chip"><span class="pe-dot"></span>قيد المراجعة الآن</span>'
+      + '<div class="pe-ring">' + ringSvg('pe-cd-rev', left) + '<div class="ic">⏳</div></div>'
+      + '<div class="pe-ttl">تتم مراجعة طلبك خلال 24 ساعة</div>'
+      + '<div class="pe-sub">الوقت المتبقي على انتهاء مهلة المراجعة</div>'
+      + clock('pe-cd-rev', left)
+      + '<div class="pe-dl">🗓️ تنتهي المهلة <b>' + E(window._peDeadline(end)) + '</b></div>'
+      + '<div class="pe-steps"><div class="pe-st done"><span><svg viewBox="0 0 24 24" width="16" height="16"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="#111" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>تم استلام الطلب</div><div class="pe-st now"><span>🔎</span>مراجعة الإدارة</div><div class="pe-st"><span>🔑</span>بيانات الدخول</div></div>'
+      + '<ul class="pe-list">'
+      + li('1', 'احتفظ ب<b>' + refName(kind) + '</b> — بدونه لا يمكنك استلام بيانات الدخول.')
+      + li('2', 'تابع طلبك من تبويب <b>«استعلام طلب»</b> ب' + refName(kind) + ' + رقم الموبايل.')
+      + li('3', 'عند القبول يظهر لك ' + (kind === 'vendor' ? 'رقم التاجر' : 'رقم العضوية') + ' و<b>كلمة سر مؤقتة</b> للدخول.')
+      + '</ul></div>';
   };
   window._peOverdueBox = function(){
-    return '<div style="margin-top:12px;padding:14px;border-radius:14px;background:rgba(100,180,255,.06);border:1.5px solid rgba(100,180,255,.4);text-align:right;font-size:12.5px;line-height:1.9;color:rgba(237,224,196,.85)">'
-      + '<div style="font-size:15px;font-weight:900;color:#9fd0ff;margin-bottom:4px">طلبك ما زال قيد المراجعة</div>'
-      + 'نعتذر عن التأخير، ستتم مراجعة طلبك في أقرب وقت. يمكنك التواصل مع الإدارة للاستفسار.'
-      + '<button type="button" onclick="window._peAdminWa()" style="display:block;width:100%;margin-top:10px;padding:10px;border-radius:12px;border:1px solid rgba(37,211,102,.45);background:rgba(37,211,102,.1);color:#5ee08f;font-family:Cairo,sans-serif;font-size:14px;font-weight:800;cursor:pointer">💬 تواصل مع الإدارة (واتساب)</button></div>';
+    return '<div class="pe-card pe-blue" id="pe-box-rev">'
+      + '<span class="pe-chip"><span class="pe-dot"></span>ما زال قيد المراجعة</span>'
+      + '<div style="font-size:40px;line-height:1;margin-top:12px">⏳</div>'
+      + '<div class="pe-ttl">طلبك لم يُرفض — ما زال قيد المراجعة</div>'
+      + '<div class="pe-sub">نعتذر عن التأخير، تجاوزت المراجعة مهلة الـ 24 ساعة وسيتم البت في طلبك في أقرب وقت.<br>يمكنك التواصل مع الإدارة للاستفسار.</div>'
+      + '<button type="button" class="pe-btn wa" onclick="window._peAdminWa()">💬 تواصل مع الإدارة عبر واتساب</button></div>';
   };
-  // مهلة كلمة السر المؤقتة (تبدأ من أول ظهور)
+  // ── مهلة كلمة السر المؤقتة (تبدأ من أول ظهور) ──
   window._peTmpBox = function(endMs, kind){
-    return '<div style="margin-top:12px;padding:14px;border-radius:14px;background:rgba(255,152,0,.08);border:1.5px solid rgba(255,183,77,.7);text-align:right">'
-      + '<div style="font-size:15px;font-weight:900;color:#ffcc80;text-align:center">⏰ تنبيه مهم: كلمة السر المؤقتة صالحة لمدة 24 ساعة فقط</div>'
-      + '<div style="text-align:center;font-size:12px;color:rgba(237,224,196,.7);margin-top:4px">متبقٍ على انتهاء الصلاحية</div>'
-      + '<div id="pe-cd-tmp" style="' + clock + ';color:#ffb74d;text-align:center">' + fmt(endMs - Date.now()) + '</div>'
-      + '<div style="font-size:12.5px;line-height:1.9;color:rgba(237,224,196,.88)">تنتهي صلاحيتها <b style="color:#ffcc80">' + window._peDeadline(endMs) + '</b>.<br>'
-      + '🔐 سجّل الدخول الآن واختر كلمة سر جديدة خاصة بك لتأمين ' + (kind === 'vendor' ? 'حساب متجرك' : 'حسابك') + '.<br>'
-      + '⚠️ بعد انتهاء المدة ستحتاج لطلب كلمة مرور جديدة من «نسيت كلمة المرور».</div></div>';
+    var left = endMs - Date.now();
+    return '<div class="pe-card pe-amber" id="pe-box-tmp" style="margin-top:12px">'
+      + '<span class="pe-chip"><span class="pe-dot"></span>⏰ صالحة لمدة 24 ساعة فقط</span>'
+      + '<div class="pe-ttl" style="font-size:15.5px">متبقٍ على انتهاء صلاحية كلمة السر المؤقتة</div>'
+      + clock('pe-cd-tmp', left) + bar('pe-cd-tmp', left)
+      + '<div class="pe-dl">⌛ تنتهي <b>' + E(window._peDeadline(endMs)) + '</b></div>'
+      + '<ul class="pe-list">'
+      + li('1', 'سجّل الدخول الآن بالبيانات أعلاه.')
+      + li('2', 'اختر <b>كلمة سر جديدة</b> خاصة بك لتأمين ' + (kind === 'vendor' ? 'حساب متجرك' : 'حسابك') + '.')
+      + li('!', 'بعد انتهاء المدة تُلغى هذه الكلمة، وتحتاج لطلب كلمة مرور جديدة من <b>«نسيت كلمة المرور»</b>.')
+      + '</ul></div>';
   };
   window._peTmpExpiredBox = function(){
-    return '<div style="margin-top:12px;padding:14px;border-radius:14px;background:rgba(255,107,107,.06);border:1.5px solid rgba(255,107,107,.4);text-align:right;font-size:12.5px;line-height:1.9;color:rgba(237,224,196,.85)">'
-      + '<div style="font-size:15px;font-weight:900;color:#ff8a80;margin-bottom:4px">⏰ انتهت صلاحية كلمة السر المؤقتة</div>'
-      + 'مرّت 24 ساعة على ظهورها دون تغييرها. اضغط «نسيت كلمة المرور» في صفحة الدخول لطلب كلمة مرور جديدة من الإدارة.</div>';
+    return '<div class="pe-card pe-red" id="pe-box-tmp">'
+      + '<div style="font-size:40px;line-height:1">⌛</div>'
+      + '<div class="pe-ttl">انتهت صلاحية كلمة السر المؤقتة</div>'
+      + '<div class="pe-sub">مرّت 24 ساعة على ظهورها دون تغييرها، فتم إلغاؤها لحماية حسابك.</div>'
+      + '<ul class="pe-list">' + li('1', 'افتح صفحة <b>تسجيل الدخول</b>.') + li('2', 'اضغط <b>«نسيت كلمة المرور»</b> لطلب كلمة مرور جديدة من الإدارة.') + '</ul></div>';
+  };
+  // ── بطاقة بيانات الدخول بعد القبول ──
+  // o = { kind, pid, tmp, endMs, copyFn:'اسم دالة النسخ', loginFn:'اسم دالة الدخول' }
+  window._peCredsCard = function(o){
+    var vend = o.kind === 'vendor', cp = function(v){ return o.copyFn + '(\'' + E(v) + '\')'; };
+    return '<div class="pe-card pe-green" id="pe-creds">'
+      + '<div class="pe-hd"><div class="brand">PROTON EGYPT<br>OFFICIAL GROUP</div><span class="pe-chip"><span class="pe-dot"></span>' + (vend ? 'تاجر معتمد' : 'عضو معتمد') + '</span></div>'
+      + '<div class="pe-badge" style="margin-top:10px"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>'
+      + '<div class="pe-ttl" style="font-size:19px">🎉 مبروك! تم قبول ' + (vend ? 'متجرك' : 'عضويتك') + '</div>'
+      + '<div class="pe-sub">مرحباً بك في Proton Egypt Official Group — هذه بيانات دخولك</div>'
+      + '<div class="pe-cred"><div class="ic">' + (vend ? '🏪' : '🪪') + '</div><div class="tx"><small>' + (vend ? 'رقم التاجر' : 'رقم العضوية') + '</small><strong>' + E(o.pid) + '</strong></div><button type="button" class="pe-cp" onclick="' + cp(o.pid) + '">📋 نسخ</button></div>'
+      + '<div class="pe-cred"><div class="ic">🔑</div><div class="tx"><small>كلمة السر المؤقتة</small><strong>' + E(o.tmp) + '</strong></div><button type="button" class="pe-cp" onclick="' + cp(o.tmp) + '">📋 نسخ</button></div>'
+      + window._peTmpBox(o.endMs, o.kind)
+      + '<button type="button" class="pe-btn" onclick="' + o.loginFn + '(\'' + E(o.pid) + '\')">🔐 الدخول إلى حسابي الآن</button>'
+      + '<div class="pe-note">🔒 بعد تغيير كلمة السر لن تظهر هذه البيانات هنا مرة أخرى.</div></div>';
+  };
+  // ── شاشة «تم إرسال الطلب» ──
+  // o = { kind, name, ref, copyFn, startMs }
+  window._peRegCard = function(o){
+    var vend = o.kind === 'vendor';
+    return '<div class="pe-badge" style="--pe-a:#7EF0B0;--pe-b:#00C864;--pe-glow:rgba(0,200,100,.2)"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>'
+      + '<div class="pe-ttl" style="font-size:21px;margin-top:14px">تم إرسال طلبك بنجاح</div>'
+      + '<div class="pe-sub">' + (o.name ? 'مرحباً <b style="color:#fff">' + E(o.name) + '</b> — ' : '') + 'وصل طلب ' + (vend ? 'انضمام متجرك' : 'عضويتك') + ' إلى الإدارة</div>'
+      + '<div class="pe-ticket"><small>' + (vend ? 'كود الطلب' : 'رقم المرجع') + ' — احتفظ به</small><strong>' + E(o.ref) + '</strong></div>'
+      + '<button type="button" class="pe-btn" onclick="' + o.copyFn + '(\'' + E(o.ref) + '\')">📋 نسخ ' + (vend ? 'كود الطلب' : 'رقم المرجع') + '</button>'
+      + '<div class="pe-note">📸 ننصحك بتصوير هذه الشاشة الآن</div>'
+      + '<div class="pe-nest">' + window._peRevBox(o.startMs || Date.now(), o.kind) + '</div>';
   };
   window._peAdminWa = async function(){
     var n = ''; try { n = typeof window._getAdminWhats === 'function' ? await window._getAdminWhats() : ''; } catch(e) {}
