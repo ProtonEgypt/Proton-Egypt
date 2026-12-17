@@ -1044,3 +1044,11 @@ Owner decision: all current data is TEST data, so new limits apply strictly (old
 - index: iframe البوابات `allow="geolocation; camera; clipboard-write"` صراحة.
 - اختبار /tmp/vt/e2e/t59.py (17 فحص، Leaflet مُحاكى لأن cdnjs محجوب في بيئة الاختبار — عرض الخريطة الحقيقي لم يُختبر هنا).
 - الإصدارات: vendor r59، _REMOTE.vendor 'r59'، app-ver r59. apply r57، admin r55.2. القواعد بدون تغيير.
+
+## r59.1 — رسائل الخطأ في بوابة التجار لم تكن تظهر إطلاقاً (2026-12-17)
+- خطأ قديم (موجود منذ r28 على الأقل): `.err-box{display:none}` بدون قاعدة `.err-box.show` في vendor.html → showErr يضع النص ولا يظهر شيء (reg-error, reset-error, offer-error, settings-error). أي تاجر ينسى خانة يضغط «إرسال طلب الانضمام» فلا يحدث شيء ظاهر (ظهر في فيديو آيفون).
+- الإصلاح: `.err-box.show{display:block}` + حركة ظهور، showErr يمرر للرسالة (scrollIntoView center) ومدة 7 ثوانٍ.
+- submitVendorReg: رسالة بأسماء الخانات الناقصة (اسم المتجر/اسم المسؤول/رقم التواصل/الفئة/المحافظة/المنطقة إن ظهرت) — المحافظة صارت تُتحقق (كانت إجبارية شكلاً فقط)؛ الهاتف يمر عبر _arDig قبل حذف غير الأرقام.
+- apply.html فيها `.err-box.show` أصلاً؛ admin يستخدم style.display — غير متأثرين.
+- اختبار /tmp/vt/e2e/terr.py (لمس على شاشة موبايل): الرسالة تظهر، ثم الإرسال ينجح ويظهر رقم VRQ.
+- الإصدارات: vendor r59.1، _REMOTE.vendor 'r59.1'، app-ver r59.1. القواعد بدون تغيير.
