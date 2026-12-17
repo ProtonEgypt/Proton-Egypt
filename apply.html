@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- build r48 · pe-portal -->
+<!-- build r48.1 · pe-portal -->
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8">
@@ -3211,7 +3211,7 @@ window._bioportal = 'apply';
   ];
   var MODELS = { gen2:'Gen-2 / Persona', saga:'Saga', preve:'Preve / Exora' };
   // r48: ساجا 2024 وأحدث — ما زالت غالباً في ضمان الوكيل، ولم ينشر الوكيل في مصر جدول صيانته الرسمي، والمواعيد هنا مبنية على الموديلات الأقدم
-  function myYear(){ var m = window._memberSession; var y = parseInt(m && m.year, 10); return isNaN(y) ? 0 : y; }
+  function myYear(){ var m = window._memberSession; if (!m || !/saga/i.test(String(m.model || ''))) return 0; var y = parseInt(m.year, 10); return isNaN(y) ? 0 : y; } // r48.1: السنة تُعتمد فقط إذا كانت السيارة المسجّلة ساجا
   function sagaNote(model){
     if (model !== 'saga') return '';
     var y = myYear(); if (y && y < 2024) return '';
