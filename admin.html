@@ -8330,7 +8330,7 @@ service cloud.firestore {
         // العضو نفسه: الموافقة على الخصوصية، طلب تعديل البيانات، حذف الهاش القديم
         || (onlyChanged(['privacyAccepted', 'privacyAcceptedAt', 'pendingChanges', 'changeStatus', 'password',
                          'deletionRequest', 'deletionRequestedAt', 'termsV', 'termsAt', 'mustChange'])
-            && request.resource.data.get('mustChange', false) == false
+            && request.resource.data.get('mustChange', false) in [false, resource.data.get('mustChange', false)]
             && request.resource.data.get('deletionRequest', false) in [true, resource.data.get('deletionRequest', false)]
             && isMember() && mSess().docId == id
             && (!('password' in request.resource.data) || request.resource.data.password == resource.data.get('password', null))
