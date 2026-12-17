@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- build r53 · pe-portal -->
+<!-- build r54 · pe-portal -->
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8">
@@ -3324,7 +3324,9 @@ window._bioportal = 'apply';
   // الاستثناء: متابعة الحاسبة الكاملة على مسؤولية العضو
   window.calcExc = async function(on){
     if (C.busy || !C.d) return;
-    if (on && !confirm('⚠️ تأكيد الاستثناء\n\nأتفهّم أن مواعيد هذه الحاسبة تقديرية ومبنية على الموديلات الأقدم، وأن الاعتماد عليها بدلاً من جدول الصيانات المعتمد من التوكيل يكون على مسؤوليتي الشخصية، وقد يؤثر على الضمان.\n\nهل تريد المتابعة؟')) return;
+    if (on && !(await mxAsk({ tone:'red', icon:'⚠️', title:'تأكيد الاستثناء',
+        body:'أتفهّم أن مواعيد هذه الحاسبة تقديرية ومبنية على الموديلات الأقدم، وأن الاعتماد عليها بدلاً من جدول الصيانات المعتمد من التوكيل يكون <b style="color:#ff9e95">على مسؤوليتي الشخصية</b>، وقد يؤثر على الضمان.',
+        ok:'أوافق وأتابع', cancel:'إلغاء' }))) return;
     var d = clean(C.d); d.exc = !!on;
     C.busy = true; try { await persist(d); C.view = 'status'; render(); toast(on ? '⚠️ تم تفعيل وضع الاستثناء — على مسؤوليتك الشخصية' : '🛡️ تم إلغاء الاستثناء — التزم بجدول التوكيل'); } catch(e) { toast('⚠️ تعذّر الحفظ — حاول مرة أخرى', 'error'); } C.busy = false;
   };
@@ -3494,25 +3496,65 @@ window._bioportal = 'apply';
     catch(e) { toast('⚠️ تعذّر الحفظ في حسابك — تحقق من الاتصال وحاول مرة أخرى', 'error'); if (b) { b.disabled = false; b.textContent = '💾 حفظ ومعرفة حالة سيارتي'; } }
     C.busy = false;
   };
+  // r54: نافذة تأكيد احترافية بدل confirm() — تُرجع Promise<boolean>
+  function mxAsk(o){
+    return new Promise(function(res){
+      var old = document.getElementById('mx-ask'); if (old) old.remove();
+      var tone = o.tone || 'amber';
+      var w = document.createElement('div'); w.id = 'mx-ask';
+      w.style.cssText = 'position:fixed;inset:0;z-index:99995;background:rgba(0,0,0,.78);display:flex;align-items:center;justify-content:center;padding:18px;direction:rtl;font-family:Cairo,sans-serif;animation:mxAskIn .18s ease';
+      w.innerHTML = '<style>@keyframes mxAskIn{from{opacity:0}to{opacity:1}}@keyframes mxAskUp{from{transform:translateY(14px) scale(.97);opacity:0}to{transform:none;opacity:1}}'
+        + '#mx-ask .pe-card{max-width:400px;width:100%;margin:0;animation:mxAskUp .22s cubic-bezier(.2,1.2,.4,1)}'
+        + '#mx-ask .cmp{display:flex;align-items:stretch;gap:8px;margin:14px 0 4px;direction:rtl}'
+        + '#mx-ask .cmp>div{flex:1;padding:10px 6px;border-radius:14px;background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.1)}'
+        + '#mx-ask .cmp small{display:block;font-size:11px;font-weight:800;color:rgba(237,224,196,.6)}'
+        + '#mx-ask .cmp b{display:block;font-family:Rajdhani,monospace;font-size:24px;line-height:1.2;color:#fff;direction:ltr}'
+        + '#mx-ask .cmp .nw b{color:var(--pe-a)}#mx-ask .cmp .ar{flex:0 0 auto;display:flex;align-items:center;border:none;background:none;padding:0;font-size:22px;color:var(--pe-b)}'
+        + '#mx-ask .acts{display:flex;gap:8px;margin-top:14px}#mx-ask .acts .pe-btn{margin-top:0;flex:1}</style>'
+        + '<div class="pe-card pe-' + tone + '">'
+        + '<div style="font-size:42px;line-height:1">' + (o.icon || '⚠️') + '</div>'
+        + '<div class="pe-ttl">' + o.title + '</div>'
+        + (o.body ? '<div class="pe-sub">' + o.body + '</div>' : '')
+        + (o.html || '')
+        + '<div class="acts"><button type="button" class="pe-btn" id="mx-ask-ok">' + (o.ok || 'تأكيد') + '</button><button type="button" class="pe-btn ghost" id="mx-ask-no">' + (o.cancel || 'إلغاء') + '</button></div></div>';
+      document.body.appendChild(w);
+      function done(v){ w.remove(); res(v); }
+      w.querySelector('#mx-ask-ok').onclick = function(){ done(true); };
+      w.querySelector('#mx-ask-no').onclick = function(){ done(false); };
+      w.addEventListener('click', function(e){ if (e.target === w) done(false); });
+    });
+  }
+  function mxCmp(a, b, la, lb){ return '<div class="cmp"><div><small>' + la + '</small><b>' + a + '</b></div><div class="ar">⬅</div><div class="nw"><small>' + lb + '</small><b>' + b + '</b></div></div>'; }
   window.calcOdo = async function(){
     if (C.busy || !C.d) return;
     var v = parseInt(($('mx-odo') || {}).value) || 0;
     if (!v) return toast('⚠️ اكتب قراءة العداد', 'error');
-    if (v < C.d.odo && !confirm('القراءة الجديدة (' + km(v) + ') أقل من السابقة (' + km(C.d.odo) + ').\nهل تريد تصحيح العداد؟')) return;
-    if (v - C.d.odo > 100000 && !confirm('الزيادة كبيرة (' + km(v - C.d.odo) + ' كم). هل القراءة صحيحة؟')) return;
+    if (v < C.d.odo && !(await mxAsk({ tone:'amber', icon:'🧭', title:'القراءة الجديدة أقل من السابقة',
+        html: mxCmp(km(C.d.odo), km(v), 'القراءة المسجّلة', 'القراءة الجديدة')
+          + '<div class="pe-dl" style="margin-top:8px">📉 الفرق <b>' + km(C.d.odo - v) + ' كم</b></div>'
+          + '<ul class="pe-list" style="margin-top:12px"><li><span class="n">!</span><span>عداد السيارة لا يرجع للخلف — غالباً كانت القراءة السابقة <b>مكتوبة بالخطأ</b>.</span></li><li><span class="n">✓</span><span>اضغط <b>«تصحيح العداد»</b> لاعتماد القراءة الجديدة وإعادة حساب مواعيد الصيانة.</span></li></ul>',
+        ok:'✏️ تصحيح العداد', cancel:'إلغاء' }))) return;
+    if (v - C.d.odo > 100000 && !(await mxAsk({ tone:'amber', icon:'🚀', title:'زيادة كبيرة في العداد',
+        html: mxCmp(km(C.d.odo), km(v), 'القراءة المسجّلة', 'القراءة الجديدة')
+          + '<div class="pe-dl" style="margin-top:8px">📈 الزيادة <b>' + km(v - C.d.odo) + ' كم</b></div>'
+          + '<div class="pe-sub" style="margin-top:10px">تأكد من عدد الأصفار قبل الحفظ — هل القراءة صحيحة؟</div>',
+        ok:'✅ نعم، صحيحة', cancel:'تعديل القراءة' }))) return;
     var d = clean(C.d); d.odo = v; d.hist.push({ t: Date.now(), o: v });
     C.busy = true; try { await persist(d); render(); toast('✅ تم تحديث العداد'); } catch(e) { toast('⚠️ تعذّر الحفظ — حاول مرة أخرى', 'error'); } C.busy = false;
   };
   window.calcDone = async function(pid){
     if (C.busy || !C.d) return;
     var p = PARTS.filter(function(x){ return x.id === pid; })[0]; if (!p) return;
-    if (!confirm('تسجيل تغيير «' + p.name + '» عند العداد الحالي ' + km(C.d.odo) + ' كم؟\nحدّث العداد أولاً إذا تغيّر.')) return;
+    if (!(await mxAsk({ tone:'green', icon:p.icon, title:'تسجيل تغيير «' + E(p.name) + '»',
+        html:'<div class="pe-ticket" style="margin-top:12px"><small>عند العداد الحالي</small><strong>' + km(C.d.odo) + ' كم</strong></div>'
+          + '<div class="pe-sub" style="margin-top:8px">💡 إذا تغيّر العداد منذ آخر تحديث، حدّثه أولاً ثم سجّل التغيير.</div>',
+        ok:'✅ تسجيل التغيير', cancel:'إلغاء' }))) return;
     var d = clean(C.d); d.last[pid] = d.odo; d.svc.push({ t: Date.now(), p: pid, o: d.odo });
     C.busy = true; try { await persist(d); render(); toast('✅ تم تسجيل الصيانة'); } catch(e) { toast('⚠️ تعذّر الحفظ — حاول مرة أخرى', 'error'); } C.busy = false;
   };
   window.calcEdit = function(){ C.edit = true; render(); window.scrollTo(0, 0); };
   window.calcCancel = function(){ C.edit = false; render(); };
-  window.calcDropLegacy = function(){ if (!confirm('مسح بيانات الصيانة السابقة من هذا الجهاز؟')) return; clearLegacy(); C.sug = null; render(); };
+  window.calcDropLegacy = async function(){ if (!(await mxAsk({ tone:'red', icon:'🗑️', title:'مسح بيانات الصيانة السابقة؟', body:'سيتم مسحها من هذا الجهاز فقط.', ok:'مسح', cancel:'إلغاء' }))) return; clearLegacy(); C.sug = null; render(); };
   window.calcSwitchView = function(v){ C.view = v; render(); };
   window.calcCheckNotif = function(){ if (C.d && !C.edit && !(isWar(C.d) && !C.d.exc)) notif(calc(C.d)); };
   // ── التحميل: عند فتح التبويب وعند تغيّر العضو ──
