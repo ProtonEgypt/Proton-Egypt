@@ -2655,7 +2655,7 @@ function _approvedBox(m, kind){
   o.innerHTML = '<div style="max-width:380px;width:100%;background:#15110c;border:1px solid rgba(0,200,100,.45);border-radius:18px;padding:18px;color:#EDE0C4;text-align:center">'
     + '<div style="font-size:34px;line-height:1">✅</div><div style="font-size:16px;font-weight:900;color:#7ef0b0;margin:6px 0">' + (isV ? 'تم قبول التاجر' : 'تم قبول العضو') + '</div>'
     + '<div style="font-size:13px;line-height:1.9"><b>' + esc(isV ? (m.storeName||'') : (m.name||'')) + '</b><br>' + (isV ? 'رقم التاجر' : 'رقم العضوية') + ': <b style="color:var(--gold);direction:ltr;display:inline-block">' + esc(m.id) + '</b></div>'
-    + '<div style="font-size:12px;line-height:1.8;color:var(--text-muted);margin-top:8px;text-align:right">' + (isV ? '📲 التاجر سيستلم رقم التاجر وكلمة السر المؤقتة بنفسه من «استلام البيانات» في بوابة التجار بكود الطلب ورقم الموبايل' : '📲 العضو سيستلم رقم العضوية وكلمة السر المؤقتة بنفسه من «استعلام طلب» برقم المرجع ورقم الموبايل') + '، وسيُطلب منه تغيير كلمة السر عند أول دخول. لا حاجة لإرسال رسالة.</div>'
+    + '<div style="font-size:12px;line-height:1.8;color:var(--text-muted);margin-top:8px;text-align:right">' + (isV ? '📲 التاجر سيستلم رقم التاجر وكلمة السر المؤقتة بنفسه من «استعلام طلب» في بوابة التجار بكود الطلب ورقم الموبايل' : '📲 العضو سيستلم رقم العضوية وكلمة السر المؤقتة بنفسه من «استعلام طلب» برقم المرجع ورقم الموبايل') + '، وسيُطلب منه تغيير كلمة السر عند أول دخول. لا حاجة لإرسال رسالة.</div>'
     + '<button type="button" id="apb-wa" style="' + bs + ';border:1px solid rgba(37,211,102,.45);background:rgba(37,211,102,.1);color:#5ee08f">💬 إرسال البيانات على واتساب (اختياري)</button>'
     + '<button type="button" id="apb-x" style="' + bs + ';border:1px solid rgba(255,255,255,.18);background:transparent;color:#ccc">تم</button></div>';
   document.body.appendChild(o);
@@ -3038,7 +3038,7 @@ async function approveVendor(docId) {
     const passHash = await hashPass(pass);
     const _sub   = await window._subFieldsOnApprove('vendors');
     const _vPre  = (window._vendors||[]).find(x=>x.docId===docId) || {};
-    // r44: التاجر يستلم بياناته من «استلام البيانات» إن كان سجّل بكود طلب (vendor_req)
+    // r44: التاجر يستلم بياناته من «استعلام طلب» إن كان سجّل بكود طلب (vendor_req)
     let _credOk = false, _vk = '';
     try { const _vr = await _fsGetDocRaw('vendor_req', docId, true); _vk = (_vr && _vr.k) || ''; } catch(_vr) {}
     if (_vk) {
@@ -6434,7 +6434,7 @@ textarea.pl-pay{min-height:90px}
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r44 · 2026-12-17</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r44.2 · 2026-12-17</div>
         </div>
 
         <div class="dv-sec">

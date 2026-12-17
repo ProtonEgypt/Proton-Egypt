@@ -909,3 +909,10 @@ Owner decision: all current data is TEST data, so new limits apply strictly (old
 ### r44.1 (2026-12-17) — «✅ أوافق وأتابع» (terms gate) responds instantly
 - Owner: accept button felt slow (it awaited the Firestore update; rules with several get() take 1–3 s on mobile). Now vendor `_vendorTermsGate` and member `_memberTermsGate` onAccept close the box and continue immediately (termsV set locally, `_vTermsOkFor` set), then save in the background with one retry after 2 s; if both fail → one toast «لم تُحفظ الموافقة… ستظهر لك مرة أخرى». Portal stamps + `_REMOTE.apply/vendor.ver` = r44.1. Test /tmp/vt/r441.py 3/3.
 - Pushed to `r44.1-pending` until the owner says publish.
+
+### r44.2 (2026-12-17) — vendor tab renamed «استعلام طلب» + result unified with the member inquiry
+- Tab `ntab-inquiry` label «استعلام طلب»; section head «🔍 استعلام عن حالة طلب الانضمام»; success box / admin approved box say «استعلام طلب».
+- Registration now also stores `qk` = SHA-256('Q|'+CODE+'|'+last 8 digits) in the (public) vendor doc — a lookup hash that is NOT the creds key and does not reveal the code (no rules change: vendor create rule has no key whitelist).
+- `vInquiry()` reads req_creds/{credKey} and vendors where qk == … in parallel → same layout as members: coloured status line («⏳ طلبك قيد المراجعة» / «✅ تم قبول طلبك» / with creds «✅ تم قبولك! رقم التاجر: SRV-…», frozen/banned), rows اسم المتجر / تاريخ الطلب / النشاط, then the 🎉 creds card or the explanation notes; nothing found → «لم يتم العثور على طلب بهذه البيانات…». Vendors registered in r44 (no qk) still get creds-only results.
+- Versions: `_REMOTE.vendor` r44.2, admin r44.2 (stamps updated), apply r44.1. Test /tmp/vt/r442.py 8/8.
+- Owner asked to publish right after these edits → r44.1 + r44.2 published to main together.
