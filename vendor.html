@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- build r48 · pe-portal -->
+<!-- build r56 · pe-portal -->
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8">
@@ -1566,6 +1566,7 @@ function openDashboard() {
     _vendorTermsGate().then(function(shown){ if (!shown) { window._vTermsOkFor = _vendor.docId; openDashboard(); } });
     return;
   }
+  try { window._peDraftV && window._peDraftV.clear(); } catch(_dc) {} // r56
   if (_vendor && _vendor.mustChange) { _vTmpCheck(); return; }
   document.querySelector('.nav-tabs').style.display = 'none';
   showMainSection('dashboard-section', null);
@@ -3213,6 +3214,7 @@ function _vBox(id, inner, border){
 }
 // بعد إرسال طلب الانضمام: عرض كود الطلب
 function _vRegDone(code){
+  try { var _vp = document.getElementById('v-phone'); window._peDraftV && window._peDraftV.reg(code, _vp ? _vp.value : ''); } catch(_dr) {} // r56
   var o = _vBox('v-reg-done', window._peRegCard({ kind:'vendor', ref:code, copyFn:'_vCopy', startMs:Date.now() })
     + '<button type="button" class="pe-btn ghost" id="v-reg-done-x">🔍 متابعة إلى «استعلام طلب»</button>', 'rgba(0,200,100,.45)');
   window._peCD('pe-cd-rev', Date.now() + window._peDAY, function(){ var b = document.getElementById('pe-box-rev'); if (b) b.outerHTML = window._peOverdueBox(); });
@@ -3546,6 +3548,69 @@ function _vForcePassBox(){
     window.open('https://wa.me/' + n + '?text=' + encodeURIComponent(kind === 'rej' ? 'مرحباً، أستفسر عن سبب رفض طلبي في Proton Egypt Official Group.' : 'مرحباً، أستفسر عن حالة طلبي في Proton Egypt Official Group — مرّ أكثر من 24 ساعة وما زال قيد المراجعة.'), '_blank', 'noopener');
   };
 })();
+</script>
+<script>
+/* r56: حفظ مرحلة ما قبل الدخول (استعلام/دخول/تفعيل) حتى لا تضيع إذا أعاد أندرويد تحميل التطبيق أثناء النسخ من تطبيق آخر.
+   - يُحفظ في هذا الجهاز فقط لمدة 30 دقيقة — لا تُحفظ أي كلمة مرور.
+   - يُمسح عند الدخول الكامل للوحة أو عند انتهاء المدة. */
+(function(){
+  if (window.__peDraft) return;
+  var TTL = 30 * 60 * 1000;
+  window.__peDraft = function(cfg){
+    var K = cfg.key, restoring = false;
+    function read(){ try { var d = JSON.parse(localStorage.getItem(K) || 'null'); if (!d || !d.t || Date.now() - d.t > TTL) { localStorage.removeItem(K); return null; } return d; } catch(e){ return null; } }
+    function write(d){ try { d.t = Date.now(); localStorage.setItem(K, JSON.stringify(d)); } catch(e){} }
+    function snap(){
+      if (restoring || cfg.loggedIn()) return;
+      var d = read() || {}; d.v = d.v || {};
+      var cur = cfg.tab();
+      if (d.reg) { if (cur !== cfg.inqTab) return; delete d.reg; } // رقم الطلب بعد التسجيل محفوظ حتى يفتح «استعلام طلب»
+      cfg.fields.forEach(function(id){ var e = document.getElementById(id); if (e && e.value != null) d.v[id] = String(e.value).slice(0, 60); });
+      d.tab = cur; d.res = cfg.resultShown();
+      if (!d.tab && !d.res && !Object.keys(d.v).some(function(k){ return d.v[k]; })) { try { localStorage.removeItem(K); } catch(e){} return; }
+      write(d);
+    }
+    var api = {
+      clear: function(){ try { localStorage.removeItem(K); } catch(e){} },
+      snap: snap,
+      // بعد التسجيل: نحفظ رقم الطلب والموبايل ونفتح «استعلام طلب» عند العودة
+      reg: function(ref, phone){ var d = read() || {}; d.v = d.v || {}; d.v[cfg.refField] = ref; if (phone) d.v[cfg.phoneField] = String(phone).replace(/[^0-9+]/g, '').slice(0, 20); d.tab = cfg.inqTab; d.res = true; d.reg = 1; write(d); }
+    };
+    document.addEventListener('input', function(e){ if (e.target && cfg.fields.indexOf(e.target.id) >= 0) snap(); }, true);
+    document.addEventListener('click', function(){ setTimeout(snap, 400); }, true);
+    document.addEventListener('visibilitychange', function(){ if (document.visibilityState === 'hidden') snap(); });
+    window.addEventListener('pagehide', snap);
+    window.addEventListener('load', function(){
+      var d = read(); if (!d) return;
+      if (cfg.sessionPending()) return; // استعادة جلسة جارية — لها الأولوية
+      restoring = true;
+      setTimeout(function(){
+        try {
+          Object.keys(d.v || {}).forEach(function(id){ var e = document.getElementById(id); if (e && !e.value && d.v[id]) e.value = d.v[id]; });
+          if (d.tab) cfg.openTab(d.tab);
+          if (d.reg) { delete d.reg; write(d); }
+          if (d.res && d.tab === cfg.inqTab && d.v && d.v[cfg.refField] && d.v[cfg.phoneField]) cfg.rerun();
+          if (d.tab) cfg.toast(d.tab === cfg.inqTab ? '↩️ عدت إلى «استعلام طلب» — بياناتك كما تركتها' : '↩️ عدت إلى حيث توقفت');
+        } catch(e){}
+        restoring = false;
+      }, 700);
+    });
+    return api;
+  };
+})();
+</script>
+<script>
+window._peDraftV = window.__peDraft({
+  key: 'pe_draft_vendor', fields: ['vinq-code', 'vinq-phone', 'login-vid', 'reset-vid'],
+  refField: 'vinq-code', phoneField: 'vinq-phone', inqTab: 'inquiry',
+  tab: function(){ var t = ''; ['login', 'inquiry', 'reset'].forEach(function(k){ var e = document.getElementById(k + '-section'); if (e && e.style.display === 'block') t = k; }); return t; },
+  resultShown: function(){ var r = document.getElementById('vinq-result'); return !!r && r.style.display !== 'none' && r.innerHTML.length > 0; },
+  loggedIn: function(){ try { return !!_vendor; } catch(e){ return false; } },
+  sessionPending: function(){ try { return !!(window._VPS && window._VPS.get('vendor_logged_in')); } catch(e){ return false; } },
+  openTab: function(t){ showMainSection(t + '-section', document.getElementById('ntab-' + t)); },
+  rerun: function(){ try { vInquiry(); } catch(e){} },
+  toast: function(m){ try { showToast(m, 'info'); } catch(e){} }
+});
 </script>
 </body>
 </html>

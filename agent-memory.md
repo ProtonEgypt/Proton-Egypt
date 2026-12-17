@@ -1004,3 +1004,15 @@ Owner decision: all current data is TEST data, so new limits apply strictly (old
 - FIX: moved the `/* r55.1: القسم الترفيهي — لوحة التحكم */` block before the REAL `</head>` (the one followed by `<body>\n<div class="glow-circle`).
 - LESSON: admin.html has 2 `</head>` and 2 `</body>`. Never insert by first occurrence; anchor on `</head>\n<body>\n<div class="glow-circle` / the last `</body>`. Tests must load the REAL admin.html (tfix.py: /tmp/vt/stub/tfix.py checks getComputedStyle('.fn-sws').display=='grid'), not a separate harness that inlines CSS.
 - Versions: admin r55.2 (build-stamp), _REMOTE.admin.ver 'r55.2', app-ver r55.2. Rules unchanged.
+
+## r56 — الحفاظ على مرحلة ما قبل الدخول بعد إعادة تحميل أندرويد (2026-12-17)
+- المشكلة: عند الذهاب لتطبيق آخر (نسخ رقم مرجعي من Notes) يعيد أندرويد تحميل الـPWA. الجلسة بعد الدخول كانت تُستعاد (r20.2 _MPS/_VPS)، لكن الاستعلام/الدخول/نتيجة بيانات الدخول/رقم الطلب بعد التسجيل وخطوات تفعيل العضو (القواعد + تغيير كلمة السر المؤقتة) كانت تضيع والتطبيق يرجع للرئيسية.
+- الحل:
+  - سكربت مشترك `window.__peDraft(cfg)` (المصدر /home/claude/scripts/r56_draft.js) يُحقن قبل `</body>` في apply وvendor + config: `_peDraftA` (key pe_draft_apply: inquiry-ref, inquiry-phone, mlogin-peg) و`_peDraftV` (key pe_draft_vendor: vinq-code, vinq-phone, login-vid, reset-vid).
+  - يحفظ في localStorage لمدة 30 دقيقة: التبويب + الحقول + هل النتيجة ظاهرة (إن ظهرت يُعاد الاستعلام تلقائياً عند العودة). لا يحفظ أي كلمة مرور. يحفظ عند input/click/visibilitychange hidden/pagehide.
+  - بعد التسجيل: `reg(ref, phone)` من showSuccess (عضو) و_vRegDone (تاجر) → عند العودة يفتح «استعلام طلب» بالرقم والموبايل. علامة d.reg تمنع الكتابة فوق الرقم حتى يُفتح الاستعلام، وتُحذف بعد الاستعادة.
+  - يُمسح عند openMemberDashboard / openDashboard. لا يعمل إن كانت هناك استعادة جلسة جارية (_MPS pid / _VPS vendor_logged_in).
+  - apply: `_MPS.set('pid'/'uid')` نُقل لبداية openMemberDashboard (قبل بوابة القواعد وmustChange) → خطوات التفعيل تُستعاد. التاجر كان يحفظ الجلسة قبل openDashboard أصلاً.
+  - index: إعادة فتح البوابة الأخيرة (pe_shell_last) إذا وُجدت مسودة pe_draft_<name> أحدث من 30 دقيقة.
+- اختبار: /tmp/vt/e2e/t56.py (14 فحص — إعادة تحميل حقيقية للتطبيق عبر index) + e2e.py الترفيه 21/21.
+- الإصدارات: apply r56، vendor r56 (كان r48)، _REMOTE.apply/vendor 'r56'، app-ver r56. admin بدون تغيير (r55.2). القواعد بدون تغيير.

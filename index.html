@@ -389,7 +389,7 @@ body::before{
   ">
     <span style="font-size:14px">🔔</span> تفعيل الإشعارات
   </button>
-  <div class="footer-txt">PROTON EGYPT OFFICIAL GROUP &copy; 2026 · <span id="app-ver">r55.2</span></div>
+  <div class="footer-txt">PROTON EGYPT OFFICIAL GROUP &copy; 2026 · <span id="app-ver">r56</span></div>
   <div id="sess-diag" style="display:none;margin:8px auto 0;max-width:340px;font-size:11px;line-height:1.7;color:#F5C26B;background:rgba(229,165,75,.1);border:1px solid rgba(229,165,75,.35);border-radius:10px;padding:6px 10px;text-align:center"></div>
 </div>
 <div id="pwa-banner">
@@ -462,8 +462,8 @@ function _sendLogo(el) {
 // r44: البوابات الكبيرة تُحمَّل عند الحاجة (كانت مدمجة base64 ≈ 1.1MB) — ver = رقم الإصدار في «build rNN » داخل كل ملف
 const _REMOTE = {
   admin:  { file: 'admin.html',  ver: 'r55.2', mark: 'FIRESTORE_RULES_TEMPLATE', label: 'لوحة التحكم' },
-  apply:  { file: 'apply.html',  ver: 'r55', mark: 'submitApplication', label: 'بوابة الأعضاء' },
-  vendor: { file: 'vendor.html', ver: 'r48', mark: 'addItemRow', label: 'بوابة التجار' },
+  apply:  { file: 'apply.html',  ver: 'r56', mark: 'submitApplication', label: 'بوابة الأعضاء' },
+  vendor: { file: 'vendor.html', ver: 'r56', mark: 'addItemRow', label: 'بوابة التجار' },
   verify: { file: 'verify.html', ver: 'r45', mark: 'checkVerifyRate', label: 'صفحة التحقق' }
 };
 // تحميل مسبق هادئ لبوابة الأعضاء (الأكثر استخداماً) بعد فتح الصفحة الرئيسية — فتحها يصبح فورياً
@@ -573,7 +573,9 @@ window.addEventListener('load', () => {
     const pre = { admin: 'pe_admin', apply: 'pe_member', vendor: 'pe_vendor' }[last];
     if (pre) {
       const t = +localStorage.getItem(pre + '_last') || 0;
-      if (t && Date.now() - t < 15 * 60 * 1000) { if (last === 'admin') window._adminSessionActive = true; openPage(last); }
+      // r56: أو إذا كان الزائر في منتصف «استعلام طلب»/الدخول/التفعيل (مسودة محفوظة أقل من 30 دقيقة)
+      let _dr = 0; try { const _d = JSON.parse(localStorage.getItem('pe_draft_' + last) || 'null'); _dr = (_d && _d.t && Date.now() - _d.t < 30 * 60 * 1000) ? 1 : 0; } catch(_dd) {}
+      if ((t && Date.now() - t < 15 * 60 * 1000) || _dr) { if (last === 'admin') window._adminSessionActive = true; openPage(last); }
       else {
         localStorage.removeItem('pe_shell_last');
         _diag('ℹ️ أُعيد تحميل التطبيق — لم تُستعد جلسة ' + ({ admin: 'الإدارة', apply: 'العضو', vendor: 'التاجر' }[last]) + ': ' + (t ? 'مرّت ' + Math.round((Date.now() - t) / 60000) + ' دقيقة بلا نشاط' : 'لا توجد بيانات جلسة محفوظة (رمز NOSAVE)'));
