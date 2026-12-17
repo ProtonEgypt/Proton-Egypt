@@ -1490,7 +1490,7 @@ async function _fsAuthHeaders(){ await _ensureToken(); const ac=await _getAcHead
       const memberDocs = {}; members.forEach(function(m){ memberDocs[m.docId] = m; });
       for (const m of members) {
         if(!_okId(m.reqRef)) continue;
-        const w = { reqRef:m.reqRef, mdoc:m.docId, name:_first(m.name), model:m.model||'', year:String(m.year||''), date:m.date||'', status:m.status||'pending', id:m.id||'' };
+        const w = { reqRef:m.reqRef, mdoc:m.docId, name:_first(m.name), model:m.model||'', year:String(m.year||''), date:m.date||'', status:m.status||'pending', id:'' }; // r42.1: رقم العضوية لا يُكشف برقم المرجع وحده
         try { if(!reqByRef[m.reqRef] || !_same(reqByRef[m.reqRef], w, RK)) { await _fsSet('request_status', m.reqRef, w); reqByRef[m.reqRef] = Object.assign({ docId:m.reqRef }, w); st.reqs++; } } catch(e){ st.errors++; }
       }
       for (const r of reqs) {
@@ -2640,8 +2640,8 @@ window.viewRequest = function(docId) {
 
 
 // ── r42: بصمة بيانات الدخول (رقم المرجع + آخر 9 أرقام من الموبايل) — نفس خوارزمية بوابة الأعضاء ──
-async function _credKeyA(ref, phone){
-  var p = String(phone||'').replace(/[٠-٩]/g, function(d){ return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); }).replace(/\D/g,'').slice(-9);
+async function _credKeyA(ref, phone, n){
+  var p = String(phone||'').replace(/[٠-٩]/g, function(d){ return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); }).replace(/\D/g,'').slice(-(n || 8)); // r42.1: آخر 8 أرقام (تونس/الخليج بدون كود الدولة)
   var h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(ref||'').trim().toUpperCase() + '|' + p));
   return Array.from(new Uint8Array(h)).map(function(b){ return b.toString(16).padStart(2,'0'); }).join('');
 }
@@ -2689,7 +2689,7 @@ function _approvedBox(m){
       await _fsPatch('members',docId,Object.assign({ status:'active', id:newId }, _credOk ? { mustChange:true } : {}, _sub));
     } catch(_pe) { if (_credOk) { try { await _fsDelete('req_creds', _credKey); } catch(_d) {} } throw _pe; }
     if (_credOk) {
-      try { await _fsSet('request_status', _mPre.reqRef, { reqRef:_mPre.reqRef, mdoc:docId, name:String(_mPre.name||'').split(' ')[0], model:_mPre.model||'', year:String(_mPre.year||''), date:_mPre.date||'', status:'active', id:newId }); } catch(_rs) {}
+      try { await _fsSet('request_status', _mPre.reqRef, { reqRef:_mPre.reqRef, mdoc:docId, name:String(_mPre.name||'').split(' ')[0], model:_mPre.model||'', year:String(_mPre.year||''), date:_mPre.date||'', status:'active', id:'' }); } catch(_rs) {}
     }
     await logActivity('قبول عضو', newId, 'تم قبول العضو وتعيين رقم '+newId + window._subNote(_sub));
     try{
@@ -5326,7 +5326,7 @@ window.deleteMemberOnRequest = async function(docId) {
     try { await _fsDelete('member_private', docId); } catch(_p) {}
     try { await _fsDelete('member_maint', docId); } catch(_mm) {}
     try { await _fsDelete('member_lic_req', docId); } catch(_lr) {}
-    try { if (m.reqRef && m.phone) await _fsDelete('req_creds', await _credKeyA(m.reqRef, m.phone)); } catch(_rc) {}
+    try { if (m.reqRef && m.phone) { await _fsDelete('req_creds', await _credKeyA(m.reqRef, m.phone, 8)); await _fsDelete('req_creds', await _credKeyA(m.reqRef, m.phone, 9)); } } catch(_rc) {}
     await _plateFree(m);
     await _fsDelete('members', docId);
     await logActivity('حذف بيانات عضو بطلبه', m.id||docId, 'تنفيذ طلب حذف البيانات');
@@ -6419,7 +6419,7 @@ textarea.pl-pay{min-height:90px}
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r42 · 2026-12-17</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r42.1 · 2026-12-17</div>
         </div>
 
         <div class="dv-sec">

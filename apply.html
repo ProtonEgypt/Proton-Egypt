@@ -322,11 +322,12 @@ window.checkStatus=async function(){
     // r42: بيانات الدخول بعد القبول — المستند مفتاحه بصمة (رقم المرجع + الموبايل) فلا يصل إليه إلا صاحب الطلب
     const _ph=_arDig(document.getElementById('inquiry-phone').value||'').replace(/\D/g,'');
     let creds=null;
-    if(ref.indexOf('REQ-')===0 && _ph.length>=9){ try{ const _ck=await window._credKey(ref,_ph); const _cd=await getDoc(doc(db,'req_creds',_ck)); if(_cd.exists()) creds=_cd.data(); }catch(_ce){} }
+    if(ref.indexOf('REQ-')===0 && _ph.length>=8){ for(const _n of (_ph.length>=9?[8,9]:[8])){ try{ const _cd=await getDoc(doc(db,'req_creds',await window._credKey(ref,_ph,_n))); if(_cd.exists()){ creds=_cd.data(); break; } }catch(_ce){} } }
     if(creds && (!found || found.status==='pending')) found=Object.assign({},found||{},{status:'active',id:creds.pid,name:(found&&found.name)||creds.name||''});
     document.getElementById('inquiry-loading').style.display='none';
     if(!found){showInquiryError('لم يتم العثور على هذا الرقم');return;}
-    const sMap={pending:'⏳ طلبك قيد المراجعة',active:'✅ تم قبولك! رقم عضويتك: '+found.id,frozen:'❄️ العضوية مجمّدة',rejected:'❌ تم رفض الطلب'};
+    const _showId=!!found.id && (creds || ref.indexOf('REQ-')!==0); // r42.1: رقم العضوية لا يظهر برقم المرجع وحده
+    const sMap={pending:'⏳ طلبك قيد المراجعة',active:_showId?'✅ تم قبولك! رقم عضويتك: '+found.id:'✅ تم قبول طلبك',frozen:'❄️ العضوية مجمّدة',rejected:'❌ تم رفض الطلب'};
     const cMap={pending:'var(--gold)',active:'#00C864',frozen:'#64B4FF',rejected:'#FF6B6B'};
     const res=document.getElementById('inquiry-result');
     res.style.display='block';res.style.borderColor=cMap[found.status]||'var(--border)';
@@ -340,8 +341,8 @@ window.checkStatus=async function(){
 };
 
 // ══ r42: بيانات الدخول بعد القبول من «استعلام طلب» + تغيير إلزامي لكلمة السر المؤقتة ══
-window._credKey = async function(ref, phone){
-  var p = String(_arDig(String(phone||''))).replace(/\D/g,'').slice(-9);
+window._credKey = async function(ref, phone, n){
+  var p = String(_arDig(String(phone||''))).replace(/\D/g,'').slice(-(n || 8)); // r42.1: آخر 8 أرقام (r42 كان 9)
   var s = String(ref||'').trim().toUpperCase() + '|' + p;
   var h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
   return Array.from(new Uint8Array(h)).map(function(b){ return b.toString(16).padStart(2,'0'); }).join('');
@@ -363,9 +364,9 @@ window._renderInqCreds = function(found, creds, ref, ph){
       + '<button type="button" class="submit-btn" style="margin-top:10px" onclick="window._inqGoLogin(\'' + E(creds.pid) + '\')">🔑 الدخول إلى حسابي</button></div>';
   } else if (found.status === 'active') {
     h = '<div style="margin-top:12px;padding:12px;border-radius:12px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.12);font-size:12.5px;line-height:1.9;color:var(--text-muted);text-align:right">'
-      + (ph && ph.length >= 9
+      + (ph && ph.length >= 8
           ? '🔐 بيانات الدخول المؤقتة غير متاحة: إمّا أنك دخلت حسابك وغيّرت كلمة السر بالفعل، أو انتهت صلاحيتها (7 أيام)، أو أن رقم الموبايل لا يطابق الرقم المسجّل.<br>إذا لم تستطع الدخول اضغط «نسيت كلمة المرور» في صفحة الدخول أو تواصل مع الأدمن.'
-          : '📱 أدخل رقم الموبايل الذي سجّلت به ثم اضغط «استعلام» لعرض بيانات الدخول.')
+          : (ph ? '📱 رقم الموبايل غير مكتمل — اكتبه كاملاً كما سجّلت به (بكود الدولة أو بدونه) ثم اضغط «استعلام».' : '📱 أدخل رقم الموبايل الذي سجّلت به ثم اضغط «استعلام» لعرض رقم العضوية وبيانات الدخول.'))
       + '</div>';
   } else if (found.status === 'rejected') {
     h = '<div style="margin-top:12px;padding:12px;border-radius:12px;background:rgba(255,107,107,.06);border:1px solid rgba(255,107,107,.3);font-size:12.5px;line-height:1.9;color:var(--text-muted);text-align:right">نأسف، لم تتم الموافقة على الطلب. للاستفسار تواصل مع الإدارة.</div>';
@@ -395,7 +396,7 @@ window._setMemberPass = async function(newPass){
     try { await updateDoc(doc(db,'members',m.docId), { mustChange: false }); } catch(_mc) {}
     m.mustChange = false;
   }
-  if (m.reqRef && m.phone) { try { await deleteDoc(doc(db,'req_creds', await window._credKey(m.reqRef, m.phone))); } catch(_dc) {} }
+  if (m.reqRef && m.phone) { for (const _n of [8, 9]) { try { await deleteDoc(doc(db,'req_creds', await window._credKey(m.reqRef, m.phone, _n))); } catch(_dc) {} } }
 };
 window._forcePassBox = function(){
   var o = document.getElementById('force-pass-box'); if (o) o.remove();

@@ -881,3 +881,9 @@ Owner decision: all current data is TEST data, so new limits apply strictly (old
 - Members: `openMemberDashboard` → if `m.mustChange` → `window._forcePassBox()` (blocking; ≥8 chars, not PRO-…, confirm; logout link). `window._setMemberPass(newPass)` shared with settings `updateMemberPassword`: updates member_secrets + rebinds session + removes legacy password, sets members.mustChange=false, deletes own req_creds.
 - Rules: member self-update list + `mustChange` (may only stay unchanged or become false — so the terms-accept update still works while mustChange is true); staff pending→active list + `mustChange`; new `req_creds` block.
 - Tests /tmp/vt/r42.py 21/21. Owner authorised publishing immediately (quiet time) → published to main.
+
+### r42.1 (2026-12-17) — inquiry privacy + foreign (8-digit) mobiles
+- Bug (owner test, Tunisian member): REQ ref alone showed «تم قبولك! رقم عضويتك: PEG-…» (status text from request_status.id) and an 8-digit Tunisian number without 216 could not reach the credentials (key used last 9 digits; ≥9 required).
+- Fix: credential key now uses the LAST 8 DIGITS (`_credKey(ref, phone, n=8)` / `_credKeyA(ref, phone, n=8)`); inquiry accepts ≥8 digits and tries n=8 then n=9 (docs written by r42 before this fix). `_setMemberPass` and deleteMemberOnRequest delete both keys.
+- PEG never shown from the REQ ref alone: status text «✅ تم قبول طلبك» unless creds verified (PEG lookups still show it). request_status no longer stores the PEG: approve writes id:'' and the mirror (`_syncPublicData`) writes id:'' (existing docs get cleared on the next admin sync). Incomplete phone → «رقم الموبايل غير مكتمل…».
+- No rules change. Tests /tmp/vt/r421.py 21/21.
