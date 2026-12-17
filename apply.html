@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- build r51 · pe-portal -->
+<!-- build r52 · pe-portal -->
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8">
@@ -817,7 +817,7 @@ window._maintApi = {
     try { await setDoc(doc(db,'member_maint',md), o); }
     catch(e) { // r49: قبل نشر القواعد الجديدة لا يُقبل حقلا year/exc — نحفظ بدونهما (ويبقيان في نسخة الجهاز)
       if (!(e && (e.code === 'permission-denied' || /permission/i.test(String(e.message || ''))))) throw e;
-      delete o.year; delete o.exc; await setDoc(doc(db,'member_maint',md), o); } }
+      delete o.year; delete o.exc; if (o.last) { o.last = Object.assign({}, o.last); ['ps','cool','brake','drive'].forEach(function(k){ delete o.last[k]; }); } await setDoc(doc(db,'member_maint',md), o); } }
 };
 window._mktApi = {
   features: async function() { try { await _authReady; const s = await getDoc(doc(db,'app_config','features')); return s.exists() ? s.data() : {}; } catch(e) { return {}; } },
@@ -3222,6 +3222,7 @@ window._bioportal = 'apply';
 // التخزين: Firestore member_maint/{docId} + نسخة محلية pe_maint_{docId} للسرعة
 // ════════════════════════════════════════════════
 (function(){
+  function vis(d){ return PARTS.filter(function(p){ return !p.only || p.only(d); }); }
   function OFF(d){ var y = parseInt(d && d.year, 10) || 0; return !!d && d.model === 'saga' && y >= 2024 && y <= 2026; }
   var PARTS = [
     // r50.1: جدول التوكيل الرسمي (كم / شهور، أيهما أسبق) لساجا 2024–2026 فقط — باقي الموديلات والسنوات كما هي
@@ -3229,7 +3230,12 @@ window._bioportal = 'apply';
     { id:'air',   icon:'💨', name:'فلتر الهواء + البنزين', life:function(){ return 20000; }, mo:function(d){ return OFF(d) ? 12 : 0; } },
     { id:'spark', icon:'⚡', name:'شمعات الاحتراق (بوجيهات)', life:function(d){ return OFF(d) ? 20000 : (d.sparkType === 'iridium' ? 60000 : 30000); }, mo:function(d){ return OFF(d) ? 12 : 0; } },
     { id:'trans', icon:'⚙️', name:'زيت الفتيس', life:function(d){ return OFF(d) ? 60000 : 40000; }, mo:function(d){ return OFF(d) ? 36 : 0; }, note:'المواصفة حسب الفتيس: ATF SP3 / CVT Fluid / GL-4' },
-    { id:'belt',  icon:'🔗', name:'طقم سير الكاتينة', life:function(d){ return OFF(d) ? 100000 : 60000; }, mo:function(d){ return OFF(d) ? 60 : 0; }, vital:true, note:'قطعة حيوية — انقطاعها قد يتلف المحرك. استخدم نوعاً يابانياً معتمداً' }
+    { id:'belt',  icon:'🔗', name:'طقم سير الكاتينة', life:function(d){ return OFF(d) ? 100000 : 60000; }, mo:function(d){ return OFF(d) ? 60 : 0; }, vital:true, note:'قطعة حيوية — انقطاعها قد يتلف المحرك. استخدم نوعاً يابانياً معتمداً' },
+    // r52: بنود جدول التوكيل الإضافية — تظهر لساجا 2024–2026 فقط (مواعيد الموديلات الأخرى غير معتمدة لدينا)
+    { id:'ps',    icon:'🔧', name:'زيت الباور', life:function(){ return 40000; }, mo:function(){ return 24; }, only:OFF },
+    { id:'cool',  icon:'🌡️', name:'سائل تبريد المحرك', life:function(){ return 40000; }, mo:function(){ return 24; }, only:OFF },
+    { id:'brake', icon:'🛑', name:'سائل الفرامل', life:function(){ return 40000; }, mo:function(){ return 24; }, only:OFF },
+    { id:'drive', icon:'➰', name:'سير الإدارة (المجموعات)', life:function(){ return 100000; }, mo:function(){ return 60; }, only:OFF }
   ];
   var CHECKS = [
     { icon:'🛑', t:'منظومة الفرامل', d:'تيل أمامي/خلفي (أقل من 3 مم = تغيير فوري) + زيت الفرامل + الخراطيم' },
@@ -3312,7 +3318,7 @@ window._bioportal = 'apply';
     return '<label>سنة الموديل</label><select id="mx-year" onchange="window._mxYear()">' + yearOpts(y) + '</select>'
       + (y >= WY ? '<div class="mx-card" style="margin-top:10px;border:1.5px solid rgba(255,183,77,.6);background:linear-gradient(170deg,rgba(255,159,28,.1),rgba(255,159,28,.03))">' + warText(y) + '</div>' : '');
   }
-  window._mxYear = function(){ var s = $('mx-model'), y = $('mx-year'), b = $('mx-year-box'); if (!b) return; b.innerHTML = yearBox({ model: s ? s.value : '', year: y ? y.value : '' }); };
+  window._mxYear = function(){ var s = $('mx-model'), y = $('mx-year'), b = $('mx-year-box'); if (!b) return; var dd = { model: s ? s.value : '', year: y ? y.value : '' }; b.innerHTML = yearBox(dd); var on = OFF(dd); Array.prototype.forEach.call(document.querySelectorAll('.mx-lrow.mx-only'), function(r){ r.style.display = on ? '' : 'none'; }); };
   // الاستثناء: متابعة الحاسبة الكاملة على مسؤولية العضو
   window.calcExc = async function(on){
     if (C.busy || !C.d) return;
@@ -3324,7 +3330,7 @@ window._bioportal = 'apply';
     var y = parseInt(d.year, 10) || 0;
     return '<div class="mx-card" style="border:1.5px solid rgba(255,183,77,.6);background:linear-gradient(170deg,rgba(255,159,28,.1),rgba(255,159,28,.03))">' + warText(y) + '</div>'
       + '<div class="mx-card"><div class="mx-t">🧾 تسجيل صيانة</div><div class="mx-s">سجّل ما تم تغييره عند العداد الحالي — للرجوع إليه فقط، بدون حساب مواعيد</div>'
-      + PARTS.map(function(p){ var l = (d.last || {})[p.id]; return '<div class="mx-lrow"><span>' + p.icon + ' ' + E(p.name) + (l ? '<br><small style="color:rgba(237,224,196,.55)">آخر تغيير ' + km(l) + ' كم</small>' : '') + '</span><button class="mx-done" style="width:auto;margin:0;padding:7px 12px" onclick="window.calcDone(\'' + p.id + '\')">✅ تم</button></div>'; }).join('') + '</div>'
+      + vis(d).map(function(p){ var l = (d.last || {})[p.id]; return '<div class="mx-lrow"><span>' + p.icon + ' ' + E(p.name) + (l ? '<br><small style="color:rgba(237,224,196,.55)">آخر تغيير ' + km(l) + ' كم</small>' : '') + '</span><button class="mx-done" style="width:auto;margin:0;padding:7px 12px" onclick="window.calcDone(\'' + p.id + '\')">✅ تم</button></div>'; }).join('') + '</div>'
       + '<div class="mx-card" style="border:1px dashed rgba(255,107,107,.45)"><div class="mx-t" style="color:#ff9e95">استثناء — متابعة المواعيد في التطبيق</div>'
       + '<div class="mx-s" style="line-height:1.8">إذا أردت أن تحسب الحاسبة المواعيد والتنبيهات لسيارتك رغم أنها داخل الضمان، يمكنك تفعيل الاستثناء — <b style="color:#ff9e95">على مسؤوليتك الشخصية</b>.</div>'
       + '<button class="mx-btn ghost" style="border-color:rgba(255,107,107,.5);color:#ff9e95" onclick="window.calcExc(true)">⚠️ تفعيل الاستثناء</button></div>';
@@ -3363,7 +3369,7 @@ window._bioportal = 'apply';
   function lastSvc(d, pid){ var s = (d.svc || []).filter(function(x){ return x.p === pid; }); return s.length ? s[s.length - 1] : null; }
   function addMo(ms, n){ var x = new Date(ms); x.setMonth(x.getMonth() + n); return x.getTime(); }
   function calc(d){
-    return PARTS.map(function(p){
+    return vis(d).map(function(p){
       var life = p.life(d), last = d.last[p.id] || 0, next = last + life, rem = next - d.odo;
       var pct = last ? Math.min(100, Math.max(0, (d.odo - last) / life * 100)) : 100;
       var st = !last ? 'unk' : rem < 0 ? 'red' : rem <= Math.max(1000, life * 0.15) ? 'yel' : 'ok';
@@ -3451,7 +3457,7 @@ window._bioportal = 'apply';
       + '<div class="mx-2"><div><label>نوع زيت المحرك</label><select id="mx-oil"><option value="full"' + (d.oilType !== 'semi' ? ' selected' : '') + '>تخليقي (10,000 كم)</option><option value="semi"' + (d.oilType === 'semi' ? ' selected' : '') + '>معدني/نصف (5,000 كم)</option></select></div>'
       + '<div><label>نوع البوجيهات</label><select id="mx-spark"><option value="normal"' + (d.sparkType !== 'iridium' ? ' selected' : '') + '>عادي (30,000 كم)</option><option value="iridium"' + (d.sparkType === 'iridium' ? ' selected' : '') + '>إيريديوم (60,000 كم)</option></select></div></div></div>'
       + '<div class="mx-card"><div class="mx-t">🔧 آخر تغيير لكل قطعة</div><div class="mx-s">رقم العداد عند آخر تغيير — اتركه فارغاً إذا لم تعرف</div>'
-      + PARTS.map(function(p){ return '<div class="mx-lrow' + (p.vital ? ' vital' : '') + '"><span>' + p.icon + ' ' + p.name + '</span><input id="mx-last-' + p.id + '" type="number" inputmode="numeric" dir="ltr" placeholder="—" value="' + ((d.last || {})[p.id] || '') + '"></div>'; }).join('') + '</div>'
+      + PARTS.map(function(p){ return '<div class="mx-lrow' + (p.vital ? ' vital' : '') + (p.only ? ' mx-only' : '') + '"' + (p.only && !p.only(d) ? ' style="display:none"' : '') + '><span>' + p.icon + ' ' + p.name + '</span><input id="mx-last-' + p.id + '" type="number" inputmode="numeric" dir="ltr" placeholder="—" value="' + ((d.last || {})[p.id] || '') + '"></div>'; }).join('') + '</div>'
       + '<button class="mx-btn" id="mx-save" onclick="window.calcRun()">💾 حفظ ومعرفة حالة سيارتي</button>'
       + (C.d ? '<button class="mx-btn ghost" onclick="window.calcCancel()">إلغاء</button>' : '')
       + (C.sug && !C.d ? '<button class="mx-btn ghost" onclick="window.calcDropLegacy()">🗑️ مسح البيانات السابقة والبدء من جديد</button>' : '');
@@ -3466,7 +3472,8 @@ window._bioportal = 'apply';
     var d = { model: $('mx-model').value, trans: $('mx-trans').value, odo: parseInt($('mx-odo0').value) || 0, oilType: $('mx-oil').value, sparkType: $('mx-spark').value, last: {} };
     if (!d.model || !d.trans || !d.odo) return toast('⚠️ اختر الموديل والفتيس واكتب العداد الحالي', 'error');
     if (d.model === 'saga') { d.year = parseInt(($('mx-year') || {}).value, 10) || 0; if (!d.year) return toast('⚠️ اختر سنة موديل ساجا', 'error'); d.exc = !!((C.d || {}).exc) && d.year >= WY; }
-    var bad = null; PARTS.forEach(function(p){ var v = parseInt($('mx-last-' + p.id).value) || 0; if (v) { if (v > d.odo) bad = p.name; d.last[p.id] = v; } });
+    var bad = null; vis(d).forEach(function(p){ var el = $('mx-last-' + p.id); var v = el ? (parseInt(el.value) || 0) : 0; if (v) { if (v > d.odo) bad = p.name; d.last[p.id] = v; } });
+    if (!OFF(d)) PARTS.forEach(function(p){ if (p.only && C.d && C.d.last && C.d.last[p.id]) d.last[p.id] = C.d.last[p.id]; }); // نحتفظ بها إن غيّر الموديل مؤقتاً
     if (bad) return toast('⚠️ آخر تغيير «' + bad + '» أكبر من العداد الحالي', 'error');
     var old = C.d || {}; d.hist = (old.hist || []).slice(); d.svc = (old.svc || []).slice();
     if (!old.odo || old.odo !== d.odo) d.hist.push({ t: Date.now(), o: d.odo });
@@ -3505,7 +3512,7 @@ window._bioportal = 'apply';
     try {
       var d = await window._maintApi.get(m.docId);
       if (C.md !== m.docId) return;
-      if (d) { var _cc = cacheGet(m.docId); if (d.year == null && _cc && _cc.year) { d.year = _cc.year; d.exc = _cc.exc; } C.d = clean(d); cacheSet(m.docId, C.d); clearLegacy(); }
+      if (d) { var _cc = cacheGet(m.docId); if (d.year == null && _cc && _cc.year) { d.year = _cc.year; d.exc = _cc.exc; } if (_cc && _cc.last) { d.last = Object.assign({}, d.last || {}); ['ps','cool','brake','drive'].forEach(function(k){ if (!d.last[k] && _cc.last[k]) d.last[k] = _cc.last[k]; }); } C.d = clean(d); cacheSet(m.docId, C.d); clearLegacy(); }
       else { C.d = null; try { localStorage.removeItem(cacheKey(m.docId)); } catch(_r) {} C.sug = legacy(); }
     } catch(e) { if (!C.d) { R.innerHTML = '<div class="mx-card mx-empty">⚠️ تعذّر تحميل بيانات الصيانة — تحقق من الاتصال<br><button class="mx-btn" onclick="window.calcInitV2()">إعادة المحاولة</button></div>'; return; } }
     if (!C.edit) render();

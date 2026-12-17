@@ -6532,7 +6532,7 @@ textarea.pl-pay{min-height:90px}
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r49 · 2026-12-17</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r52 · 2026-12-17</div>
         </div>
 
         <div class="dv-sec">
@@ -8167,7 +8167,7 @@ window.loadStatistics = async function() {
 const FIRESTORE_RULES_TEMPLATE = `rules_version = '2';
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r49, 2026-12-17)
+// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r52, 2026-12-17)
 // مجانية بالكامل (خطة Spark): لا Cloud Functions ولا أي خدمة مدفوعة.
 //
 // الفكرة:
@@ -9016,7 +9016,7 @@ service cloud.firestore {
         && request.resource.data.model in ['gen2', 'saga', 'preve']
         && request.resource.data.trans in ['at', 'manual', 'cvt']
         && request.resource.data.odo is int && request.resource.data.odo >= 0 && request.resource.data.odo <= 2000000
-        && request.resource.data.last is map && request.resource.data.last.keys().hasOnly(['oil', 'air', 'spark', 'trans', 'belt'])
+        && request.resource.data.last is map && request.resource.data.last.keys().hasOnly(['oil', 'air', 'spark', 'trans', 'belt', 'ps', 'cool', 'brake', 'drive'])
         && request.resource.data.hist is list && request.resource.data.hist.size() <= 25
         && request.resource.data.svc is list && request.resource.data.svc.size() <= 35
         && request.resource.data.updatedAt == request.time;
