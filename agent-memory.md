@@ -905,3 +905,7 @@ Owner decision: all current data is TEST data, so new limits apply strictly (old
 - Vendor first login: openDashboard → after terms gate, `_vendor.mustChange` → `_vForcePassBox()` → `_vSetPass` (vendor_secrets hash, rebind, mustChange false, delete req_creds/k via own vendor_req, delete vendor_req).
 - Rules: vendors self-update list + mustChange (unchanged or false); staff pending→active + mustChange; req_creds delete also by vendor (`vdoc == vSess().docId`), member check uses get('mdoc',''); new `vendor_req` (read/delete admin|staff|own vendor; create signedIn, keys k/createdAt, k 64 chars, vendor pending and cuid == auth.uid). vendor_req in reset + restore lists (not backup).
 - Tests /tmp/vt/r44v.py 19/19. Owner said publish at 05:00 Cairo → main fast-forwarded to r44 and live (owner publishes the rules).
+
+### r44.1 (2026-12-17) — «✅ أوافق وأتابع» (terms gate) responds instantly
+- Owner: accept button felt slow (it awaited the Firestore update; rules with several get() take 1–3 s on mobile). Now vendor `_vendorTermsGate` and member `_memberTermsGate` onAccept close the box and continue immediately (termsV set locally, `_vTermsOkFor` set), then save in the background with one retry after 2 s; if both fail → one toast «لم تُحفظ الموافقة… ستظهر لك مرة أخرى». Portal stamps + `_REMOTE.apply/vendor.ver` = r44.1. Test /tmp/vt/r441.py 3/3.
+- Pushed to `r44.1-pending` until the owner says publish.

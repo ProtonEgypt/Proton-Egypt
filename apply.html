@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- build r44 · pe-portal -->
+<!-- build r44.1 · pe-portal -->
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8">
@@ -1030,15 +1030,18 @@ window._memberTermsGate = async function() {
   var cur = await window._termsCurrentVer();
   if ((parseInt(m.termsV, 10) || 0) >= cur) return false;
   window._openTermsBox({ gate:true, version:cur, updated: (parseInt(m.termsV,10) || 0) > 0,
-    onAccept: async function() {
-      var btn = document.getElementById('tg-accept'); btn.disabled = true; btn.textContent = '⏳ جارٍ الحفظ…';
-      try {
-        await updateDoc(doc(db,'members',m.docId), { termsV: cur, termsAt: new Date().toISOString(), privacyAccepted: true, privacyAcceptedAt: new Date().toISOString() });
-        m.termsV = cur; m.privacyAccepted = true;
-        window.closeTermsViewer();
-        window.openMemberDashboard(false);
-      } catch(e) { if (!_mPermFail(e)) showToast('❌ تعذّر حفظ الموافقة: ' + e.message, 'error'); }
+    onAccept: function() {
+      // r44.1: استجابة فورية — تُغلق النافذة وتُفتح اللوحة، والحفظ يكتمل في الخلفية (مع إعادة محاولة)
+      var btn = document.getElementById('tg-accept'); btn.disabled = true;
+      var at = new Date().toISOString();
+      m.termsV = cur; m.privacyAccepted = true;
+      window.closeTermsViewer();
+      window.openMemberDashboard(false);
       btn.textContent = '✅ أوافق وأتابع';
+      (async function save(n){
+        try { await updateDoc(doc(db,'members',m.docId), { termsV: cur, termsAt: at, privacyAccepted: true, privacyAcceptedAt: at }); }
+        catch(e) { if (n < 2) return setTimeout(function(){ save(n + 1); }, 2000); if (!_mPermFail(e)) showToast('⚠️ لم تُحفظ الموافقة على القواعد — ستظهر لك مرة أخرى عند الدخول القادم', 'error'); }
+      })(1);
     },
     onReject: function() { window.closeTermsViewer(); window.doMemberLogout(); }
   });
