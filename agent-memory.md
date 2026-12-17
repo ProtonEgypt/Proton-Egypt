@@ -1052,3 +1052,4 @@ Owner decision: all current data is TEST data, so new limits apply strictly (old
 - apply.html فيها `.err-box.show` أصلاً؛ admin يستخدم style.display — غير متأثرين.
 - اختبار /tmp/vt/e2e/terr.py (لمس على شاشة موبايل): الرسالة تظهر، ثم الإرسال ينجح ويظهر رقم VRQ.
 - الإصدارات: vendor r59.1، _REMOTE.vendor 'r59.1'، app-ver r59.1. القواعد بدون تغيير.
+- r59.2: بعد نجاح تسجيل تاجر تُعاد خانة الموقع لحالتها الأولى (إظهار loc-before-gps، إخفاء loc-success، حذف loc-edit-btn) — كانت تبقى «تم تحديد الموقع» رغم مسح الإحداثيات. مراجعة شاملة 23:41: لا عناصر رسائل أخرى بلا قاعدة .show في أي صفحة؛ كل الاختبارات (e2e 21، t56 14، t59 17، tem، terr، toff) ناجحة بلا أخطاء. vendor r59.2، app-ver r59.2.

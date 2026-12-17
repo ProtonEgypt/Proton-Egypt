@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- build r59.1 · pe-portal -->
+<!-- build r59.2 · pe-portal -->
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8">
@@ -1320,6 +1320,8 @@ async function submitVendorReg() {
     if (locBtn) locBtn.textContent = '📍 تحديد موقعي تلقائياً';
     const mapWrap = document.getElementById('map-link-wrap');
     if (mapWrap) mapWrap.style.display = 'none';
+    // r59.2: إرجاع خانة الموقع لحالتها الأولى (كانت تبقى «تم تحديد الموقع» رغم مسح الإحداثيات)
+    try { var _lb = document.getElementById('loc-before-gps'); if (_lb) _lb.style.display = ''; var _ls = document.getElementById('loc-success'); if (_ls) _ls.style.display = 'none'; var _le = document.getElementById('loc-edit-btn'); if (_le) _le.remove(); if (locBtn) locBtn.textContent = '📍 تحديد موقعي تلقائياً عبر GPS'; } catch(_lr) {}
     if (_vCodeOk) _vRegDone(_vCode);
     else showMainSection('login-section', document.getElementById('ntab-login'));
   } catch(e) { showErr('reg-error', '⚠️ خطأ: ' + e.message); }
