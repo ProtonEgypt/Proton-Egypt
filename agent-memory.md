@@ -924,3 +924,83 @@ Owner decision: all current data is TEST data, so new limits apply strictly (old
 - Rules: req_creds get also requires `!('seen' in data) || seen + 24h > request.time`; update by signedIn only to add `seen == request.time` once (before exp). Creds stay retrievable up to 7 days from approval, but only 24 h from first display.
 - Login with a temp password (mustChange): members `openMemberDashboard` / vendors `_vTmpCheck()` read req_creds (members via reqRef+phone keys 8/9, vendors via own vendor_req.k); permission-denied/missing → expired → logout + toast «انتهت صلاحية كلمة السر المؤقتة — اضغط «نسيت كلمة المرور»». Admin password resets (member reset, vendor reset/approveReset) now also set mustChange:false so a new admin-issued password is not blocked.
 - Versions: all `_REMOTE` ver r45, all portal stamps + admin stamp r45. Tests /tmp/vt/r45.py 13/13. Owner said implement + publish → published to main.
+
+## r46 (2026-12-17) — تصميم احترافي لبطاقات التسجيل والانتظار وكلمة السر المؤقتة
+- استُبدل بلوك r45_cd في apply.html و vendor.html بـ /home/claude/scripts/r46_ui.js (يحقن <style id="pe-ui-css"> بفئات pe-*).
+- الدوال: _peCD(id,endMs,onDone) يحدّث .pe-h/.pe-m/.pe-s + [data-pe-ring=id] + [data-pe-bar=id]؛ _peRevBox (id الجذر pe-box-rev)، _peOverdueBox، _peTmpBox (pe-box-tmp)، _peTmpExpiredBox، _peCredsCard({kind,pid,tmp,endMs,copyFn,loginFn}) (id pe-creds)، _peRegCard({kind,name,ref,copyFn,startMs}).
+- apply: success-section أصبح #succ-card (+ success-name/success-ref مخفيان)، showSuccess يستخدم _peRegCard. vendor: _vRegDone يستخدم _peRegCard، و onDone يستبدل pe-box-rev / pe-creds بالمعرّف (لا parentNode).
+- بلا أي قراءات/كتابات إضافية ولا تغيير قواعد. _REMOTE.apply/vendor = r46، app-ver r46.
+
+## r47 (2026-12-17) — تقليل القراءات في لوحة التحكم (admin.html فقط)
+- سجل النشاط: window._fsLogPage(after,lim) = runQuery orderBy timestamp DESC limit 100 (+ startAt للمزيد)، زر «تحميل 100 سجل أقدم» (_loadMoreLogs، _logMore). كل الكتّاب يكتبون timestamp كنص ISO.
+- window._logSweep(): أدمن فقط، كل 7 أيام (localStorage pe_log_sweep) يحذف السجلات timestamp < الآن-60 يوماً (حتى 300 في المرة). خيار الفترة 90 → 60.
+- _syncPublicData: بصمة _sig لحقول الأعضاء؛ تتخطى (return {skipped:true}) إن لم يتغير شيء والنسخة < 6 ساعات. مهلة النسخة 10 دقائق → 6 ساعات. report=true يعمل دائماً.
+- مرجع Query Insights (يوم 16-17/12، ~24 عضو): members كاملة 189×/يوم، activity_log 36×122، المجموعات الأربع للمزامنة ~115×22، plate_index 20×41. لم يُعالَج بعد: قراءة members كاملة (عند ~150-200 عضو)، و plate sync عند التغيير فقط.
+- مفاتيح request_status/phone_index/public_cards/card_tokens/plate_index هي الأرقام نفسها بالفعل — لا حاجة لنقل مستندات.
+- _REMOTE.admin = r47، app-ver r47.
+
+## r48 (2026-12-17) — أسباب الرفض + تنبيه الرخصة + تنبيه ضمان ساجا الحديثة
+- admin: _REJ_REASONS {member,vendor}، window._rejectAsk(kind,docId) نافذة اختيار (سبب واحد على الأقل أو توضيح)، rejectMember/rejectVendor(docId, why={reasons,note}).
+- _rejStatus(key, base, why): _fsSet('request_status', key, {...status:'rejected', reasons[], note, at}) ويحدّث window._syncMirror.reqs. العضو: key=reqRef. التاجر: key=v.qk (SHA-256 'Q|CODE|last8') و kind:'vendor'.
+- r46_ui.js: window._peRejBox(reasons,note,kind) (+ تعليمات الرخصة إن ذُكرت)، _peAdminWa(kind) ('rej' نص مختلف). vendor: window._peNewVendorReq. vInquiry يقرأ request_status/<qk> عند عدم وجود طلب.
+- apply: تنبيه برتقالي فوق رفع الرخصة (رخصة السيارة لا القيادة، غير مقلوبة)؛ صيانة: sagaNote(model) حسب _memberSession.year (≥2024، ونص 2027)، يظهر في الحالة والنموذج (#mx-saga-note).
+- بحث الصيانة: لم يُعثر على جدول رسمي منشور لعز العرب السويدي؛ ساجا مصر 2024-2026 = 1.3 CamPro + 4AT؛ ماليزيا MC3 2026 = 1.5L Geely بجنزير. الحاسبة لم تتغير مواعيدها.
+- لا تغيير قواعد. _REMOTE admin/apply/vendor = r48، app-ver r48.
+
+## r48.1 / r49 (2026-12-17) — ساجا: سنة الموديل + وضع الضمان + الاستثناء
+- r48.1: (استُبدل في r49) كان التنبيه يعتمد سنة السيارة المسجّلة فقط إن كانت ساجا.
+- r49 apply (حاسبة الصيانة): member_maint يحمل year (int، لساجا فقط) و exc (bool، فقط إن year≥2024). WY=2024.
+  - النموذج: #mx-year-box → yearBox(d) (قائمة 2027..2008 + warText للسنوات ≥2024)، window._mxYear(). السنة إلزامية لساجا.
+  - isWar(d)= saga && year≥2024. إن war && !exc: لا مواعيد/تنبيهات/نسبة؛ الحالة = warHtml (نص الضمان + «تسجيل صيانة» بأزرار calcDone + زر calcExc(true)).
+  - calcExc(on): تأكيد «على مسؤوليتي الشخصية»؛ شريط أحمر «وضع الاستثناء» مع إلغاء calcExc(false).
+  - _maintApi.save: عند permission-denied يعيد الحفظ بدون year/exc (قواعد قديمة)؛ calcInitV2 يدمج year/exc من نسخة الجهاز إن غابت من الخادم.
+- القواعد: member_maint hasOnly + 'year','exc' مع تحقق النوع. (لازم نشرها).
+- _REMOTE admin/apply = r49، vendor r48، app-ver r49.
+
+## r50 / r50.1 (2026-12-17) — جدول التوكيل الرسمي لساجا 2024–2026
+- المصدر: صورة جدول التوكيل من المستخدم (كم/شهور أيهما أسبق): زيت+فلتر+وردة 10k/6م؛ فلتر بنزين+هواء 20k/12م؛ بوجيهات 20k/12م؛ باور+تبريد+فرامل 40k/24م؛ زيت فتيس 60k/36م؛ سير إدارة+طقم كاتينة 100k/60م؛ فلتر تكييف غير مذكور.
+- apply: OFF(d)= saga && 2024≤year≤2026 → PARTS.life/mo الرسمية (oil 10000/6, air 20000/12, spark 20000/12, trans 60000/36, belt 100000/60). باقي الموديلات/السنوات كما كانت.
+- calc(): المدة الزمنية من آخر svc للقطعة (svc.o === last) → due؛ أحمر إن تجاوز، أصفر قبل 30 يوماً أو 15%. partsHtml يعرض «أو قبل <تاريخ>».
+- sagaPlan(d): بطاقة «📘 جدول الصيانات المعتمد من التوكيل» + الصيانة القادمة (مضاعف 10k التالي) ومحتوياتها sagaItems(m).
+- isWar(d)= saga && year≥2027 → وضع الضمان بلا مواعيد + استثناء (منطق r49). warText(y) نصّان: 2027+ و 2024–2026.
+- _REMOTE.apply = r50.1، app-ver r50.1. لا تغيير قواعد.
+
+## r51 (2026-12-17) — زر «📘 الجدول المرجعي» في صفحة الصيانة (لكل الأعضاء)
+- apply (وحدة الصيانة): REF_ROWS (14 صفاً: [EN, AR, خطوة بالألف كم]؛ 0 = بلا علامات (فلتر التكييف)، -1 = مربعات فارغة (ADDS-ON)). window.calcRef() يفتح #mx-ref (طبقة كاملة) بجدول HTML حقيقي 20 عموداً (10k..200k / 6..120 شهر)، عمود الأسماء ثابت sticky، تمرير أفقي، تظليل عمود الصيانة القادمة (.nx) لساجا 2024–2026 مع تمرير تلقائي إليه.
+- refBtn() يظهر أعلى حالة الصيانة وأعلى نموذج البيانات. CSS: .mx-refbtn و #mx-ref …
+- تم التحقق: عدد العلامات لكل صف مطابق لصورة جدول التوكيل.
+- _REMOTE.apply = r51، app-ver r51.
+
+## r52 (2026-12-17) — بنود إضافية لساجا 2024–2026 في حاسبة الصيانة
+- PARTS + ps (زيت الباور 40k/24م)، cool (سائل التبريد 40k/24م)، brake (سائل الفرامل 40k/24م)، drive (سير الإدارة 100k/60م)، كلها only:OFF → vis(d) يرشّح. calc/warHtml/calcRun تستخدم vis(d). صفوف النموذج .mx-only تُظهر/تُخفى في _mxYear().
+- save fallback يحذف last.{ps,cool,brake,drive} عند رفض القواعد القديمة؛ calcInitV2 يدمجها من نسخة الجهاز.
+- القواعد: member_maint last.keys().hasOnly + 'ps','cool','brake','drive'.
+- _REMOTE admin/apply = r52، app-ver r52.
+
+## r53 (2026-12-17) — ساجا 2024–2026: جدول التوكيل إجباري من قراءة العداد
+- النموذج لـ OFF(d): يُخفى #mx-types (نوع الزيت/البوجيهات) ويظهر #mx-off-note بمدد ثابتة (زيت 10,000 كم/6 شهور، بوجيهات 20,000 كم/12 شهراً) + نص «إجباري حسب جدول التوكيل»؛ يُخفى #mx-lastcard (آخر تغيير). _mxYear يبدّل الإظهار.
+- calcRun لـ OFF: oilType=full, sparkType=normal، last = المسجّل سابقاً فقط (لا يقرأ الخانات).
+- calc: لـ OFF بلا last → sched=true، last = floor((odo-1)/life)*life → الموعد التالي حسب الجدول؛ لا 'unk'. partsHtml: «الموعد القادم حسب الجدول: X كم — متبقٍ Y كم» + سطر برتقالي «كل … كم أو … شهور — أيهما أسبق» + تحذير الزيت (6 شهور).
+- sagaPlan: «صيانتك القادمة» = max(10000, floor((odo-1)/10000)*10000+10000) + «متبقٍ» + تحذير المدة. calcRef nx بنفس المعادلة. شارة البطل «📘 جدول التوكيل».
+- _REMOTE.apply = r53، app-ver r53. لا تغيير قواعد.
+
+## r54 (2026-12-17) — نوافذ تأكيد احترافية في حاسبة الصيانة
+- apply (وحدة الصيانة): mxAsk({tone:'amber|green|red|blue', icon, title, body, html, ok, cancel}) → Promise<boolean>، نافذة #mx-ask بأنماط pe-card (r46). mxCmp(a,b,la,lb) بطاقتا مقارنة.
+- استُبدلت كل confirm(): calcOdo (عداد أقل → «✏️ تصحيح العداد» + الفرق؛ زيادة >100k)، calcDone (تذكرة العداد الحالي)، calcExc (استثناء 2027)، calcDropLegacy.
+- ملاحظة اختبار: لا تستخدم await في page.evaluate لدوال تنتظر النافذة (استعمل void).
+- _REMOTE.apply = r54، app-ver r54.
+
+## r55 / r55.1 (2026-12-17) — القسم الترفيهي (فعاليات + مسابقات بالعجلة + حضور بالـ QR)
+- Firestore: fun/{id} {kind:'event'|'contest', title, desc, active, openedAt, createdAt, by; event: at(ms int), place, map(https); contest: mode 'reg'|'all', prize, draws:[{at,pid(مقنّع),name(مقنّع),n,names[≤12],idx,by}]}
+  fun_reg/{funId}__{mdoc} {fun,mdoc,pid,name,at; att,attAt,attBy,walk}. مفاتيح الأقسام: app_config/fun {funEvents, funContests} — يكتبها الأدمن والمساعد.
+- القواعد: app_config read/get يشمل 'fun'، write: isAdmin() || (isStaff() && docId=='fun'). fun: read للأدمن/المساعد أو active==true؛ كتابة admin/staff. fun_reg: get للعضو بمفتاحه (rid.split('__')[1]==mSess().docId)، create للعضو مع funOpen(fid) (نشط + فعالية أو مسابقة reg بلا سحب)، delete للعضو إن لم يُؤكد حضوره. catch-all يضم fun, fun_reg.
+- admin.html: كود داخل module قبل «كشف الدوال الداخلية» (_FN, loadFunPage, _fnRender, _fnFeat, _fnActive, _fnEdit/_fnSave/_fnDel, _fnList, _fnDraw/_fnDrawGo بـ crypto.getRandomValues، الحفظ قبل الدوران، _fnScan/_fnMark: BarcodeDetector ثم jsQR من jsdelivr ثم إدخال يدوي؛ يتحقق من URL ?id=PEG&t=qrToken مقابل window._members). صفحة page-fun + تبويب nav «🎉 الترفيه». showPage يوقف الكاميرا. CSS بلوك «/* r55.1 ».
+- apply.html: window._funApi (module) features(app_config/fun)/list(active==true)/myReg/reg/unreg/watch(onSnapshot). سكربت r55 قبل </body>: _funInit (بعد فتح اللوحة)، _funReset (خروج/تبديل)، _funOpen (عند التبويب)، بانر #fun-banner + نقطة #mdash-fun-dot (localStorage pe_fun_seen_<mdoc> بمفتاح id:openedAt)، عجلة حية: سحب جديد خلال 120 ثانية → دوران 7 ث + احتفال.
+- العجلة المشتركة __fnWheel (ملف scripts/wheel_shared.js) في الملفين. الشريحة 0 تبدأ أعلى، الدوران النهائي 2520-(idx*a+a/2)±jitter.
+- _REMOTE admin/apply = r55، app-ver r55. الملفات المصدرية: /home/claude/scripts/r55_admin.js, r55_admin.css, r55_member.js.
+
+## r55.2 — fix: admin fun section unstyled (2026-12-17)
+- BUG: r55.1 CSS block was inserted before the FIRST `</head>` in admin.html, which lives inside a JS template string (member card print window ~line 2654). On live, page-fun rendered unstyled (raw buttons, concatenated text).
+- FIX: moved the `/* r55.1: القسم الترفيهي — لوحة التحكم */` block before the REAL `</head>` (the one followed by `<body>\n<div class="glow-circle`).
+- LESSON: admin.html has 2 `</head>` and 2 `</body>`. Never insert by first occurrence; anchor on `</head>\n<body>\n<div class="glow-circle` / the last `</body>`. Tests must load the REAL admin.html (tfix.py: /tmp/vt/stub/tfix.py checks getComputedStyle('.fn-sws').display=='grid'), not a separate harness that inlines CSS.
+- Versions: admin r55.2 (build-stamp), _REMOTE.admin.ver 'r55.2', app-ver r55.2. Rules unchanged.
