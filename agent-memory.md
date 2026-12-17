@@ -1032,3 +1032,15 @@ Owner decision: all current data is TEST data, so new limits apply strictly (old
 - الإصدارات: index فقط (app-ver r58). apply r57، vendor r56، admin r55.2. القواعد بدون تغيير.
 - r58.1: في بطاقات مراكز الصيانة استُبدل 🔧 بأيقونة واتساب (SVG أبيض على مربع أخضر .place-icon.wa) + سطر «اضغط للتواصل عبر واتساب» (.wa-tag) عندما يوجد رقم هاتف. بدون هاتف: أيقونة 📍 (.place-icon.pin) و«اضغط لفتح الموقع على الخريطة» إن كان له موقع. app-ver r58.1 (index فقط، emergency مُضمّنة base64).
 - r58.2: بطاقة مركز الصيانة لم تعد كلها قابلة للضغط (.place-card.pc2). زران منفصلان: يمين = أيقونة واتساب + «واتساب» (.pc-wa → wa.me)، يسار = صندوق المسافة + «📍 الموقع» (.pc-loc → openMap). بدون هاتف: 🔧 باهت + «لا يوجد رقم». بدون موقع: «بدون موقع» باهت غير قابل للضغط. app-ver r58.2.
+
+## r59 — تحديد موقع التاجر (التسجيل + الملف الشخصي) (2026-12-17)
+- المشاكل القديمة: getCurrentPosition بلا مهلة (يعلق على «جارٍ التحديد»)، كل خطأ = «لم يتم السماح» ويظهر أسفل النموذج، دقة عالية فقط (تفشل داخل المحلات)، متصفح فيسبوك/ماسنجر الداخلي يمنع الموقع، ولا بديل رغم أن الموقع إجباري.
+- الحل (المصدر /home/claude/scripts/r59_loc.js مُدرج مكان getVendorLocation في vendor.html):
+  - `_vGeo(ok, fail)`: محاولة 1 دقة عالية (12s, maximumAge 60s) ← إن فشلت لغير الرفض: محاولة 2 موقع الشبكة (enableHighAccuracy:false, 15s, maximumAge 5m) + حارس 30s. أسباب: denied/unavailable/timeout/inapp/unsupported (`_vInApp` يكشف FBAN/FBAV/FB_IAB/Instagram/Messenger…).
+  - `_vLocHelp(anchorId, reason, retry, map)`: صندوق رسالة حسب السبب بعد العنصر (id = anchorId+'-help') + «🔄 حاول مجدداً» + «🗺️ حدد على الخريطة» (+ «نسخ رابط التسجيل» لمتصفح التطبيقات).
+  - `_vMapPick(onPick, lat, lng)`: نافذة كاملة Leaflet 1.9.4 من cdnjs + بلاطات tile.openstreetmap.org (مجاني) + بحث Nominatim (countrycodes=eg) + ضغط/سحب علامة + «موقعي الحالي» + «تأكيد» معطل حتى الاختيار + رسالة إن تعذّر تحميل المكتبة.
+  - تسجيل: `_vSetRegLoc(lat,lng)` (مشترك بين GPS والخريطة) + زر دائم «🗺️ أو حدد موقع المحل على الخريطة» (#loc-map-btn) + بعد النجاح زر «✏️ تعديل الموقع على الخريطة» (#loc-edit-btn). رسالة الإرسال بدون موقع تذكر البديلين.
+  - الملف الشخصي: `_vSetProfileLoc(lat,lng)` (نفس كود العنوان العكسي القديم) + getProfileLocation عبر _vGeo + زر «🗺️ أو حدد الموقع على الخريطة».
+- index: iframe البوابات `allow="geolocation; camera; clipboard-write"` صراحة.
+- اختبار /tmp/vt/e2e/t59.py (17 فحص، Leaflet مُحاكى لأن cdnjs محجوب في بيئة الاختبار — عرض الخريطة الحقيقي لم يُختبر هنا).
+- الإصدارات: vendor r59، _REMOTE.vendor 'r59'، app-ver r59. apply r57، admin r55.2. القواعد بدون تغيير.

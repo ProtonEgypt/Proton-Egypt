@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- build r56 · pe-portal -->
+<!-- build r59 · pe-portal -->
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8">
@@ -541,6 +541,7 @@ document.addEventListener('input', function(e){
             </div>
             <div id="loc-before-gps">
               <button class="add-item-btn" id="loc-btn" onclick="getVendorLocation()" style="width:100%;justify-content:center;background:linear-gradient(135deg,rgba(201,168,76,0.2),rgba(201,168,76,0.1));border-color:rgba(201,168,76,0.4)">📍 تحديد موقعي تلقائياً عبر GPS</button>
+              <button type="button" id="loc-map-btn" onclick="_vMapPick(_vSetRegLoc)" style="margin-top:8px;width:100%;padding:9px;border-radius:10px;border:1px dashed rgba(201,168,76,0.35);background:none;color:rgba(226,196,114,0.9);font-family:'Cairo',sans-serif;font-size:12px;font-weight:700;cursor:pointer">🗺️ أو حدد موقع المحل على الخريطة</button>
             </div>
             <input class="fi" id="v-location" type="text" style="display:none" readonly>
             <div id="map-link-wrap" style="display:none;margin-top:8px">
@@ -874,6 +875,7 @@ document.addEventListener('input', function(e){
           style="width:100%;padding:10px;border-radius:10px;border:1px dashed rgba(201,168,76,0.4);background:rgba(201,168,76,0.06);color:var(--gold);font-family:'Cairo',sans-serif;font-size:12px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px">
           📍 تحديد الموقع تلقائياً عبر GPS
         </button>
+        <button type="button" onclick="_vMapPick(_vSetProfileLoc, window._profileLat, window._profileLng)" style="margin-top:8px;width:100%;padding:9px;border-radius:10px;border:1px dashed rgba(201,168,76,0.3);background:none;color:rgba(226,196,114,0.9);font-family:'Cairo',sans-serif;font-size:12px;font-weight:700;cursor:pointer">🗺️ أو حدد الموقع على الخريطة</button>
         <div id="profile-map-wrap" style="display:none;margin-top:8px">
           <a id="profile-map-link" href="#" target="_blank" rel="noopener noreferrer"
             style="display:flex;align-items:center;gap:6px;background:rgba(66,133,244,0.1);border:1px solid rgba(66,133,244,0.25);border-radius:10px;padding:9px 12px;color:#4285F4;font-size:12px;font-weight:700;text-decoration:none">
@@ -1255,7 +1257,7 @@ async function submitVendorReg() {
   if (manager.length < 3) { showErr('reg-error', '⚠️ اسم المدير 3 أحرف على الأقل'); return; }
   if (manager.length > 60) { showErr('reg-error', '⚠️ اسم المدير طويل جداً'); return; }
   if (!window._vendorLat || !window._vendorLng) {
-    showErr('reg-error', '⚠️ يجب تحديد الموقع الجغرافي عبر GPS — اضغط زر "تحديد موقعي"');
+    showErr('reg-error', '⚠️ يجب تحديد موقع المحل — اضغط «تحديد موقعي تلقائياً» أو «حدد موقع المحل على الخريطة»');
     document.getElementById('loc-btn').style.border = '2px solid #ef5350';
     return;
   }
@@ -1873,16 +1875,12 @@ function closeVendorSettings(){
   document.getElementById('vendor-settings-modal').style.display='none';
 }
 
-async function getProfileLocation() {
-  if (!navigator.geolocation) { showToast('⚠️ المتصفح لا يدعم تحديد الموقع', 'error'); return; }
+async function _vSetProfileLoc(la, ln) {
   const btn = document.getElementById('profile-loc-btn');
-  btn.textContent = '⏳ جارٍ تحديد الموقع…';
-  btn.disabled = true;
+  _vLocHelpHide('profile-loc-btn');
 
-  navigator.geolocation.getCurrentPosition(
-    async (pos) => {
-      const lat = pos.coords.latitude.toFixed(6);
-      const lng = pos.coords.longitude.toFixed(6);
+      const lat = (+la).toFixed(6);
+      const lng = (+ln).toFixed(6);
       // حفظ الإحداثيات
       window._profileLat = lat;
       window._profileLng = lng;
@@ -1912,15 +1910,17 @@ async function getProfileLocation() {
       const mapsUrl = `https://www.google.com/maps?q=${lat},${lng}`;
       document.getElementById('profile-map-link').href = mapsUrl;
       document.getElementById('profile-map-wrap').style.display = 'block';
-    },
-    function(err) {
-      btn.innerHTML = '📍 تحديد الموقع تلقائياً عبر GPS';
-      btn.disabled = false;
-      if(err && err.code===1){ _showGPSDenied(btn); }
-      else { showToast('⚠️ تعذّر تحديد الموقع — يمكنك الكتابة يدوياً','error'); }
-    },
-    { enableHighAccuracy: true, timeout: 10000 }
-  );
+    }
+async function getProfileLocation() {
+  const btn = document.getElementById('profile-loc-btn');
+  btn.textContent = '⏳ جارٍ تحديد الموقع…';
+  btn.disabled = true;
+  _vLocHelpHide('profile-loc-btn');
+  _vGeo(function(la, ln){ _vSetProfileLoc(la, ln); }, function(reason){
+    btn.innerHTML = '📍 تحديد الموقع تلقائياً عبر GPS';
+    btn.disabled = false;
+    _vLocHelp('profile-loc-btn', reason, getProfileLocation, function(){ _vMapPick(_vSetProfileLoc, window._profileLat, window._profileLng); });
+  });
 }
 
 async function doUpdateProfile() {
@@ -2665,35 +2665,163 @@ async function requestReset() {
 }
 
 // ── الموقع ───────────────────────────────────────────────────
-function getVendorLocation() {
-  if (!navigator.geolocation) { alert('المتصفح لا يدعم تحديد الموقع'); return; }
-  document.getElementById('loc-btn').textContent = '⏳ جارٍ التحديد…';
+// ── r59: تحديد الموقع (تسجيل التاجر + الملف الشخصي) ─────────────────────────
+// مهلة + محاولة ثانية بموقع الشبكة (أسرع داخل المباني) + رسالة حسب السبب بجانب الزر + بديل: التحديد على الخريطة
+function _vInApp(){ var u = navigator.userAgent || ''; return /FBAN|FBAV|FB_IAB|FBIOS|Instagram|Messenger|Line\/|Snapchat|musical_ly|TikTok|Twitter/i.test(u); }
+function _vGeo(ok, fail){
+  if (!navigator.geolocation) { fail(_vInApp() ? 'inapp' : 'unsupported'); return; }
+  var done = false;
+  var fin = function(f, a, b){ if (done) return; done = true; clearTimeout(guard); f(a, b); };
+  var guard = setTimeout(function(){ fin(fail, _vInApp() ? 'inapp' : 'timeout'); }, 30000);
   navigator.geolocation.getCurrentPosition(
-    pos => {
-      window._vendorLat = pos.coords.latitude;
-      window._vendorLng = pos.coords.longitude;
-      const lat = pos.coords.latitude.toFixed(6);
-      const lng = pos.coords.longitude.toFixed(6);
-      // تحديث حقل النص بعنوان قابل للقراءة
-      const mapsUrl = `https://www.google.com/maps?q=${lat},${lng}`;
-      document.getElementById('v-location').value = mapsUrl;
-      // إخفاء زر GPS وإظهار نتيجة الموقع
-      const locBefore = document.getElementById('loc-before-gps');
-      if (locBefore) locBefore.style.display = 'none';
-      var sucEl = document.getElementById('loc-success');
-      if (sucEl) sucEl.style.display = 'block';
-      const linkWrap = document.getElementById('map-link-wrap');
-      const link     = document.getElementById('map-link');
-      const locDisp  = document.getElementById('loc-display');
-      link.href = mapsUrl;
-      if (locDisp) locDisp.textContent = mapsUrl;
-      linkWrap.style.display = 'block';
+    function(p){ fin(ok, p.coords.latitude, p.coords.longitude); },
+    function(e){
+      if (done) return;
+      if (e && e.code === 1) { fin(fail, _vInApp() ? 'inapp' : 'denied'); return; }
+      navigator.geolocation.getCurrentPosition(
+        function(p){ fin(ok, p.coords.latitude, p.coords.longitude); },
+        function(e2){ fin(fail, (e2 && e2.code === 1) ? 'denied' : ((e2 && e2.code === 3) ? 'timeout' : 'unavailable')); },
+        { enableHighAccuracy: false, timeout: 15000, maximumAge: 300000 });
     },
-    () => {
-      document.getElementById('loc-btn').textContent = '📍 تحديد موقعي تلقائياً عبر GPS';
-      showErr('reg-error', 'لم يتم السماح بالوصول للموقع — يرجى تفعيل GPS والمحاولة مجدداً');
-    }
-  );
+    { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
+}
+var _V_LOC_MSG = {
+  denied: ['🔒 إذن الموقع مرفوض', 'اسمح للتطبيق باستخدام الموقع ثم اضغط «حاول مجدداً»:<br>• <b>أندرويد / Chrome:</b> ⋮ ← الإعدادات ← إعدادات المواقع ← الموقع ← اسمح لهذا الموقع<br>• <b>من إعدادات الهاتف:</b> التطبيقات ← Chrome ← الأذونات ← الموقع ← السماح<br>• <b>آيفون:</b> الإعدادات ← الخصوصية ← خدمات الموقع ← Safari ← أثناء الاستخدام'],
+  unavailable: ['📡 خدمة الموقع (GPS) مغلقة', 'افتح «الموقع / Location» من شريط الإشعارات في الهاتف، ثم اضغط «حاول مجدداً».'],
+  timeout: ['⏱️ لم يصل الهاتف للموقع', 'تأكد أن GPS يعمل، واقترب من نافذة أو باب المحل، ثم اضغط «حاول مجدداً». أو حدّد موقعك على الخريطة.'],
+  inapp: ['🌐 هذا المتصفح لا يسمح بتحديد الموقع', 'يبدو أنك فتحت الرابط من داخل فيسبوك/ماسنجر. افتح الرابط في متصفح Chrome، أو حدّد موقعك على الخريطة الآن.'],
+  unsupported: ['🌐 المتصفح لا يدعم تحديد الموقع', 'افتح الرابط في متصفح Chrome، أو حدّد موقعك على الخريطة الآن.']
+};
+function _vLocHelp(anchorId, reason, retryFn, mapFn){
+  var a = document.getElementById(anchorId); if (!a) return;
+  var id = anchorId + '-help', box = document.getElementById(id);
+  if (!box) { box = document.createElement('div'); box.id = id; a.insertAdjacentElement('afterend', box); }
+  var m = _V_LOC_MSG[reason] || _V_LOC_MSG.timeout;
+  box.style.cssText = 'margin-top:10px;background:rgba(231,76,60,.08);border:1px solid rgba(231,76,60,.35);border-radius:14px;padding:12px 14px;text-align:right';
+  box.innerHTML = '<div style="font-size:13px;font-weight:900;color:#ff8a7a;margin-bottom:6px">' + m[0] + '</div>'
+    + '<div style="font-size:11.5px;color:rgba(255,255,255,.7);line-height:1.9">' + m[1] + '</div>'
+    + '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">'
+    + '<button type="button" data-a="retry" style="flex:1;min-width:120px;padding:10px;border-radius:10px;border:1px solid rgba(201,168,76,.5);background:rgba(201,168,76,.12);color:#E2C472;font-family:Cairo,sans-serif;font-size:12px;font-weight:800;cursor:pointer">🔄 حاول مجدداً</button>'
+    + '<button type="button" data-a="map" style="flex:1;min-width:120px;padding:10px;border-radius:10px;border:none;background:linear-gradient(135deg,#C9A84C,#E2C472);color:#111;font-family:Cairo,sans-serif;font-size:12px;font-weight:900;cursor:pointer">🗺️ حدد على الخريطة</button>'
+    + (reason === 'inapp' || reason === 'unsupported' ? '<button type="button" data-a="copy" style="flex-basis:100%;padding:9px;border-radius:10px;border:1px solid rgba(255,255,255,.15);background:rgba(255,255,255,.04);color:rgba(255,255,255,.8);font-family:Cairo,sans-serif;font-size:11.5px;font-weight:700;cursor:pointer">📋 نسخ رابط التسجيل لفتحه في Chrome</button>' : '')
+    + '</div>';
+  box.style.display = 'block';
+  box.querySelector('[data-a=retry]').onclick = function(){ box.style.display = 'none'; retryFn(); };
+  box.querySelector('[data-a=map]').onclick = function(){ mapFn(); };
+  var c = box.querySelector('[data-a=copy]');
+  if (c) c.onclick = function(){ var u = 'https://protonegypt.github.io/Proton-Egypt/#vendor'; try { navigator.clipboard.writeText(u).then(function(){ showToast('✅ تم نسخ الرابط — الصقه في Chrome', 'success'); }, function(){ fallbackCopy(u); }); } catch(e) { fallbackCopy(u); } };
+}
+function _vLocHelpHide(anchorId){ var b = document.getElementById(anchorId + '-help'); if (b) b.style.display = 'none'; }
+
+// ── اختيار الموقع على الخريطة (Leaflet + OpenStreetMap — مجاني) ──
+var _vLeafletP = null;
+function _vLeaflet(){
+  if (window.L && window.L.map) return Promise.resolve(window.L);
+  if (_vLeafletP) return _vLeafletP;
+  _vLeafletP = new Promise(function(res, rej){
+    var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css'; document.head.appendChild(l);
+    var s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js';
+    s.onload = function(){ window.L ? res(window.L) : rej(new Error('leaflet')); };
+    s.onerror = function(){ _vLeafletP = null; rej(new Error('leaflet')); };
+    document.head.appendChild(s);
+  });
+  return _vLeafletP;
+}
+function _vMapPick(onPick, startLat, startLng){
+  var ov = document.createElement('div'); ov.id = 'v-map-pick';
+  ov.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#0b0b10;display:flex;flex-direction:column;font-family:Cairo,sans-serif;direction:rtl';
+  ov.innerHTML = '<div style="padding:12px 14px;border-bottom:1px solid rgba(201,168,76,.25);background:linear-gradient(180deg,#16120a,#0b0b10)">'
+    + '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px"><div style="font-size:15px;font-weight:900;color:#E2C472">🗺️ حدّد موقع المحل على الخريطة</div>'
+    + '<button type="button" id="vmp-x" style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.15);color:#fff;border-radius:10px;width:36px;height:36px;font-size:16px;cursor:pointer">✕</button></div>'
+    + '<div style="font-size:11px;color:rgba(255,255,255,.55);margin-top:4px">ابحث عن منطقتك، ثم اضغط على مكان المحل بالضبط (يمكنك سحب العلامة).</div>'
+    + '<div style="display:flex;gap:6px;margin-top:8px"><input id="vmp-q" type="search" placeholder="مثال: فيصل، الجيزة" style="flex:1;min-width:0;padding:10px 12px;border-radius:10px;border:1px solid rgba(201,168,76,.35);background:rgba(255,255,255,.05);color:#fff;font-family:Cairo,sans-serif;font-size:13px;outline:none">'
+    + '<button type="button" id="vmp-s" style="padding:0 14px;border-radius:10px;border:none;background:#C9A84C;color:#111;font-weight:900;font-family:Cairo,sans-serif;cursor:pointer">بحث</button></div>'
+    + '<div id="vmp-r" style="display:none;margin-top:6px;max-height:150px;overflow:auto;border-radius:10px;border:1px solid rgba(255,255,255,.1);background:#14141a"></div></div>'
+    + '<div id="vmp-map" style="flex:1;min-height:200px;background:#1a1a22"><div id="vmp-load" style="color:rgba(255,255,255,.5);text-align:center;padding-top:40px;font-size:13px">⏳ جارٍ تحميل الخريطة…</div></div>'
+    + '<div style="padding:10px 14px calc(10px + env(safe-area-inset-bottom));border-top:1px solid rgba(201,168,76,.25);background:#0f0f14">'
+    + '<div id="vmp-info" style="font-size:11.5px;color:rgba(255,255,255,.55);margin-bottom:8px;text-align:center">لم يتم اختيار مكان بعد</div>'
+    + '<div style="display:flex;gap:8px"><button type="button" id="vmp-me" style="flex:1;padding:12px;border-radius:12px;border:1px solid rgba(201,168,76,.45);background:rgba(201,168,76,.1);color:#E2C472;font-family:Cairo,sans-serif;font-weight:800;font-size:12.5px;cursor:pointer">📍 موقعي الحالي</button>'
+    + '<button type="button" id="vmp-ok" disabled style="flex:2;padding:12px;border-radius:12px;border:none;background:linear-gradient(135deg,#C9A84C,#E2C472);color:#111;font-family:Cairo,sans-serif;font-weight:900;font-size:14px;cursor:pointer;opacity:.45">✅ تأكيد هذا الموقع</button></div></div>';
+  document.body.appendChild(ov);
+  var close = function(){ try { ov.remove(); } catch(e) {} };
+  ov.querySelector('#vmp-x').onclick = close;
+  var map = null, mk = null, sel = null;
+  var setSel = function(lat, lng, zoom){
+    sel = [lat, lng];
+    if (!mk) { mk = L.marker(sel, { draggable: true }).addTo(map); mk.on('dragend', function(){ var p = mk.getLatLng(); setSel(p.lat, p.lng); }); }
+    else mk.setLatLng(sel);
+    if (zoom) map.setView(sel, zoom);
+    ov.querySelector('#vmp-info').innerHTML = '📌 تم اختيار المكان — <span style="direction:ltr;unicode-bidi:embed;color:#E2C472">' + lat.toFixed(5) + ', ' + lng.toFixed(5) + '</span>';
+    var ok = ov.querySelector('#vmp-ok'); ok.disabled = false; ok.style.opacity = '1';
+  };
+  _vLeaflet().then(function(){
+    var ld = ov.querySelector('#vmp-load'); if (ld) ld.remove();
+    var has = startLat && startLng;
+    map = L.map(ov.querySelector('#vmp-map'), { zoomControl: true }).setView(has ? [+startLat, +startLng] : [30.0444, 31.2357], has ? 16 : 11);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
+    if (has) setSel(+startLat, +startLng);
+    map.on('click', function(e){ setSel(e.latlng.lat, e.latlng.lng); });
+    setTimeout(function(){ map.invalidateSize(); }, 200);
+  }).catch(function(){
+    var ld = ov.querySelector('#vmp-load'); if (ld) ld.innerHTML = '⚠️ تعذّر تحميل الخريطة — تأكد من الإنترنت ثم أعد المحاولة';
+  });
+  var search = function(){
+    var q = ov.querySelector('#vmp-q').value.trim(); if (q.length < 2 || !map) return;
+    var r = ov.querySelector('#vmp-r'); r.style.display = 'block'; r.innerHTML = '<div style="padding:10px;font-size:12px;color:rgba(255,255,255,.5)">⏳ جارٍ البحث…</div>';
+    fetch('https://nominatim.openstreetmap.org/search?format=json&limit=6&countrycodes=eg&accept-language=ar&q=' + encodeURIComponent(q))
+      .then(function(x){ return x.json(); })
+      .then(function(a){
+        if (!a || !a.length) { r.innerHTML = '<div style="padding:10px;font-size:12px;color:rgba(255,255,255,.5)">لا توجد نتائج — جرّب اسم منطقة أو شارع آخر</div>'; return; }
+        r.innerHTML = '';
+        a.forEach(function(it){
+          var b = document.createElement('button'); b.type = 'button';
+          b.style.cssText = 'display:block;width:100%;text-align:right;padding:9px 12px;border:none;border-bottom:1px solid rgba(255,255,255,.06);background:none;color:#fff;font-family:Cairo,sans-serif;font-size:12px;cursor:pointer';
+          b.textContent = String(it.display_name || '').split(',').slice(0, 3).join('،');
+          b.onclick = function(){ r.style.display = 'none'; map.setView([+it.lat, +it.lon], 16); };
+          r.appendChild(b);
+        });
+      }).catch(function(){ r.innerHTML = '<div style="padding:10px;font-size:12px;color:#ff8a7a">تعذّر البحث — حرّك الخريطة يدوياً</div>'; });
+  };
+  ov.querySelector('#vmp-s').onclick = search;
+  ov.querySelector('#vmp-q').addEventListener('keydown', function(e){ if (e.key === 'Enter') { e.preventDefault(); search(); } });
+  ov.querySelector('#vmp-me').onclick = function(){
+    var b = this; b.textContent = '⏳ جارٍ التحديد…';
+    _vGeo(function(la, ln){ b.textContent = '📍 موقعي الحالي'; if (map) setSel(la, ln, 17); },
+          function(){ b.textContent = '📍 موقعي الحالي'; showToast('⚠️ تعذّر تحديد موقعك — اضغط على مكان المحل في الخريطة', 'error'); });
+  };
+  ov.querySelector('#vmp-ok').onclick = function(){ if (!sel) return; close(); onPick(sel[0], sel[1]); };
+}
+
+// ── تسجيل التاجر ──
+function _vSetRegLoc(la, ln){
+  window._vendorLat = la; window._vendorLng = ln;
+  var lat = (+la).toFixed(6), lng = (+ln).toFixed(6);
+  var mapsUrl = 'https://www.google.com/maps?q=' + lat + ',' + lng;
+  document.getElementById('v-location').value = mapsUrl;
+  var b = document.getElementById('loc-btn'); if (b) { b.textContent = '📍 تحديد موقعي تلقائياً عبر GPS'; b.style.border = ''; }
+  _vLocHelpHide('loc-before-gps');
+  var lb = document.getElementById('loc-before-gps'); if (lb) lb.style.display = 'none';
+  var s = document.getElementById('loc-success'); if (s) s.style.display = 'block';
+  var link = document.getElementById('map-link'); if (link) link.href = mapsUrl;
+  var d = document.getElementById('loc-display'); if (d) d.textContent = mapsUrl;
+  var w = document.getElementById('map-link-wrap'); if (w) w.style.display = 'block';
+  if (!document.getElementById('loc-edit-btn') && s) {
+    var e = document.createElement('button'); e.type = 'button'; e.id = 'loc-edit-btn';
+    e.style.cssText = 'margin-top:8px;width:100%;padding:9px;border-radius:10px;border:1px dashed rgba(201,168,76,.45);background:rgba(201,168,76,.06);color:#E2C472;font-family:Cairo,sans-serif;font-size:12px;font-weight:800;cursor:pointer';
+    e.textContent = '✏️ تعديل الموقع على الخريطة';
+    e.onclick = function(){ _vMapPick(_vSetRegLoc, window._vendorLat, window._vendorLng); };
+    s.insertAdjacentElement('afterend', e);
+  }
+  var er = document.getElementById('reg-error'); if (er && /الموقع/.test(er.textContent)) er.classList.remove('show');
+}
+function getVendorLocation() {
+  var b = document.getElementById('loc-btn');
+  b.textContent = '⏳ جارٍ التحديد…';
+  _vLocHelpHide('loc-before-gps');
+  _vGeo(_vSetRegLoc, function(reason){
+    b.textContent = '📍 تحديد موقعي تلقائياً عبر GPS';
+    _vLocHelp('loc-before-gps', reason, getVendorLocation, function(){ _vMapPick(_vSetRegLoc); });
+  });
 }
 
 function copyVendorLocation() {

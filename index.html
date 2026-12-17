@@ -389,7 +389,7 @@ body::before{
   ">
     <span style="font-size:14px">🔔</span> تفعيل الإشعارات
   </button>
-  <div class="footer-txt">PROTON EGYPT OFFICIAL GROUP &copy; 2026 · <span id="app-ver">r58.2</span></div>
+  <div class="footer-txt">PROTON EGYPT OFFICIAL GROUP &copy; 2026 · <span id="app-ver">r59</span></div>
   <div id="sess-diag" style="display:none;margin:8px auto 0;max-width:340px;font-size:11px;line-height:1.7;color:#F5C26B;background:rgba(229,165,75,.1);border:1px solid rgba(229,165,75,.35);border-radius:10px;padding:6px 10px;text-align:center"></div>
 </div>
 <div id="pwa-banner">
@@ -463,7 +463,7 @@ function _sendLogo(el) {
 const _REMOTE = {
   admin:  { file: 'admin.html',  ver: 'r55.2', mark: 'FIRESTORE_RULES_TEMPLATE', label: 'لوحة التحكم' },
   apply:  { file: 'apply.html',  ver: 'r57', mark: 'submitApplication', label: 'بوابة الأعضاء' },
-  vendor: { file: 'vendor.html', ver: 'r56', mark: 'addItemRow', label: 'بوابة التجار' },
+  vendor: { file: 'vendor.html', ver: 'r59', mark: 'addItemRow', label: 'بوابة التجار' },
   verify: { file: 'verify.html', ver: 'r45', mark: 'checkVerifyRate', label: 'صفحة التحقق' }
 };
 // تحميل مسبق هادئ لبوابة الأعضاء (الأكثر استخداماً) بعد فتح الصفحة الرئيسية — فتحها يصبح فورياً
@@ -514,6 +514,7 @@ function _openFrame(name, hash, onReady) {
   const url = URL.createObjectURL(_REMOTE[name] ? new Blob([_remoteBytes[name]], { type: 'text/html' }) : b64ToBlob(PAGES[name]));
   const el = document.createElement('iframe');
   el.className = 'pg-frame'; el.setAttribute('data-name', name); el.title = name;
+  el.setAttribute('allow', 'geolocation; camera; clipboard-write'); // r59: صلاحيات صريحة للموقع والكاميرا والنسخ داخل البوابات
   f = _frames[name] = { el: el, url: url, loaded: false, pending: onReady || null };
   el.onload = function() {
     if (el.src === 'about:blank') return;
