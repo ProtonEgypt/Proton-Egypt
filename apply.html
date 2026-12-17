@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- build r46 · pe-portal -->
+<!-- build r48 · pe-portal -->
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8">
@@ -369,7 +369,7 @@ window._renderInqCreds = function(found, creds, ref, ph){
           : (ph ? '📱 رقم الموبايل غير مكتمل — اكتبه كاملاً كما سجّلت به (بكود الدولة أو بدونه) ثم اضغط «استعلام».' : '📱 أدخل رقم الموبايل الذي سجّلت به ثم اضغط «استعلام» لعرض رقم العضوية وبيانات الدخول.'))
       + '</div>';
   } else if (found.status === 'rejected') {
-    h = '<div style="margin-top:12px;padding:12px;border-radius:12px;background:rgba(255,107,107,.06);border:1px solid rgba(255,107,107,.3);font-size:12.5px;line-height:1.9;color:var(--text-muted);text-align:right">نأسف، لم تتم الموافقة على الطلب. للاستفسار تواصل مع الإدارة.</div>';
+    h = window._peRejBox(found.reasons, found.note, 'member');
   } else if (found.status === 'pending') {
     var _at = parseInt(found.at, 10);
     if (_at > 0) { box.innerHTML = window._peRevBox(_at, 'member'); box.style.display = 'block'; window._peCD('pe-cd-rev', _at + window._peDAY, function(){ box.innerHTML = window._peOverdueBox(); }); return; }
@@ -2229,6 +2229,7 @@ window._peFit = function(src, sides, max){
         <div class="fg full"><label class="fl">رقم لوحة السيارة <span class="req">*</span></label><input class="fi" id="reg-plate" type="text" placeholder="أ ب ج 1234"></div>
       </div>
       <div class="sec-head">صورة رخصة السيارة <span class="req">* إلزامية</span></div>
+      <div style="margin:-4px 0 12px;padding:11px 13px;border-radius:12px;background:rgba(255,159,28,.08);border:1px solid rgba(255,183,77,.45);font-size:12.5px;line-height:1.85;color:#EDE0C4">⚠️ <b style="color:#FFCC80">المطلوب رخصة السيارة (رخصة التسيير)</b> — وليست رخصة القيادة الشخصية.<br>📸 صوّرها <b style="color:#FFCC80">بشكل مستقيم وغير مقلوب</b> وفي إضاءة جيدة، مع ظهور رقم اللوحة وتاريخ الانتهاء بوضوح.<br><span style="color:rgba(237,224,196,.65)">هذه أكثر أسباب رفض الطلبات شيوعاً.</span></div>
       <div class="fg full" style="margin-bottom:16px">
         <input type="file" id="lic-file" accept="image/*" style="display:none" onchange="previewLicense(event)">
         <input type="file" id="lic-cam" accept="image/*" capture="environment" style="display:none" onchange="previewLicense(event)">
@@ -3133,7 +3134,7 @@ function vdirSetBannerDefault() {
     </div>
     <div style="color:rgba(255,255,255,0.8);font-size:13px;line-height:2">
       <p><strong style="color:#C9A84C">من نحن:</strong> Proton Egypt Official Group مجتمع رقمي لأصحاب سيارات بروتون في مصر.</p>
-      <p><strong style="color:#C9A84C">البيانات:</strong> الاسم، رقم الهاتف، موديل السيارة، رخصة القيادة — مشفّرة ومحمية.</p>
+      <p><strong style="color:#C9A84C">البيانات:</strong> الاسم، رقم الهاتف، موديل السيارة، صورة رخصة السيارة — مشفّرة ومحمية.</p>
       <p><strong style="color:#C9A84C">الاستخدام:</strong> إدارة العضوية وعروض التجار فقط. لا مشاركة مع أطراف خارجية.</p>
       <p><strong style="color:#C9A84C">حقوقك:</strong> الاطلاع، التصحيح، الحذف، سحب الموافقة في أي وقت.</p>
       <div style="text-align:center;margin-top:16px;font-size:10px;color:rgba(255,255,255,0.3)">2026 — Proton Egypt Official Group</div>
@@ -3209,6 +3210,23 @@ window._bioportal = 'apply';
     { icon:'🔗', t:'السيور الخارجية', d:'تأكد من عدم وجود تشققات في سير المجموعات' }
   ];
   var MODELS = { gen2:'Gen-2 / Persona', saga:'Saga', preve:'Preve / Exora' };
+  // r48: ساجا 2024 وأحدث — ما زالت غالباً في ضمان الوكيل، ولم ينشر الوكيل في مصر جدول صيانته الرسمي، والمواعيد هنا مبنية على الموديلات الأقدم
+  function myYear(){ var m = window._memberSession; var y = parseInt(m && m.year, 10); return isNaN(y) ? 0 : y; }
+  function sagaNote(model){
+    if (model !== 'saga') return '';
+    var y = myYear(); if (y && y < 2024) return '';
+    var head = y >= 2027 ? '🆕 ساجا ' + y + ' — موديل حديث' : y ? '🛡️ ساجا ' + y + ' — سيارتك في الغالب ما زالت داخل فترة ضمان الوكيل' : '🛡️ إذا كانت سيارتك ساجا موديل 2024 أو أحدث';
+    return '<div class="mx-card" style="border:1.5px solid rgba(255,183,77,.6);background:linear-gradient(170deg,rgba(255,159,28,.1),rgba(255,159,28,.03))">'
+      + '<div class="mx-t" style="color:#FFCC80">' + head + '</div>'
+      + '<div style="font-size:12.5px;line-height:1.95;color:rgba(237,224,196,.9);margin-top:6px">'
+      + 'مواعيد الصيانة في هذه الحاسبة <b style="color:#FFCC80">تقديرية ومبنية على خبرة الموديلات الأقدم</b>، وليست الجدول الرسمي المعتمد من الوكيل لموديلات ساجا 2024 – 2026'
+      + (y >= 2027 ? '، وقد تأتي موديلات 2027 بتغييرات فنية في المحرك أو مواعيد الصيانة عن الموديلات السابقة' : '') + '.<br>'
+      + 'لم نجد جدولاً رسمياً منشوراً من الوكيل في مصر حتى الآن، لذلك:<br>'
+      + '• <b style="color:#FFCC80">التزم بجدول الصيانات الدورية في كتيب الضمان</b> وبالمواعيد المقررة في مراكز خدمة الوكيل المعتمدة.<br>'
+      + '• أي اختلاف بين هذه الحاسبة وكتيب الضمان، <b style="color:#FFCC80">فالمرجع هو الوكيل</b> — حتى لا تتعرض لأي مشكلة في الضمان.<br>'
+      + '• استخدم الحاسبة كمذكّرة وسجل لصيانتك فقط.</div></div>';
+  }
+  window._mxSagaNote = function(){ var s = document.getElementById('mx-model'), b = document.getElementById('mx-saga-note'); if (s && b) b.innerHTML = sagaNote(s.value); };
   var TR = { at:'أوتوماتيك AT', manual:'مانيوال', cvt:'CVT' };
   var TMAP = { gen2:['at','manual'], saga:['at','manual'], preve:['cvt'] };
   var C = { md:null, d:null, view:'status', edit:false, busy:false };
@@ -3272,6 +3290,7 @@ window._bioportal = 'apply';
       + '<div class="mx-ring" style="--p:' + score + '"><b>' + score + '%</b><small>الحالة</small></div></div>'
       + '<div class="mx-odo"><div class="mx-k">العداد الحالي</div><div class="mx-odov">' + km(d.odo) + ' <small>كم</small></div><div class="mx-k">آخر تحديث: ' + dt(lastH && lastH.t) + '</div></div>'
       + '<div class="mx-stats"><div class="ok"><b>' + cnt.ok + '</b>جيد</div><div class="yel"><b>' + cnt.yel + '</b>قريب</div><div class="red"><b>' + cnt.red + '</b>متأخر</div>' + (cnt.unk ? '<div class="unk"><b>' + cnt.unk + '</b>غير مسجّل</div>' : '') + '</div></div>'
+      + sagaNote(d.model)
       + '<div class="mx-card mx-upd"><div class="mx-t">📍 تحديث العداد</div><div class="mx-s">اكتب قراءة العداد الآن لتعرف موعد صيانتك القادمة</div>'
       + '<div class="mx-row"><input id="mx-odo" type="number" inputmode="numeric" placeholder="' + km(d.odo) + '" dir="ltr"><button class="mx-btn" onclick="window.calcOdo()">تحديث</button></div></div>'
       + '<div class="mx-seg">' + [['status','📋 الحالة'],['log','🧾 السجل'],['check','🔍 فحص دوري']].map(function(v){ return '<button class="' + (C.view === v[0] ? 'on' : '') + '" onclick="window.calcSwitchView(\'' + v[0] + '\')">' + v[1] + '</button>'; }).join('') + '</div>'
@@ -3309,11 +3328,12 @@ window._bioportal = 'apply';
     var ts = (TMAP[d.model] || []);
     return (C.sug && !C.d ? '<div class="mx-alert y" style="display:flex"><div style="font-size:22px">💡</div><div><b>وجدنا بيانات صيانة سابقة على هذا الجهاز</b><small>راجعها جيداً — قد تكون لعضو آخر استخدم نفس الجهاز — ثم احفظها لحسابك أو امسحها</small></div></div>' : '')
       + '<div class="mx-card"><div class="mx-t">🚗 بيانات سيارتك</div><div class="mx-s">تُحفظ في حسابك أنت فقط، ولا تظهر لأي عضو آخر</div>'
-      + '<label>الموديل</label><select id="mx-model" onchange="window.calcUpdateTransmission()"><option value="">— اختر الموديل —</option>' + Object.keys(MODELS).map(function(k){ return '<option value="' + k + '"' + (d.model === k ? ' selected' : '') + '>' + MODELS[k] + '</option>'; }).join('') + '</select>'
+      + '<label>الموديل</label><select id="mx-model" onchange="window.calcUpdateTransmission();window._mxSagaNote()"><option value="">— اختر الموديل —</option>' + Object.keys(MODELS).map(function(k){ return '<option value="' + k + '"' + (d.model === k ? ' selected' : '') + '>' + MODELS[k] + '</option>'; }).join('') + '</select>'
       + '<label>ناقل الحركة</label><select id="mx-trans">' + (ts.length ? '' : '<option value="">— اختر الموديل أولاً —</option>') + ts.map(function(k){ return '<option value="' + k + '"' + (d.trans === k ? ' selected' : '') + '>' + TR[k] + '</option>'; }).join('') + '</select>'
       + '<label>العداد الحالي (كم)</label><input id="mx-odo0" type="number" inputmode="numeric" dir="ltr" value="' + (d.odo || '') + '" placeholder="مثال: 150000">'
       + '<div class="mx-2"><div><label>نوع زيت المحرك</label><select id="mx-oil"><option value="full"' + (d.oilType !== 'semi' ? ' selected' : '') + '>تخليقي (10,000 كم)</option><option value="semi"' + (d.oilType === 'semi' ? ' selected' : '') + '>معدني/نصف (5,000 كم)</option></select></div>'
       + '<div><label>نوع البوجيهات</label><select id="mx-spark"><option value="normal"' + (d.sparkType !== 'iridium' ? ' selected' : '') + '>عادي (30,000 كم)</option><option value="iridium"' + (d.sparkType === 'iridium' ? ' selected' : '') + '>إيريديوم (60,000 كم)</option></select></div></div></div>'
+      + '<div id="mx-saga-note">' + sagaNote(d.model) + '</div>'
       + '<div class="mx-card"><div class="mx-t">🔧 آخر تغيير لكل قطعة</div><div class="mx-s">رقم العداد عند آخر تغيير — اتركه فارغاً إذا لم تعرف</div>'
       + PARTS.map(function(p){ return '<div class="mx-lrow' + (p.vital ? ' vital' : '') + '"><span>' + p.icon + ' ' + p.name + '</span><input id="mx-last-' + p.id + '" type="number" inputmode="numeric" dir="ltr" placeholder="—" value="' + ((d.last || {})[p.id] || '') + '"></div>'; }).join('') + '</div>'
       + '<button class="mx-btn" id="mx-save" onclick="window.calcRun()">💾 حفظ ومعرفة حالة سيارتي</button>'
@@ -5710,7 +5730,7 @@ window._pmFillMethods = function(sel, list){
 })();
 </script>
 <script>
-/* r46: تصميم احترافي لبطاقات التسجيل والانتظار وكلمة السر المؤقتة — عدّادات محلية بدون أي قراءات */
+/* r46/r48: تصميم احترافي لبطاقات التسجيل والانتظار وكلمة السر المؤقتة — عدّادات محلية بدون أي قراءات */
 (function(){
   var DAY = 86400000, timers = {}, RC = 201.06;
   function pad(n){ return (n < 10 ? '0' : '') + n; }
@@ -5897,12 +5917,27 @@ window._pmFillMethods = function(sel, list){
       + '<div class="pe-note">📸 ننصحك بتصوير هذه الشاشة الآن</div>'
       + '<div class="pe-nest">' + window._peRevBox(o.startMs || Date.now(), o.kind) + '</div>';
   };
-  window._peAdminWa = async function(){
+  // r48: سبب الرفض (يختاره الأدمن) — يظهر لصاحب الطلب في «استعلام طلب»
+  window._peRejBox = function(reasons, note, kind){
+    var vend = kind === 'vendor', rs = (Array.isArray(reasons) ? reasons : []).filter(Boolean), n = String(note || '').trim(), i = 0;
+    var items = rs.map(function(r){ return li(++i, E(r)); }).join('') + (n ? li(rs.length ? '+' : '1', E(n)) : '');
+    var lic = rs.some(function(r){ return /رخصة/.test(r); });
+    return '<div class="pe-card pe-red" id="pe-box-rej">'
+      + '<span class="pe-chip"><span class="pe-dot"></span>لم تتم الموافقة على الطلب</span>'
+      + '<div style="font-size:40px;line-height:1;margin-top:12px">📝</div>'
+      + '<div class="pe-ttl">نأسف، لم تتم الموافقة على ' + (vend ? 'طلب انضمام متجرك' : 'طلب عضويتك') + '</div>'
+      + '<div class="pe-sub">' + (items ? 'راجع سبب الرفض أدناه، وصحّحه ثم قدّم طلباً جديداً' : 'للاستفسار عن سبب الرفض تواصل مع الإدارة') + '</div>'
+      + (items ? '<div class="pe-sub" style="margin-top:12px;text-align:right;font-weight:800;color:var(--pe-a)">📌 سبب الرفض</div><ul class="pe-list" style="margin-top:6px">' + items + '</ul>' : '')
+      + (lic ? '<div class="pe-list" style="margin-top:10px;font-size:12.5px;line-height:1.85;color:rgba(237,224,196,.88)">🪪 <b style="color:var(--pe-a)">المطلوب: رخصة السيارة (رخصة التسيير)</b> — وليست رخصة القيادة الشخصية.<br>📸 صوّر الوجه الأمامي للرخصة <b style="color:var(--pe-a)">بشكل مستقيم وغير مقلوب</b>، في إضاءة جيدة، مع ظهور رقم اللوحة وتاريخ الانتهاء بوضوح.</div>' : '')
+      + '<button type="button" class="pe-btn" onclick="' + (vend ? 'window._peNewVendorReq&&window._peNewVendorReq()' : 'location.reload()') + '">📨 تقديم طلب جديد</button>'
+      + '<button type="button" class="pe-btn wa" onclick="window._peAdminWa(\'rej\')">💬 تواصل مع الإدارة</button></div>';
+  };
+  window._peAdminWa = async function(kind){
     var n = ''; try { n = typeof window._getAdminWhats === 'function' ? await window._getAdminWhats() : ''; } catch(e) {}
     n = String(n || '').replace(/\D/g, '');
     if (n.length < 8) { window.alert('رقم واتساب الإدارة غير متاح حالياً — تواصل عبر جروب المجموعة'); return; }
     if (n.charAt(0) === '0') n = '2' + n;
-    window.open('https://wa.me/' + n + '?text=' + encodeURIComponent('مرحباً، أستفسر عن حالة طلبي في Proton Egypt Official Group — مرّ أكثر من 24 ساعة وما زال قيد المراجعة.'), '_blank', 'noopener');
+    window.open('https://wa.me/' + n + '?text=' + encodeURIComponent(kind === 'rej' ? 'مرحباً، أستفسر عن سبب رفض طلبي في Proton Egypt Official Group.' : 'مرحباً، أستفسر عن حالة طلبي في Proton Egypt Official Group — مرّ أكثر من 24 ساعة وما زال قيد المراجعة.'), '_blank', 'noopener');
   };
 })();
 </script>

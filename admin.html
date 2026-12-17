@@ -2353,7 +2353,7 @@ window.viewRequest = function(docId) {
   document.getElementById('req-date').textContent  = m.date;
   window._licShow('req-license', m);
   document.getElementById('req-approve-btn').onclick = ()=>{ closeModal('request-modal'); approveMember(docId); };
-  document.getElementById('req-reject-btn').onclick  = ()=>{ closeModal('request-modal'); rejectMember(docId); };
+  document.getElementById('req-reject-btn').onclick  = ()=>{ closeModal('request-modal'); window._rejectAsk('member', docId); };
   openModal('request-modal');
 };
 
@@ -2857,15 +2857,71 @@ window._plateRelease = async function(docId){
   catch(e) { showToast('تعذّر تحرير اللوحة: ' + e.message, 'error'); }
 };
 
+// ── r48: أسباب الرفض (تظهر لصاحب الطلب في «استعلام طلب») ──
+const _REJ_REASONS = {
+  member: [
+    'صورة رخصة السيارة مقلوبة أو غير واضحة',
+    'الصورة المرفوعة رخصة قيادة شخصية — المطلوب رخصة السيارة (رخصة التسيير)',
+    'بيانات الطلب لا تطابق بيانات رخصة السيارة',
+    'رخصة السيارة منتهية الصلاحية',
+    'السيارة المسجّلة ليست من سيارات بروتون',
+    'رقم الموبايل غير صحيح أو تعذّر التواصل معك',
+    'طلب مكرر — يوجد طلب أو عضوية أخرى بنفس البيانات'
+  ],
+  vendor: [
+    'بيانات المتجر غير مكتملة أو غير واضحة',
+    'نشاط المتجر لا يخص سيارات بروتون أو قطع غيارها وخدماتها',
+    'العنوان أو الموقع غير صحيح',
+    'رقم الموبايل غير صحيح أو تعذّر التواصل معك',
+    'طلب مكرر — يوجد متجر مسجّل بنفس البيانات'
+  ]
+};
+async function _rejStatus(key, base, why) {
+  const w = why || { reasons: [], note: '' };
+  const doc = Object.assign({}, base, { reasons: (w.reasons || []).slice(0, 8), note: String(w.note || '').slice(0, 300), at: Date.now() });
+  try {
+    await _fsSet('request_status', key, doc);
+    const mir = window._syncMirror;
+    if (mir && Array.isArray(mir.reqs)) { const i = mir.reqs.findIndex(function(r){ return (r.reqRef || r.docId) === key; }); const row = Object.assign({ docId:key }, doc); if (i >= 0) mir.reqs[i] = row; else mir.reqs.push(row); }
+  } catch(e) { console.warn('[r48] reject reason not saved', e); }
+}
+window._rejectAsk = function(kind, docId) {
+  const list = _REJ_REASONS[kind] || [];
+  const who = kind === 'vendor' ? (window._vendors||[]).find(x=>x.docId===docId) : (window._members||[]).find(x=>x.docId===docId);
+  const nm = who ? (kind === 'vendor' ? (who.storeName || who.name || '') : (who.name || '')) : '';
+  const o = document.createElement('div'); o.id = 'rej-ask';
+  o.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.82);display:flex;align-items:center;justify-content:center;padding:16px;direction:rtl;font-family:Cairo,sans-serif';
+  o.innerHTML = '<div style="max-width:420px;width:100%;max-height:92vh;overflow:auto;background:linear-gradient(170deg,#1f0d0d,#120808);border:1px solid rgba(255,107,107,.45);border-radius:18px;padding:18px;color:#EDE0C4">'
+    + '<div style="text-align:center;font-size:34px;line-height:1">🚫</div>'
+    + '<div style="text-align:center;font-size:17px;font-weight:900;color:#fff;margin:8px 0 2px">رفض ' + (kind === 'vendor' ? 'طلب التاجر' : 'طلب العضوية') + '</div>'
+    + (nm ? '<div style="text-align:center;font-size:13px;color:#ff9e95;font-weight:800">' + esc(nm) + '</div>' : '')
+    + '<div style="font-size:12.5px;color:rgba(237,224,196,.7);text-align:center;margin:6px 0 12px;line-height:1.7">اختر سبب الرفض — يظهر لصاحب الطلب في «استعلام طلب» ليصحّح ويقدّم من جديد</div>'
+    + list.map(function(r, i){ return '<label style="display:flex;gap:10px;align-items:flex-start;padding:10px 12px;margin-bottom:7px;border-radius:12px;background:rgba(0,0,0,.3);border:1px solid rgba(255,255,255,.08);cursor:pointer;font-size:13px;line-height:1.6"><input type="checkbox" class="rej-r" value="' + i + '" style="margin-top:4px;width:17px;height:17px;accent-color:#FF6B6B;flex-shrink:0"><span>' + esc(r) + '</span></label>'; }).join('')
+    + '<label style="display:block;font-size:12px;font-weight:800;color:rgba(237,224,196,.75);margin:10px 0 5px">سبب آخر أو توضيح (اختياري)</label>'
+    + '<textarea id="rej-note" maxlength="300" rows="2" style="width:100%;box-sizing:border-box;padding:10px;border-radius:12px;background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.12);color:#fff;font-family:Cairo,sans-serif;font-size:13px;resize:vertical" placeholder="مثال: يرجى رفع صورة للوجه الأمامي للرخصة"></textarea>'
+    + '<div id="rej-err" style="display:none;color:#ff8a80;font-size:12px;font-weight:800;margin-top:8px;text-align:center">⚠️ اختر سبباً واحداً على الأقل أو اكتب توضيحاً</div>'
+    + '<div style="display:flex;gap:8px;margin-top:14px"><button type="button" id="rej-go" class="btn btn-reject" style="flex:1;padding:12px;font-size:14px">🚫 تأكيد الرفض</button><button type="button" id="rej-x" class="btn btn-view" style="flex:1;padding:12px;font-size:14px">إلغاء</button></div></div>';
+  document.body.appendChild(o);
+  o.querySelector('#rej-x').onclick = function(){ o.remove(); };
+  o.querySelector('#rej-go').onclick = function(){
+    const reasons = Array.from(o.querySelectorAll('.rej-r:checked')).map(function(c){ return list[+c.value]; });
+    const note = String(o.querySelector('#rej-note').value || '').trim();
+    if (!reasons.length && !note) { o.querySelector('#rej-err').style.display = 'block'; return; }
+    o.remove();
+    if (kind === 'vendor') rejectVendor(docId, { reasons: reasons, note: note }); else rejectMember(docId, { reasons: reasons, note: note });
+  };
+};
+
 // ── رفض عضو ─────────────────────────────────────────────────
-async function rejectMember(docId) {
+async function rejectMember(docId, why) {
   if(window._currentRole!=='admin' && window._currentRole!=='assistant'){ showToast('⛔ غير مسموح','error'); return; }
   showLoading(true);
   try {
     const _mBefore = window._members.find(x=>x.docId===docId);
     await _plateFree(_mBefore);
     await _fsDelete('members',docId);
-    await logActivity('رفض عضو', _mBefore?.id||docId, 'تم رفض وحذف طلب العضوية');
+    if (_mBefore && _mBefore.reqRef) await _rejStatus(_mBefore.reqRef, { reqRef:_mBefore.reqRef, mdoc:docId, name:String(_mBefore.name||'').trim().split(/\s+/)[0]||'', model:_mBefore.model||'', year:String(_mBefore.year||''), date:_mBefore.date||'', status:'rejected', id:'' }, why);
+    await logActivity('رفض عضو', _mBefore?.id||docId, 'تم رفض وحذف طلب العضوية' + (why && why.reasons && why.reasons.length ? ' — ' + why.reasons.join('، ') : ''));
     showToast('تم الرفض والحذف النهائي','success');
     await loadAll();
     if(_mBefore && _mBefore.reqRef) window.deleteNotifByRef('member_request', _mBefore.reqRef);
@@ -3062,7 +3118,7 @@ window.viewVendorRequest = function(docId) {
     mapBtn.onclick = ()=> window.open(`https://www.google.com/maps?q=${encodeURIComponent(v.lat)},${encodeURIComponent(v.lng)}`,'_blank');
   } else mapBtn.style.display='none';
   document.getElementById('vreq-approve-btn').onclick = ()=>{ closeModal('vrequest-modal'); approveVendor(docId); };
-  document.getElementById('vreq-reject-btn').onclick  = ()=>{ closeModal('vrequest-modal'); rejectVendor(docId); };
+  document.getElementById('vreq-reject-btn').onclick  = ()=>{ closeModal('vrequest-modal'); window._rejectAsk('vendor', docId); };
   openModal('vrequest-modal');
 };
 
@@ -3110,7 +3166,7 @@ async function deleteVendorOffers(vendorId) {
 }
 
 // ── VENDOR: رفض التاجر ──────────────────────────────────────
-async function rejectVendor(docId) {
+async function rejectVendor(docId, why) {
   if(window._currentRole!=='admin' && window._currentRole!=='assistant'){ showToast('⛔ غير مسموح','error'); return; }
   showLoading(true);
   try {
@@ -3118,7 +3174,9 @@ async function rejectVendor(docId) {
     if(v) await deleteVendorOffers(v.id);
     await _vReqClean(docId);
     await _fsDelete('vendors',docId);
-    await logActivity('رفض تاجر', v?.id||docId, 'تم رفض وحذف طلب التاجر');
+    // r48: التاجر يرى سبب الرفض في «استعلام طلب» — المفتاح هو بصمة (كود الطلب + الموبايل) المحفوظة في qk
+    if (v && /^[0-9a-f]{64}$/.test(String(v.qk||''))) await _rejStatus(v.qk, { kind:'vendor', name:String(v.storeName||''), date:v.date||'', status:'rejected', id:'' }, why);
+    await logActivity('رفض تاجر', v?.id||docId, 'تم رفض وحذف طلب التاجر' + (why && why.reasons && why.reasons.length ? ' — ' + why.reasons.join('، ') : ''));
     showToast('تم رفض وحذف الطلب','success'); await loadAll();
     if(v && v.reqRef) window.deleteNotifByRef('vendor_request', v.reqRef);
   } catch(e){ showToast(t('error')+': '+e.message,'error'); }
@@ -6474,7 +6532,7 @@ textarea.pl-pay{min-height:90px}
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r47 · 2026-12-17</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r48 · 2026-12-17</div>
         </div>
 
         <div class="dv-sec">

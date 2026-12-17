@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- build r46 · pe-portal -->
+<!-- build r48 · pe-portal -->
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8">
@@ -3238,7 +3238,12 @@ async function vInquiry(){
     if (res[1] && res[1].docs && res[1].docs.length) v = res[1].docs[0].data();
   } catch(e) {}
   setBtn('vinq-btn', false, '🔍 استعلام');
-  if (!c && !v) { err.textContent = '⚠️ لم يتم العثور على طلب بهذه البيانات — تأكد من كود الطلب ورقم الموبايل، أو تواصل مع الإدارة'; err.classList.add('show'); return; }
+  if (!c && !v) {
+    // r48: طلب مرفوض — سبب الرفض محفوظ في request_status بمفتاح بصمة (الكود + الموبايل)
+    var rj = null; try { var _rd = await _fbGetDoc(_fbDoc(db, 'request_status', await _vQKey(code, ph))); if (_rd.exists()) rj = _rd.data(); } catch(_r) {}
+    if (rj && rj.status === 'rejected') { out.innerHTML = '<div style="font-size:15px;font-weight:900;margin-bottom:4px;color:#FF6B6B">❌ لم تتم الموافقة على الطلب</div>' + (rj.name ? '<div style="font-size:13px;color:var(--text-muted)">' + _vEsc(rj.name) + '</div>' : '') + window._peRejBox(rj.reasons, rj.note, 'vendor'); out.style.display = 'block'; out.style.borderColor = '#FF6B6B'; return; }
+    err.textContent = '⚠️ لم يتم العثور على طلب بهذه البيانات — تأكد من كود الطلب ورقم الموبايل، أو تواصل مع الإدارة'; err.classList.add('show'); return;
+  }
   var st = c ? 'active' : (v.status || 'pending');
   var sMap = { pending:'⏳ طلبك قيد المراجعة', active: c ? '✅ تم قبولك! رقم التاجر: ' + c.pid : '✅ تم قبول طلبك', frozen:'❄️ الحساب مجمّد', banned:'⛔ تم إيقاف هذا الحساب' };
   var cMap = { pending:'var(--gold)', active:'#00C864', frozen:'#64B4FF', banned:'#FF6B6B' };
@@ -3271,6 +3276,7 @@ async function vInquiry(){
   out.innerHTML = h; out.style.display = 'block'; out.style.borderColor = cMap[st] || 'var(--border)';
   if (_tEnd && c) window._peCD('pe-cd-tmp', _tEnd, function(){ var b = document.getElementById('pe-creds'); if (b) b.outerHTML = window._peTmpExpiredBox(); });
 }
+window._peNewVendorReq = function(){ showMainSection('register-section', document.getElementById('ntab-register')); try { window.scrollTo(0, 0); } catch(e) {} };
 function _vGoLogin(pid){
   showMainSection('login-section', document.getElementById('ntab-login'));
   setTimeout(function(){ var i = document.getElementById('login-vid'); if (i) i.value = pid; var p = document.getElementById('login-pass'); if (p) { p.value = ''; p.focus(); } }, 120);
@@ -3330,7 +3336,7 @@ function _vForcePassBox(){
 }
 </script>
 <script>
-/* r46: تصميم احترافي لبطاقات التسجيل والانتظار وكلمة السر المؤقتة — عدّادات محلية بدون أي قراءات */
+/* r46/r48: تصميم احترافي لبطاقات التسجيل والانتظار وكلمة السر المؤقتة — عدّادات محلية بدون أي قراءات */
 (function(){
   var DAY = 86400000, timers = {}, RC = 201.06;
   function pad(n){ return (n < 10 ? '0' : '') + n; }
@@ -3517,12 +3523,27 @@ function _vForcePassBox(){
       + '<div class="pe-note">📸 ننصحك بتصوير هذه الشاشة الآن</div>'
       + '<div class="pe-nest">' + window._peRevBox(o.startMs || Date.now(), o.kind) + '</div>';
   };
-  window._peAdminWa = async function(){
+  // r48: سبب الرفض (يختاره الأدمن) — يظهر لصاحب الطلب في «استعلام طلب»
+  window._peRejBox = function(reasons, note, kind){
+    var vend = kind === 'vendor', rs = (Array.isArray(reasons) ? reasons : []).filter(Boolean), n = String(note || '').trim(), i = 0;
+    var items = rs.map(function(r){ return li(++i, E(r)); }).join('') + (n ? li(rs.length ? '+' : '1', E(n)) : '');
+    var lic = rs.some(function(r){ return /رخصة/.test(r); });
+    return '<div class="pe-card pe-red" id="pe-box-rej">'
+      + '<span class="pe-chip"><span class="pe-dot"></span>لم تتم الموافقة على الطلب</span>'
+      + '<div style="font-size:40px;line-height:1;margin-top:12px">📝</div>'
+      + '<div class="pe-ttl">نأسف، لم تتم الموافقة على ' + (vend ? 'طلب انضمام متجرك' : 'طلب عضويتك') + '</div>'
+      + '<div class="pe-sub">' + (items ? 'راجع سبب الرفض أدناه، وصحّحه ثم قدّم طلباً جديداً' : 'للاستفسار عن سبب الرفض تواصل مع الإدارة') + '</div>'
+      + (items ? '<div class="pe-sub" style="margin-top:12px;text-align:right;font-weight:800;color:var(--pe-a)">📌 سبب الرفض</div><ul class="pe-list" style="margin-top:6px">' + items + '</ul>' : '')
+      + (lic ? '<div class="pe-list" style="margin-top:10px;font-size:12.5px;line-height:1.85;color:rgba(237,224,196,.88)">🪪 <b style="color:var(--pe-a)">المطلوب: رخصة السيارة (رخصة التسيير)</b> — وليست رخصة القيادة الشخصية.<br>📸 صوّر الوجه الأمامي للرخصة <b style="color:var(--pe-a)">بشكل مستقيم وغير مقلوب</b>، في إضاءة جيدة، مع ظهور رقم اللوحة وتاريخ الانتهاء بوضوح.</div>' : '')
+      + '<button type="button" class="pe-btn" onclick="' + (vend ? 'window._peNewVendorReq&&window._peNewVendorReq()' : 'location.reload()') + '">📨 تقديم طلب جديد</button>'
+      + '<button type="button" class="pe-btn wa" onclick="window._peAdminWa(\'rej\')">💬 تواصل مع الإدارة</button></div>';
+  };
+  window._peAdminWa = async function(kind){
     var n = ''; try { n = typeof window._getAdminWhats === 'function' ? await window._getAdminWhats() : ''; } catch(e) {}
     n = String(n || '').replace(/\D/g, '');
     if (n.length < 8) { window.alert('رقم واتساب الإدارة غير متاح حالياً — تواصل عبر جروب المجموعة'); return; }
     if (n.charAt(0) === '0') n = '2' + n;
-    window.open('https://wa.me/' + n + '?text=' + encodeURIComponent('مرحباً، أستفسر عن حالة طلبي في Proton Egypt Official Group — مرّ أكثر من 24 ساعة وما زال قيد المراجعة.'), '_blank', 'noopener');
+    window.open('https://wa.me/' + n + '?text=' + encodeURIComponent(kind === 'rej' ? 'مرحباً، أستفسر عن سبب رفض طلبي في Proton Egypt Official Group.' : 'مرحباً، أستفسر عن حالة طلبي في Proton Egypt Official Group — مرّ أكثر من 24 ساعة وما زال قيد المراجعة.'), '_blank', 'noopener');
   };
 })();
 </script>
