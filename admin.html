@@ -222,7 +222,8 @@ let _notifPollTimer = null, _notifSeen = null;
 function _startAdminNotifPolling() {
   if (_notifPollTimer) return;
   // r17.2: نقرأ إشعارات الأدمن غير المقروءة فقط (بدل المجموعة كاملة) كل 20 ثانية، ونتوقف عندما تكون الصفحة في الخلفية
-  let _nTick = 0, _nLastCnt = -1;
+  let _nTick = 0, _nLastCnt = -1, _nTypes = {};
+  const _REQ_T = { member_request:1, vendor_request:1, reset_request:1, member_reset_request:1, member_data_change:1, member_deletion_request:1, offer_request:1, payment_proof:1 };
   const tick = async function() {
     if (document.hidden) return;
     try {
@@ -242,7 +243,12 @@ function _startAdminNotifPolling() {
           try { if (window.Notification && Notification.permission === 'granted') new Notification('🔔 Proton Egypt — ' + d.title, { body: d.body || '', tag: d.docId }); } catch(_bn) {}
         }
       });
-      if (_newN) { try { loadAll(); } catch(_la) {} }
+      // r64: اختفى إشعار طلب (عالجه المساعد/أدمن من جهاز آخر) → تحديث سريع للقوائم المعلقة حتى لا يبقى الطلب ظاهراً
+      var _cur = {}; adm.forEach(function(d){ _cur[d.docId] = 1; });
+      var _handledElsewhere = false;
+      if (_notifSeen) Object.keys(_nTypes).forEach(function(id){ if (!_cur[id] && _REQ_T[_nTypes[id]]) _handledElsewhere = true; });
+      _nTypes = {}; adm.forEach(function(d){ _nTypes[d.docId] = String(d.type || (d.data && d.data.type) || ''); });
+      if (_newN || _handledElsewhere) { try { loadAll(); } catch(_la) {} }
       if (_newStore) { try { window._stOnNotif && window._stOnNotif(); } catch(_so) {} }
       _notifSeen = new Set(adm.map(function(d){ return d.docId; }));
     } catch(e) {}
@@ -508,7 +514,27 @@ window.deleteNotifByRef = async function(type, ref) {
         }
       }
     }
+    // r64: الإشعار غير موجود في قائمة هذا الجهاز (مثلاً المساعد لم يفتح الجرس أو وصل الإشعار بعد آخر تحميل) → نبحث عنه في قاعدة البيانات ونحذفه
+    // حتى لا يبقى معلّقاً عند الأدمن بعد أن عالجه المساعد
+    var _fld = (type === 'member_request' || type === 'vendor_request') ? 'reqRef'
+             : (type === 'reset_request' ? 'vendorServiceId' : 'pegId');
+    if (!ref) return;
+    var found = await _fsQuery('notifications', [['data.' + _fld, ref]]);
+    var mine = (found || []).filter(function(d){ return d && d.target === 'admin' && d.data && d.data.type === type; });
+    for (var j = 0; j < mine.length; j++) { try { await _fsDelete('notifications', mine[j].docId); } catch(e3) {} }
+    if (mine.length) {
+      var gone = {}; mine.forEach(function(d){ gone[d.docId] = 1; });
+      window._notifItems = (window._notifItems || []).filter(function(x){ return !gone[x.id]; });
+      updateNotifBadge((window._notifItems||[]).filter(function(x){ return !x.read; }).length);
+    }
   } catch(e) {}
+};
+// r64: إشعار لطلب عولج بالفعل → يُحذف تلقائياً عند الضغط عليه (لا يبقى معلّقاً)
+window._dropNotif = async function(notifId) {
+  if (!notifId) return;
+  try { await _fsDelete('notifications', notifId); } catch(e) {}
+  window._notifItems = (window._notifItems || []).filter(function(x){ return x.id !== notifId; });
+  updateNotifBadge((window._notifItems||[]).filter(function(x){ return !x.read; }).length);
 };
 
 // ── الانتقال من إشعار لطلبه ──────────────────────────────
@@ -532,19 +558,23 @@ window.notifNavigate = async function(notifId, data) {
     } else if (member) {
       showPage("members");
       setTimeout(function(){ window.viewMemberDetails(member.docId); }, 150);
-      showToast('ℹ️ تمت معالجة هذا الطلب بالفعل', 'info');
+      showToast('ℹ️ تمت معالجة هذا الطلب بالفعل — تم حذف الإشعار', 'info');
+      window._dropNotif(notifId);
     } else {
       showPage("dashboard");
-      showToast('ℹ️ الطلب غير موجود — ربما تم رفضه أو حذفه', 'info');
+      showToast('ℹ️ الطلب غير موجود — ربما تم رفضه أو حذفه — تم حذف الإشعار', 'info');
+      window._dropNotif(notifId);
     }
   } else if (type === "vendor_request") {
     var vendor = data.reqRef ? await _findFresh('_vendors', function(vx){ return vx.reqRef === data.reqRef; }) : null;
     if (vendor) {
       showPage(vendor.status === 'pending' ? "dashboard" : "vendors");
       setTimeout(function(){ window.viewVendorRequest(vendor.docId); }, 150);
+      if (vendor.status !== 'pending') { showToast('ℹ️ تمت معالجة هذا الطلب بالفعل — تم حذف الإشعار', 'info'); window._dropNotif(notifId); }
     } else {
       showPage("dashboard");
-      showToast('ℹ️ الطلب غير موجود — ربما تم رفضه أو حذفه', 'info');
+      showToast('ℹ️ الطلب غير موجود — ربما تم رفضه أو حذفه — تم حذف الإشعار', 'info');
+      window._dropNotif(notifId);
     }
   } else if (type === "payment_proof") {
     showPage("subscriptions");
@@ -4916,7 +4946,7 @@ window._peLazy = function(name){
   window.__peLz = window.__peLz || {};
   if (window['__peLazy_' + name]) return Promise.resolve();
   if (window.__peLz[name]) return window.__peLz[name];
-  const VER = 'r63';
+  const VER = 'r64';
   const base = (function(){
     try { if (window.parent && window.parent !== window) { const h = window.parent.location.href; if (/^https?:/.test(h)) return h.split('#')[0].split('?')[0].replace(/[^\/]*$/, ''); } } catch(e) {}
     const h = location.href; return /^https?:/.test(h) ? h.split('#')[0].split('?')[0].replace(/[^\/]*$/, '') : 'https://protonegypt.github.io/Proton-Egypt/';
@@ -6763,7 +6793,7 @@ textarea.pl-pay{min-height:90px}
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r63 · 2026-12-18</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r64 · 2026-12-18</div>
         </div>
 
         <div class="dv-sec">
@@ -8407,7 +8437,7 @@ window.loadStatistics = async function() {
 const FIRESTORE_RULES_TEMPLATE = `rules_version = '2';
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r63, 2026-12-18)
+// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r64, 2026-12-18)
 // مجانية بالكامل (خطة Spark): لا Cloud Functions ولا أي خدمة مدفوعة.
 //
 // الفكرة:

@@ -1146,3 +1146,13 @@ Owner decision: all current data is TEST data, so new limits apply strictly (old
 - Versions: admin/apply/app-ver r63 (vendor and verify unchanged). `admin-market.js` marker + `VER` in `_peLazy` bumped to r63 per the RELEASE RULE.
 - **Next year (2028):** raise `OFF` to `<=2028`, `isWar` to `>=2029`, `yearOpts` start, the three `data-end` values, the market `MODELS`, and the texts. Search for the string `2027` in apply.html and admin.html.
 - Test: `/tmp/vt/e2e/t63.py` + `t63b.py` (18 checks). The 2027 calculator screen is text-identical to the 2026 screen; 2028 still falls into the «no table» mode.
+
+---
+## r64 (2026-12-18) — إصلاح: إشعار الطلب يبقى معلقاً عند الأدمن بعد قبول المساعد
+**Status:** branch `r64-pending` — NOT published until the user says «نشر».
+- **Root cause:** `deleteNotifByRef` looked only in the local `window._notifItems` of the approving device. An assistant who never opened the bell, or received the notification after the last load, never deleted it, so it stayed on the admin's bell. The admin's pending list also stayed stale: `loadAll` was triggered only by a NEW notification, never by a request disappearing, and the full refresh is now 30 min since r62.
+- **Fix 1:** `deleteNotifByRef` falls back to a Firestore query (`data.reqRef` / `data.vendorServiceId` / `data.pegId` = ref) and deletes the matching `target:'admin'` notifications of that type. Rules are unchanged: staff may list and delete notifications.
+- **Fix 2:** `notifNavigate` on an already-processed or missing request deletes the clicked notification via `window._dropNotif(notifId)`.
+- **Fix 3:** the poll keeps `_nTypes` (id→type). When a request-type notification (`_REQ_T`) disappears from the unread set, it runs `loadAll()` (the quick path: small pending queries plus a recheck of items no longer pending). This fixes the stale pending list on the admin's device.
+- Versions: admin + `admin-market.js` + `_peLazy` VER + app-ver → r64. apply and vendor are unchanged.
+- Test: `/tmp/vt/perf/notif64.py`, 11 checks (the mock now supports dotted query paths). All older suites pass.
