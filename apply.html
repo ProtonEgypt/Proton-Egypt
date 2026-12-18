@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- build r57 · pe-portal -->
+<!-- build r60 · pe-portal -->
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8">
@@ -840,7 +840,23 @@ window._funApi = {
     const m = window._memberSession; if (!m || !m.docId) return; await _authReady;
     await deleteDoc(doc(db,'fun_reg', fid + '__' + m.docId));
   },
-  watch: function(fid, cb) { return onSnapshot(doc(db,'fun',fid), function(s){ cb(s.exists() ? s.data() : null); }, function(){}); }
+  watch: function(fid, cb) { return onSnapshot(doc(db,'fun',fid), function(s){ cb(s.exists() ? s.data() : null); }, function(){}); },
+  // r60: تأكيد الحضور الفعلي (لا يؤثر على السحب) + عداد عام
+  cnt: async function(fid) { await _authReady; const s = await getDoc(doc(db,'fun_cnt',fid)); return s.exists() ? s.data() : { n: 0 }; },
+  myAtt: async function(fid) { const m = window._memberSession; if (!m || !m.docId) return false; await _authReady; const s = await getDoc(doc(db,'fun_att', fid + '__' + m.docId)); return s.exists(); },
+  att: async function(fid) {
+    const m = window._memberSession; if (!m || !m.docId) throw new Error('no session'); await _authReady;
+    let last = null;
+    for (let i = 0; i < 3; i++) {
+      try {
+        const c = await getDoc(doc(db,'fun_cnt',fid)); const b = writeBatch(db);
+        b.set(doc(db,'fun_att', fid + '__' + m.docId), { fun: fid, mdoc: m.docId, at: serverTimestamp() });
+        if (c.exists()) b.update(doc(db,'fun_cnt',fid), { n: (Number(c.data().n) || 0) + 1 }); else b.set(doc(db,'fun_cnt',fid), { n: 1 });
+        await b.commit(); return true;
+      } catch(e) { last = e; await new Promise(function(r){ setTimeout(r, 300 + Math.random() * 500); }); }
+    }
+    throw last;
+  }
 };
 window._mktApi = {
   features: async function() { try { await _authReady; const s = await getDoc(doc(db,'app_config','features')); return s.exists() ? s.data() : {}; } catch(e) { return {}; } },
@@ -6258,7 +6274,7 @@ window._pmFillMethods = function(sel, list){
     F.loaded = true; banner();
     var sec = $('mdash-fun'); if (sec && sec.style.display === 'block') render();
   };
-  window._funReset = function(){
+  window._funReset = function(){ F.cnt = {}; F.att = {}; F.attL = {}; F.myWk = ''; F.wkP = null;
     Object.keys(F.unsub).forEach(function(k){ try { F.unsub[k](); } catch(e) {} }); F.unsub = {};
     F.items = []; F.regs = {}; F.loaded = false; F.view = 'events';
     var r = $('fun-root'); if (r) r.innerHTML = ''; var b = $('fun-banner'); if (b) b.style.display = 'none';
@@ -6282,7 +6298,7 @@ window._pmFillMethods = function(sel, list){
           if (!d) return; var i = F.items.findIndex(function(y){ return y.id === x.id; }); if (i < 0) return;
           var before = (F.items[i].draws || []).length; F.items[i] = Object.assign({ id: x.id }, d);
           var after = (d.draws || []).length;
-          if (after > before) { var dr = d.draws[after - 1]; if (dr && Date.now() - num(dr.at) < 120000) { F.view = 'contests'; render(); setTimeout(function(){ playDraw(x.id, true); }, 300); return; } }
+          if (after > before) { try { window._funAttRefresh(x.id); } catch(_ar) {} var dr = d.draws[after - 1]; if (dr && Date.now() - num(dr.at) < 120000) { F.view = 'contests'; render(); setTimeout(function(){ playDraw(x.id, true); }, 300); return; } }
           if ($('mdash-fun') && $('mdash-fun').style.display === 'block') render();
         });
       } catch(e) {}
@@ -6302,6 +6318,7 @@ window._pmFillMethods = function(sel, list){
       + '<div class="fn-info">'
       + (at ? '<div class="fn-ir"><span class="fn-ib">📅</span><div><small>الموعد</small><b>' + E(fmtDate(at)) + '</b></div></div>' : '')
       + (x.place ? '<div class="fn-ir"><span class="fn-ib">📍</span><div><small>المكان</small><b>' + E(x.place) + '</b></div></div>' : '')
+      + '<div class="fn-ir"><span class="fn-ib">🤝</span><div><small>برعاية</small><b>' + E(spName(x)) + '</b></div></div>'
       + '</div>'
       + (at && !past ? '<div class="fn-cdl">⏳ متبقٍ على الفعالية</div>' + cdTiles(at) : '')
       + (map ? '<a class="fn-map" href="' + E(map) + '" target="_blank" rel="noopener">🗺️ فتح الموقع على الخريطة</a>' : '')
@@ -6319,11 +6336,14 @@ window._pmFillMethods = function(sel, list){
       + '<div class="fn-top"><span class="fn-kind">🎡 مسابقة</span>' + chip + '</div>'
       + '<div class="fn-ttl">' + E(x.title) + '</div>' + (x.desc ? '<div class="fn-desc">' + E(x.desc).replace(/\n/g, '<br>') + '</div>' : '')
       + (x.prize ? '<div class="fn-prize"><span>🎁</span><div><small>الجائزة</small><b>' + E(x.prize) + '</b></div></div>' : '')
+      + '<div class="fn-spn">🤝 ' + (x.prize ? 'الجائزة مقدمة من' : 'برعاية') + ' <b>' + E(spName(x)) + '</b></div>'
       + '<div class="fn-mode">' + (all ? '👥 السحب على كل الأعضاء النشطين — لا تحتاج للتسجيل' : '🎯 السحب على الأعضاء المشتركين في المسابقة فقط') + '</div>'
+      + attBox(x, !!dr)
       + wheelSvg(names, 'fn-w-' + x.id);
     if (dr) {
       h += '<div class="fn-win" id="fn-win-' + x.id + '"><div class="fn-win-l">🏆 الفائز</div><div class="fn-win-n">' + E(dr.name) + '</div><div class="fn-win-p">' + E(dr.pid) + '</div>'
         + '<div class="fn-win-m">' + E(fmtDate(num(dr.at))) + ' · من بين ' + num(dr.n) + ' مشارك</div></div>'
+        + myWin(x, dr)
         + '<button type="button" class="fn-btn ghost" onclick="window._funReplay(\'' + x.id + '\')">🔁 إعادة عرض الدوران</button>';
       if (draws.length > 1) h += '<details class="fn-hist"><summary>📜 سجل السحوبات (' + draws.length + ')</summary>' + draws.map(function(d, i){ return '<div><span>' + (i + 1) + '. ' + E(d.name) + ' <em dir="ltr">' + E(d.pid) + '</em></span><small>' + E(fmtDate(num(d.at))) + (i < draws.length - 1 ? ' · <i>أُعيد السحب</i>' : '') + '</small></div>'; }).join('') + '</details>';
     } else if (all) {
@@ -6337,8 +6357,57 @@ window._pmFillMethods = function(sel, list){
     }
     return h + '</div>';
   }
+  // r60: الراعي الرسمي + بطاقة تهنئة للفائز فقط
+  var FN_GRP = 'Proton Egypt Official Group', FN_PAGE = 'https://www.facebook.com/share/1EwFfVkQj3/';
+  function spName(x){ return (x && x.sp && x.sp.name) || FN_GRP; }
+  function waNum(p){ var d = String(p || '').replace(/\D/g, ''); if (/^0/.test(d)) d = '2' + d; return d; }
+  function myWin(x, dr){
+    var m = window._memberSession; if (!m || !dr || !dr.wk || !F.myWk || dr.wk !== F.myWk) return '';
+    var sp = x.sp || { k: 'grp', name: FN_GRP }, pid = String(m.id || ''), isV = sp.k === 'v';
+    var msg = 'السلام عليكم، أنا ' + (m.name || '') + ' — رقم العضوية ' + pid + '، الفائز في مسابقة «' + (x.title || '') + '» على Proton Egypt. متى يمكنني استلام الجائزة؟';
+    var btns = isV
+      ? (sp.phone ? '<a class="fn-mw-b wa" href="https://wa.me/' + waNum(sp.phone) + '?text=' + encodeURIComponent(msg) + '" target="_blank" rel="noopener">💬 تواصل واتساب</a>' : '')
+        + (sp.lat && sp.lng ? '<a class="fn-mw-b loc" href="https://www.google.com/maps?q=' + Number(sp.lat) + ',' + Number(sp.lng) + '" target="_blank" rel="noopener">📍 الموقع</a>' : '')
+      : '<a class="fn-mw-b fb" href="' + FN_PAGE + '" target="_blank" rel="noopener">💬 تواصل مع صفحة الجروب الرسمية</a>';
+    return '<div class="fn-mywin" id="fn-mw-' + x.id + '"><div class="fn-mw-t">🎉 مبروك! أنت الفائز</div>'
+      + '<div class="fn-mw-s">توجّه إلى <b>' + E(sp.name || FN_GRP) + '</b> لاستلام ' + (x.prize ? 'جائزتك: <b>' + E(x.prize) + '</b>' : 'جائزتك') + '</div>'
+      + '<div class="fn-mw-id"><small>رقم عضويتك — أظهره عند الاستلام مع «بطاقتي»</small><b dir="ltr">' + E(pid) + '</b></div>'
+      + (btns ? '<div class="fn-mw-a">' + btns + '</div>' : '') + '</div>';
+  }
+  function attBox(x, drawn){
+    var c = (F.cnt || {})[x.id], me = (F.att || {})[x.id];
+    var h = '<div class="fn-attc"><div class="t"><small>✅ الحاضرون فعلياً</small><b>' + (c ? (Number(c.n) || 0) : '…') + '</b></div>'
+      + '<div class="t s' + (c && c.sp ? ' ok' : '') + '"><small>🤝 الراعي</small><b>' + (c && c.sp ? 'حاضر ✅' : 'لم يصل بعد') + '</b></div>'
+      + '<button type="button" class="r" onclick="window._funAttRefresh(\'' + x.id + '\')" title="تحديث العداد">🔄</button></div>';
+    if (me) h += '<button type="button" class="fn-attb on" disabled>✅ حاضر</button>';
+    else if (!drawn) h += '<button type="button" class="fn-attb" onclick="window._funAtt(\'' + x.id + '\')">🙋 أنا حاضر</button><div class="fn-atth">اضغط عند وصولك لمكان السحب — الحضور لا يؤثر على فرصتك في الفوز</div>';
+    return h;
+  }
+  function needAtt(){
+    F.cnt = F.cnt || {}; F.att = F.att || {}; F.attL = F.attL || {};
+    visible().filter(function(x){ return x.kind === 'contest' && !F.attL[x.id]; }).forEach(function(x){
+      F.attL[x.id] = 1;
+      Promise.all([window._funApi.cnt(x.id).catch(function(){ return { n: 0 }; }), window._funApi.myAtt(x.id).catch(function(){ return false; })])
+        .then(function(r){ F.cnt[x.id] = r[0]; F.att[x.id] = r[1]; render(); });
+    });
+  }
+  window._funAttRefresh = function(id){ window._funApi.cnt(id).then(function(c){ F.cnt = F.cnt || {}; F.cnt[id] = c; render(); }, function(){}); };
+  window._funAtt = async function(id){
+    if (F.busy) return; F.busy = true;
+    try { await window._funApi.att(id); F.att[id] = true; F.cnt[id] = Object.assign({}, F.cnt[id] || {}, { n: ((F.cnt[id] && Number(F.cnt[id].n)) || 0) + 1 }); render(); toast('✅ تم تأكيد حضورك — بالتوفيق!');
+      window._funAttRefresh(id); }
+    catch(e) { toast('⚠️ تعذّر تأكيد الحضور — ' + (/permission/i.test(String(e && (e.code || e.message))) ? 'التأكيد مغلق (بدأ السحب أو المسابقة متوقفة)' : 'حاول مرة أخرى'), 'error'); }
+    F.busy = false;
+  };
+  function needWk(){
+    var m = window._memberSession; if (!m || !m.id || F.myWk || F.wkP || !(window.crypto && crypto.subtle)) return;
+    F.wkP = crypto.subtle.digest('SHA-256', new TextEncoder().encode('pe-fun|' + String(m.id).toUpperCase())).then(function(b){
+      F.myWk = Array.from(new Uint8Array(b)).slice(0, 8).map(function(x){ return ('0' + x.toString(16)).slice(-2); }).join(''); F.wkP = null; render();
+    }, function(){ F.wkP = null; });
+  }
   function render(){
     var r = $('fun-root'); if (!r) return;
+    needWk(); needAtt();
     var vs = visible(), ev = vs.filter(function(x){ return x.kind === 'event'; }), ct = vs.filter(function(x){ return x.kind === 'contest'; });
     if (!F.feat.funEvents && F.view === 'events') F.view = 'contests';
     if (!F.feat.funContests && F.view === 'contests') F.view = 'events';
@@ -6356,9 +6425,11 @@ window._pmFillMethods = function(sel, list){
     var x = F.items.filter(function(y){ return y.id === id; })[0]; if (!x) return;
     var dr = (x.draws || [])[(x.draws || []).length - 1]; if (!dr || !Array.isArray(dr.names)) return;
     var w = $('fn-win-' + id); if (w) w.style.visibility = 'hidden';
+    var mw = $('fn-mw-' + id); if (mw) mw.style.display = 'none';
     var el = $('fn-w-' + id); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     spinTo('fn-w-' + id, dr.names.length, num(dr.idx), live ? 7000 : 5000, function(){
       if (w) { w.style.visibility = 'visible'; w.classList.remove('fn-pop'); void w.offsetWidth; w.classList.add('fn-pop'); }
+      if (mw) { mw.style.display = ''; mw.classList.add('fn-pop'); setTimeout(function(){ mw.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 400); }
       confetti();
     });
   }
@@ -6423,6 +6494,20 @@ window._pmFillMethods = function(sel, list){
 .fn-btn.ghost{background:rgba(255,255,255,.04);border:1px solid rgba(201,168,76,.45);color:#E2C472;font-size:13.5px;padding:11px;box-shadow:none}
 .fn-ok{margin-top:12px;padding:12px;border-radius:14px;background:rgba(0,200,100,.1);border:1px solid rgba(0,200,100,.42);color:#7ef0b0;font-weight:900;font-size:13.5px;text-align:center}
 .fn-hint{margin-top:8px;font-size:12px;color:rgba(237,224,196,.7);line-height:1.8;text-align:center}.fn-hint b{color:#F0D78C}
+.fn-attc{position:relative;display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.fn-attc .t{padding:10px 8px;border-radius:14px;text-align:center;background:rgba(46,204,113,.08);border:1px solid rgba(46,204,113,.32)}
+.fn-attc .t small{display:block;font-size:10.5px;font-weight:800;color:rgba(255,255,255,.6)}.fn-attc .t b{display:block;font-size:22px;font-weight:900;color:#2ECC71;line-height:1.35}
+.fn-attc .t.s{background:rgba(255,255,255,.03);border-color:rgba(255,255,255,.1)}.fn-attc .t.s b{font-size:14px;color:rgba(255,255,255,.5);line-height:1.9}.fn-attc .t.s.ok{background:rgba(240,215,140,.08);border-color:rgba(240,215,140,.4)}.fn-attc .t.s.ok b{color:#F0D78C}
+.fn-attc .r{position:absolute;top:6px;inset-inline-start:6px;width:26px;height:26px;border-radius:8px;border:1px solid rgba(255,255,255,.1);background:rgba(0,0,0,.25);font-size:12px;cursor:pointer;padding:0;line-height:1}
+.fn-attb{display:block;width:100%;margin-top:10px;padding:13px;border-radius:14px;border:1.5px solid rgba(46,204,113,.55);background:rgba(46,204,113,.08);color:#7ee2a8;font-family:inherit;font-size:15px;font-weight:900;cursor:pointer}
+.fn-attb.on{background:linear-gradient(135deg,#2ECC71,#1fa35a);border-color:#2ECC71;color:#fff;box-shadow:0 0 18px rgba(46,204,113,.45);cursor:default}
+.fn-atth{font-size:10.5px;color:rgba(255,255,255,.45);text-align:center;margin-top:5px}
+.fn-spn{margin-top:8px;font-size:12.5px;color:rgba(237,224,196,.75);font-weight:700}.fn-spn b{color:#F0D78C}
+.fn-mywin{margin:12px 0 6px;padding:16px 14px;border-radius:18px;text-align:center;background:linear-gradient(160deg,rgba(46,204,113,.18),rgba(201,168,76,.14));border:1.5px solid rgba(46,204,113,.55);box-shadow:0 0 30px rgba(46,204,113,.18)}
+.fn-mw-t{font-size:20px;font-weight:900;color:#fff}.fn-mw-s{margin-top:6px;font-size:13.5px;line-height:1.8;color:rgba(255,255,255,.85)}.fn-mw-s b{color:#F0D78C}
+.fn-mw-id{margin:12px auto 4px;padding:10px;border-radius:14px;background:rgba(0,0,0,.35);border:1px dashed rgba(240,215,140,.5);max-width:260px}.fn-mw-id small{display:block;font-size:10.5px;color:rgba(255,255,255,.6);font-weight:700}.fn-mw-id b{display:block;font-size:24px;letter-spacing:1px;color:#F0D78C;font-family:monospace;margin-top:2px}
+.fn-mw-a{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}.fn-mw-b{flex:1;min-width:120px;padding:11px;border-radius:12px;font-weight:900;font-size:13px;text-decoration:none;color:#fff;text-align:center}
+.fn-mw-b.wa{background:linear-gradient(135deg,#25D366,#128C7E)}.fn-mw-b.loc{background:rgba(240,215,140,.14);border:1px solid rgba(240,215,140,.5);color:#F0D78C}.fn-mw-b.fb{background:linear-gradient(135deg,#1877F2,#0d5ec9)}
 .fn-prize{display:flex;align-items:center;gap:10px;margin-top:12px;padding:10px 12px;border-radius:14px;background:linear-gradient(135deg,rgba(240,215,140,.16),rgba(201,168,76,.04));border:1px dashed rgba(240,215,140,.6)}
 .fn-prize span{font-size:26px}.fn-prize small{display:block;font-size:11px;color:rgba(237,224,196,.6);font-weight:700}.fn-prize b{display:block;font-size:14.5px;color:#F0D78C}
 .fn-mode{margin-top:10px;font-size:12px;color:rgba(237,224,196,.7);text-align:center}

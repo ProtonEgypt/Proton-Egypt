@@ -1053,3 +1053,19 @@ Owner decision: all current data is TEST data, so new limits apply strictly (old
 - اختبار /tmp/vt/e2e/terr.py (لمس على شاشة موبايل): الرسالة تظهر، ثم الإرسال ينجح ويظهر رقم VRQ.
 - الإصدارات: vendor r59.1، _REMOTE.vendor 'r59.1'، app-ver r59.1. القواعد بدون تغيير.
 - r59.2: بعد نجاح تسجيل تاجر تُعاد خانة الموقع لحالتها الأولى (إظهار loc-before-gps، إخفاء loc-success، حذف loc-edit-btn) — كانت تبقى «تم تحديد الموقع» رغم مسح الإحداثيات. مراجعة شاملة 23:41: لا عناصر رسائل أخرى بلا قاعدة .show في أي صفحة؛ كل الاختبارات (e2e 21، t56 14، t59 17، tem، terr، toff) ناجحة بلا أخطاء. vendor r59.2، app-ver r59.2.
+
+## r60 — الراعي الرسمي للمسابقات والفعاليات + تسليم الجائزة (2026-12-18)
+- fun doc: `sp` = {k:'grp'|'v'|'other', name, (v: vdoc, vpid, phone, lat, lng)} + `spV` (docId التاجر أو ''). اسم الجروب الثابت 'Proton Egypt Official Group'؛ صفحة التواصل للفائز عند رعاية الجروب: https://www.facebook.com/share/1EwFfVkQj3/ (رابط الجروب للنشر يبقى share/g/183Q1jdcmw).
+- لوحة التحكم: `_fnEdit` صار wrapper async يحمّل `_FN.vend` (vendors status==active، مرتبة) ثم `_fnEdit0`. مسابقة: select #fn-f-sp (الجروب أولاً، مقفول بعد أول سحب). فعالية: راديو fn-f-spk (grp افتراضي / other + #fn-f-spn يدوي). عند اختيار تاجر جديد: إشعار type fun_sponsor للتاجر.
+- السحب: draw.wk = أول 16 hex من SHA-256('pe-fun|'+PID) (الرقم الكامل لا يُكتب في fun). `fun_win/{fid}` (يُستبدل عند إعادة السحب): {fun,title,prize,spV,spName,pid,name,at,n,dlv:false}. إشعار للفائز (fun_win) وللتاجر الراعي (fun_win_v). الكارت يعرض الفائز الكامل + حالة التسليم + زر `_fnDlv` (أدمن/مساعد). حذف المسابقة يحذف fun_win.
+- العضو (apply): «الجائزة مقدمة من …» / «برعاية …» في الفعالية؛ `myWin()` بطاقة تهنئة للفائز فقط (F.myWk محسوب بـ needWk) برقم العضوية + واتساب/موقع الراعي أو زر صفحة الجروب؛ تظهر بعد انتهاء الدوران. ملاحظة: كود القسم في apply.html هو المصدر الآن (r55_member.js قديم).
+- التاجر (vendor): `#vfun-box` فوق التبويبات، `_vFunLoad()` من openDashboard: fun where spV==me && active==true + fun_win where spV==me. «تم تسليم الجائزة» → updateDoc fun_win {dlv:true, dlvAt:serverTimestamp, dlvBy:'vendor'}. `_vFunLive(id)` نافذة عجلة + onSnapshot على fun (يُلغى عند الإغلاق). __fnWheel منسوخة داخل vendor.
+- القواعد (تحتاج نشر): match /fun_win/{fid}: read admin/staff أو isVendor() && resource.data.spV == vSess().docId؛ create/delete admin/staff؛ update admin/staff أو الراعي إذا dlv==false و onlyChanged([dlv,dlvAt,dlvBy]) و dlv==true و dlvAt==request.time و dlvBy=='vendor'. + 'fun_win' في catch-all.
+- اختبار /tmp/vt/e2e/t60.py (21 فحص: أدمن + عضو + تاجر معاً، قواعد التاجر محاكاة) + e2e 21، t56 14، t59 17.
+- الإصدارات: admin r60 (stamp + rules header)، apply r60، vendor r60، _REMOTE الثلاثة 'r60'، app-ver r60.
+- r60 (إضافة قبل النشر) — تأكيد الحضور الفعلي في المسابقات (لا يؤثر على السحب):
+  - العضو: زر «🙋 أنا حاضر» → أخضر «✅ حاضر». batch: `fun_att/{fid}__{mdoc}` {fun,mdoc,at} + `fun_cnt/{fid}` n+1 (أو إنشاؤه n:1). إعادة محاولة 3 مرات عند التزاحم. `_funApi.cnt/myAtt/att`، `attBox()` بلاطتان (الحاضرون / الراعي)، `needAtt()` قراءة واحدة لكل مسابقة عند الفتح + 🔄 تحديث يدوي + تحديث عند وصول سحب (بدون onSnapshot لتوفير القراءات). الزر يختفي بعد السحب إن لم يُضغط.
+  - التاجر الراعي: «🙋 أنا حاضر (الراعي)» → fun_cnt {sp:true, spAt}. العضو يرى «🤝 الراعي حاضر ✅».
+  - الأدمن: KPI «حاضر فعلياً» + شارة «✅ الراعي حاضر»، نافذة السحب بلاطتان (المشاركون / الحاضرون)، الحذف يحذف fun_att و fun_cnt. pool السحب لم يتغير.
+  - القواعد: funAttOpen(fid) (active && contest && بلا سحوبات)؛ fun_att: get لصاحبه/الإدارة فقط، list للإدارة، create عضو مع getAfter(fun_cnt).n == n+1؛ fun_cnt: get لأي مسجّل، create/update عضو بـ !exists(fun_att قبل) && existsAfter، أو الراعي onlyChanged([sp,spAt]). catch-all + fun_att, fun_cnt.
+  - اختبار t60.py صار 28 فحص.

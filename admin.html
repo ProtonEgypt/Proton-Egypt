@@ -5754,6 +5754,10 @@ function resetAdminSessionTimer() {
   const _fnDate = function(ms){ try { return new Date(ms).toLocaleString('ar-EG', { weekday:'short', day:'numeric', month:'short', hour:'numeric', minute:'2-digit' }); } catch(e) { return ''; } };
   const _fnMaskName = function(n){ const p = String(n || '').trim().split(/\s+/).filter(Boolean); if (!p.length) return 'عضو'; return p[0] + (p[1] ? ' ' + p[1].charAt(0) + '.' : ''); };
   const _fnMaskPid = function(pid){ const s = String(pid || ''); const m = s.match(/^([A-Z]+-)(\d+)$/); if (!m) return s; return m[1] + '•••' + m[2].slice(-2); };
+  // r60: الراعي الرسمي
+  const _FN_GRP = 'Proton Egypt Official Group';
+  const _fnWk = async function(pid){ try { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('pe-fun|' + String(pid || '').toUpperCase())); return Array.from(new Uint8Array(b)).slice(0, 8).map(function(x){ return x.toString(16).padStart(2, '0'); }).join(''); } catch(e) { return ''; } };
+  const _fnSpName = function(x){ return (x && x.sp && x.sp.name) || _FN_GRP; };
   const _fnRole = function(){ return window._currentRole === 'admin' || window._currentRole === 'assistant'; };
   const _fnRand = function(n){ const a = new Uint32Array(1); let x; const lim = Math.floor(0x100000000 / n) * n; do { crypto.getRandomValues(a); x = a[0]; } while (x >= lim); return x % n; };
 
@@ -5767,6 +5771,14 @@ function resetAdminSessionTimer() {
     _FN.items.sort(function(a, b){ return (Number(b.createdAt && b.createdAt.seconds ? b.createdAt.seconds * 1000 : Date.parse(b.createdAt) || 0)) - (Number(a.createdAt && a.createdAt.seconds ? a.createdAt.seconds * 1000 : Date.parse(a.createdAt) || 0)); });
     await Promise.all(_FN.items.filter(function(x){ return x.kind === 'event' || x.mode !== 'all'; }).map(async function(x){
       try { _FN.regs[x.docId] = await _fsQuery('fun_reg', [['fun', x.docId]]); } catch(e) { _FN.regs[x.docId] = []; }
+    }));
+    _FN.cnt = {};
+    await Promise.all(_FN.items.filter(function(x){ return x.kind === 'contest'; }).map(async function(x){
+      try { _FN.cnt[x.docId] = (await _fsGetDocRaw('fun_cnt', x.docId, true)) || { n: 0 }; } catch(e) { _FN.cnt[x.docId] = { n: 0 }; }
+    }));
+    _FN.win = _FN.win || {};
+    await Promise.all(_FN.items.filter(function(x){ return x.kind === 'contest' && (x.draws || []).length; }).map(async function(x){
+      try { _FN.win[x.docId] = await _fsGetDocRaw('fun_win', x.docId, true); } catch(e) { _FN.win[x.docId] = null; }
     }));
     window._fnRender();
   };
@@ -5793,9 +5805,15 @@ function resetAdminSessionTimer() {
         + '<button type="button" class="fn-tg ' + (x.active ? 'on' : 'off') + '" onclick="window._fnActive(\'' + x.docId + '\',' + (!x.active) + ')"><i></i>' + (x.active ? 'نشط' : 'متوقف') + '</button></div>'
         + '<div class="fn-ac-t">' + _fnE(x.title) + '</div>'
         + '<div class="fn-ac-meta">' + (ev ? '<span>📅 ' + _fnE(x.at ? _fnDate(Number(x.at)) : '—') + '</span>' + (x.place ? '<span>📍 ' + _fnE(x.place) + '</span>' : '')
-            : '<span>' + (x.mode === 'all' ? '👥 جماعي — كل الأعضاء النشطين' : '🎯 بالتسجيل') + '</span>' + (x.prize ? '<span>🎁 ' + _fnE(x.prize) + '</span>' : '')) + '</div>'
+            : '<span>' + (x.mode === 'all' ? '👥 جماعي — كل الأعضاء النشطين' : '🎯 بالتسجيل') + '</span>' + (x.prize ? '<span>🎁 ' + _fnE(x.prize) + '</span>' : '')) + '<span class="fn-sp">🤝 ' + (ev ? 'برعاية ' : 'مقدمة من ') + _fnE(_fnSpName(x)) + '</span>' + (!ev && ((_FN.cnt || {})[x.docId] || {}).sp ? '<span class="fn-spok">✅ الراعي حاضر</span>' : '') + '</div>'
         + '<div class="fn-ac-k">' + (ev ? kpi(regs.length, 'مسجّل') + kpi(att, 'حضر فعلاً', 'g') + kpi(walk, 'بدون تسجيل')
-            : kpi(x.mode === 'all' ? (window._members || []).filter(function(m){ return m.status === 'active'; }).length : regs.length, x.mode === 'all' ? 'عضو نشط' : 'مشترك') + kpi(draws.length, 'سحب') + '<div class="w"><b>' + (dr ? _fnE(dr.name) : '—') + '</b><span>آخر فائز</span></div>') + '</div>'
+            : kpi(x.mode === 'all' ? (window._members || []).filter(function(m){ return m.status === 'active'; }).length : regs.length, x.mode === 'all' ? 'عضو نشط' : 'مشترك') + kpi(Number(((_FN.cnt || {})[x.docId] || {}).n) || 0, 'حاضر فعلياً', 'g') + '<div class="w"><b>' + (dr ? _fnE(dr.name) : '—') + '</b><span>آخر فائز</span></div>') + '</div>'
+        + (!ev && dr ? (function(){ const wn = (_FN.win || {})[x.docId];
+            if (!wn) return '<div class="fn-dl">⏳ بيانات الفائز غير متاحة — تأكد من نشر قواعد r60</div>';
+            return '<div class="fn-dl' + (wn.dlv ? ' ok' : '') + '"><div class="fn-dl-w"><b>🏆 ' + _fnE(wn.name || '') + '</b><span dir="ltr">' + _fnE(wn.pid || '') + '</span></div>'
+              + '<div class="fn-dl-s">' + (wn.dlv ? '✅ تم تسليم الجائزة' + (wn.dlvBy === 'vendor' ? ' — أكّدها الراعي' : '') + (wn.dlvAt ? '<small>' + _fnE(_fnDate(wn.dlvAt.seconds ? wn.dlvAt.seconds * 1000 : Date.parse(wn.dlvAt))) + '</small>' : '')
+                : '⏳ لم تُسلَّم الجائزة بعد' + (x.sp && x.sp.k === 'v' ? ' — في انتظار تأكيد ' + _fnE(x.sp.name) : '')) + '</div>'
+              + (wn.dlv ? '' : '<button class="fn-b" onclick="window._fnDlv(\'' + x.docId + '\')">✅ تأكيد تسليم الجائزة</button>') + '</div>'; })() : '')
         + '<div class="fn-ac-b">'
         + (ev ? '<button class="fn-b pri" onclick="window._fnScan(\'' + x.docId + '\')">📷 تسجيل الحضور</button><button class="fn-b" onclick="window._fnList(\'' + x.docId + '\')">👥 القوائم</button>'
             : '<button class="fn-b pri" onclick="window._fnDraw(\'' + x.docId + '\')">🎡 ' + (draws.length ? 'سحب جديد' : 'بدء السحب') + '</button>' + (x.mode !== 'all' ? '<button class="fn-b" onclick="window._fnList(\'' + x.docId + '\')">👥 المشتركون</button>' : '<button class="fn-b" disabled>👥 كل الأعضاء</button>'))
@@ -5829,7 +5847,18 @@ function resetAdminSessionTimer() {
     return o;
   };
   window._fnClose = function(){ window._fnScanStop(); const o = document.getElementById('fn-modal'); if (o) o.remove(); };
-  window._fnEdit = function(id, kind){
+  window._fnEdit = async function(id, kind){
+    const x0 = id ? _FN.items.find(function(y){ return y.docId === id; }) : { kind: kind };
+    if (x0 && x0.kind === 'contest' && !_FN.vend) {
+      showLoading(true);
+      try { _FN.vend = (await _fsQuery('vendors', [['status', 'active']])).filter(function(v){ return v.id && v.storeName; }).sort(function(a, b){ return String(a.storeName).localeCompare(String(b.storeName), 'ar'); }); }
+      catch(e) { _FN.vend = []; }
+      showLoading(false);
+    }
+    window._fnEdit0(id, kind);
+  };
+  window._fnSpk = function(){ const o = document.querySelector('input[name="fn-f-spk"]:checked'); const i = document.getElementById('fn-f-spn'); if (i) i.style.display = (o && o.value === 'other') ? 'block' : 'none'; };
+  window._fnEdit0 = function(id, kind){
     const x = id ? _FN.items.find(function(y){ return y.docId === id; }) : { kind: kind, mode: 'reg' };
     if (!x) return; const ev = x.kind === 'event';
     let dt = ''; if (x.at) { const d = new Date(Number(x.at)); dt = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); }
@@ -5839,7 +5868,16 @@ function resetAdminSessionTimer() {
       + (ev ? '<label>الموعد</label><input id="fn-f-at" type="datetime-local" value="' + dt + '">'
           + '<label>المكان</label><input id="fn-f-place" maxlength="120" value="' + _fnE(x.place || '') + '" placeholder="مثال: نادي … — التجمع الخامس">'
           + '<label>رابط الموقع على الخريطة (اختياري)</label><input id="fn-f-map" maxlength="300" dir="ltr" value="' + _fnE(x.map || '') + '" placeholder="https://maps.app.goo.gl/…">'
+          + '<label>الراعي الرسمي للفعالية</label><div class="fn-rc">'
+          + '<label class="fn-rco"><input type="radio" name="fn-f-spk" value="grp" onchange="window._fnSpk()"' + (!x.sp || x.sp.k !== 'other' ? ' checked' : '') + '><span><b>🏛️ برعاية الجروب</b><small>' + _FN_GRP + '</small></span></label>'
+          + '<label class="fn-rco"><input type="radio" name="fn-f-spk" value="other" onchange="window._fnSpk()"' + (x.sp && x.sp.k === 'other' ? ' checked' : '') + '><span><b>🤝 جهة أخرى</b><small>اكتب اسم الجهة الراعية يدوياً</small></span></label></div>'
+          + '<input id="fn-f-spn" maxlength="80" value="' + _fnE(x.sp && x.sp.k === 'other' ? x.sp.name : '') + '" placeholder="اسم الجهة الراعية" style="display:' + (x.sp && x.sp.k === 'other' ? 'block' : 'none') + ';margin-top:8px">'
         : '<label>الجائزة (اختياري)</label><input id="fn-f-prize" maxlength="100" value="' + _fnE(x.prize || '') + '" placeholder="مثال: طقم مساحات أصلي">'
+          + '<label>الراعي الرسمي للمسابقة</label><select id="fn-f-sp"' + ((x.draws || []).length ? ' disabled' : '') + '>'
+          + '<option value="grp">🏛️ ' + _FN_GRP + ' (إدارة الجروب)</option>'
+          + (_FN.vend || []).map(function(v){ return '<option value="' + _fnE(v.docId) + '"' + (x.spV === v.docId ? ' selected' : '') + '>🏪 ' + _fnE(v.storeName) + ' — ' + _fnE(v.id) + '</option>'; }).join('')
+          + (x.spV && !(_FN.vend || []).some(function(v){ return v.docId === x.spV; }) ? '<option value="' + _fnE(x.spV) + '" selected>🏪 ' + _fnE(_fnSpName(x)) + ' (غير نشط حالياً)</option>' : '')
+          + '</select><div class="fn-note2" style="margin-top:6px">' + ((x.draws || []).length ? '🔒 لا يمكن تغيير الراعي بعد السحب.' : 'يظهر للأعضاء «الجائزة مقدمة من …»، ويصل للتاجر الراعي إشعار ويتابع السحب ويؤكد تسليم الجائزة من بوابته.') + '</div>'
           + '<label>نوع السحب</label><div class="fn-rc' + ((x.draws || []).length ? ' dis' : '') + '">'
           + '<label class="fn-rco"><input type="radio" name="fn-f-mode" value="reg"' + (x.mode !== 'all' ? ' checked' : '') + ((x.draws || []).length ? ' disabled' : '') + '><span><b>🎯 بالتسجيل</b><small>يسحب من الأعضاء المشتركين فقط</small></span></label>'
           + '<label class="fn-rco"><input type="radio" name="fn-f-mode" value="all"' + (x.mode === 'all' ? ' checked' : '') + ((x.draws || []).length ? ' disabled' : '') + '><span><b>👥 جماعي</b><small>يسحب من كل الأعضاء النشطين</small></span></label></div>')
@@ -5855,13 +5893,28 @@ function resetAdminSessionTimer() {
       d.at = t; d.place = g('fn-f-place'); const mp = g('fn-f-map');
       if (mp && !/^https:\/\/[^\s"'<>]+$/i.test(mp)) { showToast('⚠️ رابط الخريطة يجب أن يبدأ بـ https://', 'error'); return; }
       d.map = mp;
-    } else { d.prize = g('fn-f-prize'); const ms = document.querySelector('input[name="fn-f-mode"]:checked'); if (ms && !ms.disabled) d.mode = ms.value === 'all' ? 'all' : 'reg'; }
+      const spk = document.querySelector('input[name="fn-f-spk"]:checked');
+      if (spk && spk.value === 'other') { const sn = g('fn-f-spn'); if (!sn) { showToast('⚠️ اكتب اسم الجهة الراعية', 'error'); return; } d.sp = { k: 'other', name: sn }; }
+      else d.sp = { k: 'grp', name: _FN_GRP };
+      d.spV = '';
+    } else { d.prize = g('fn-f-prize'); const ms = document.querySelector('input[name="fn-f-mode"]:checked'); if (ms && !ms.disabled) d.mode = ms.value === 'all' ? 'all' : 'reg';
+      const se = document.getElementById('fn-f-sp');
+      if (se && !se.disabled) {
+        const v = (_FN.vend || []).find(function(y){ return y.docId === se.value; });
+        if (se.value === 'grp' || !v) { if (se.value === 'grp') { d.sp = { k: 'grp', name: _FN_GRP }; d.spV = ''; } }
+        else { d.sp = { k: 'v', name: String(v.storeName || ''), vdoc: v.docId, vpid: String(v.id || ''), phone: String(v.phone || ''), lat: Number(v.lat) || 0, lng: Number(v.lng) || 0 }; d.spV = v.docId; }
+      }
+    }
+    const _prevSpV = id ? ((_FN.items.find(function(y){ return y.docId === id; }) || {}).spV || '') : '';
     showLoading(true);
     try {
       if (id) { await _fsPatch('fun', id, d); Object.assign(_FN.items.find(function(y){ return y.docId === id; }) || {}, d); }
       else { Object.assign(d, { kind: kind, active: false, createdAt: new Date(), by: window._currentRole || '', draws: [] }); if (kind === 'contest' && !d.mode) d.mode = 'reg';
         const r = await _fsCreate('fun', d); const nid = String(r.name || '').split('/').pop(); _FN.items.unshift(Object.assign({ docId: nid }, d)); _FN.regs[nid] = []; }
       await logActivity((id ? 'تعديل ' : 'إنشاء ') + (kind === 'event' ? 'فعالية' : 'مسابقة'), id || '', d.title);
+      if (d.sp && d.sp.k === 'v' && d.spV && d.spV !== _prevSpV) {
+        try { await _fsCreate('notifications', { target: d.sp.vpid, title: '🎉 تم اختيارك راعياً رسمياً', body: 'أصبح متجرك الراعي الرسمي لمسابقة «' + d.title + '»' + (d.prize ? ' — الجائزة: ' + d.prize : '') + '. تابع السحب وسجّل تسليم الجائزة من قسم «مسابقات برعايتك».', type: 'fun_sponsor', read: false, createdAt: new Date() }); } catch(_n) {}
+      }
       window._fnClose(); window._fnRender(); showToast('✅ تم الحفظ', 'success');
     } catch(e) { showToast('⚠️ ' + e.message, 'error'); }
     showLoading(false);
@@ -5872,6 +5925,9 @@ function resetAdminSessionTimer() {
     if (!confirm('حذف «' + (x.title || '') + '» نهائياً مع كل التسجيلات؟')) return;
     showLoading(true);
     try { for (const r of (_FN.regs[id] || [])) { try { await _fsDelete('fun_reg', r.docId); } catch(_r) {} }
+      try { await _fsDelete('fun_win', id); } catch(_w) {}
+      try { for (const a of (await _fsQuery('fun_att', [['fun', id]]))) { try { await _fsDelete('fun_att', a.docId); } catch(_a1) {} } } catch(_a) {}
+      try { await _fsDelete('fun_cnt', id); } catch(_c) {}
       await _fsDelete('fun', id); _FN.items = _FN.items.filter(function(y){ return y.docId !== id; }); delete _FN.regs[id];
       await logActivity('حذف ' + (x.kind === 'event' ? 'فعالية' : 'مسابقة'), id, x.title || ''); window._fnRender(); showToast('🗑️ تم الحذف', 'success'); }
     catch(e) { showToast('⚠️ ' + e.message, 'error'); }
@@ -5901,10 +5957,12 @@ function resetAdminSessionTimer() {
     if (x.mode === 'all') pool = Object.keys(act).map(function(k){ return { pid: k, name: act[k].name || '' }; });
     else { try { _FN.regs[id] = await _fsQuery('fun_reg', [['fun', id]]); } catch(e) {} pool = (_FN.regs[id] || []).filter(function(r){ return act[r.pid]; }).map(function(r){ return { pid: r.pid, name: r.name || (act[r.pid] && act[r.pid].name) || '' }; }); }
     if (pool.length < 2) { showToast('⚠️ يلزم مشاركان على الأقل للسحب (المتاح: ' + pool.length + ')', 'error'); return; }
+    try { _FN.cnt = _FN.cnt || {}; _FN.cnt[id] = (await _fsGetDocRaw('fun_cnt', id, true)) || { n: 0 }; } catch(_c) {}
     const draws = x.draws || [];
     _fnModal('<div class="fn-mo-t"><span class="fn-mo-ic">🎡</span>' + _fnE(x.title) + '</div>'
       + '<div class="fn-note2">' + (draws.length ? '⚠️ هذا <b>سحب جديد رقم ' + (draws.length + 1) + '</b> — سيظهر للجميع في سجل السحوبات أنه أُعيد السحب.' : 'السحب يظهر مباشرة لكل الأعضاء الفاتحين صفحة المسابقة.') + '</div>'
-      + '<div class="fn-mo-n">عدد المشاركين في السحب: <b>' + pool.length + '</b></div>'
+      + '<div class="fn-st2"><div><small>👥 المشاركون في السحب</small><b>' + pool.length + '</b></div><div class="g"><small>✅ الحاضرون فعلياً</small><b>' + (Number(((_FN.cnt || {})[id] || {}).n) || 0) + '</b></div></div>'
+      + '<div class="fn-st2n">' + (((_FN.cnt || {})[id] || {}).sp ? '<span>🤝 الراعي حاضر</span>' : '') + 'الحضور للعلم فقط — لا يغيّر قائمة السحب ولا النتيجة</div>'
       + '<div id="fn-adm-wheel">' + window._fnWheelSvgA(pool.slice(0, 12).map(function(p){ return _fnMaskName(p.name); }), 'fn-adm-w') + '</div>'
       + '<div id="fn-adm-res"></div>'
       + '<div class="fn-mo-a"><button class="btn btn-approve" id="fn-go" onclick="window._fnDrawGo(\'' + id + '\')">🎡 ابدأ السحب الآن</button><button class="btn btn-view" id="fn-x" onclick="window._fnClose()">إغلاق</button></div>');
@@ -5918,11 +5976,17 @@ function resetAdminSessionTimer() {
     for (let i = others.length - 1; i > 0; i--) { const j = _fnRand(i + 1); const t = others[i]; others[i] = others[j]; others[j] = t; }
     const sl = Math.min(12, pool.length), names = others.slice(0, sl - 1).map(function(p){ return _fnMaskName(p.name); }), idx = _fnRand(sl);
     names.splice(idx, 0, _fnMaskName(win.name));
-    const dr = { at: Date.now(), pid: _fnMaskPid(win.pid), name: _fnMaskName(win.name), n: pool.length, names: names, idx: idx, by: window._currentRole || '' };
+    const dr = { at: Date.now(), pid: _fnMaskPid(win.pid), name: _fnMaskName(win.name), n: pool.length, names: names, idx: idx, by: window._currentRole || '', wk: await _fnWk(win.pid) };
     const draws = (x.draws || []).concat([dr]);
     try { await _fsPatch('fun', id, { draws: draws, updatedAt: new Date() }); x.draws = draws; }
     catch(e) { showToast('⚠️ لم يُحفظ السحب — ' + e.message, 'error'); if (go) { go.disabled = false; go.textContent = '🎡 ابدأ السحب الآن'; } return; }
     try { await logActivity('سحب مسابقة', win.pid, (x.title || '') + ' — الفائز: ' + (win.name || '') + ' (' + win.pid + ') من ' + pool.length); } catch(_l) {}
+    // r60: سجل الفائز الكامل (يقرؤه الأدمن والمساعدون والتاجر الراعي فقط) + إشعارات
+    const spn = _fnSpName(x);
+    const wdoc = { fun: id, title: x.title || '', prize: x.prize || '', spV: x.spV || '', spName: spn, pid: win.pid, name: win.name || '', at: new Date(), n: pool.length, dlv: false };
+    try { await _fsSet('fun_win', id, wdoc); _FN.win = _FN.win || {}; _FN.win[id] = wdoc; } catch(_w) { showToast('⚠️ لم يُحفظ سجل الفائز — تأكد من نشر قواعد r60', 'error'); }
+    try { await _fsCreate('notifications', { target: win.pid, title: '🎉 مبروك! أنت الفائز', body: 'فزت في مسابقة «' + (x.title || '') + '»' + (x.prize ? ' — الجائزة: ' + x.prize : '') + '. توجّه إلى ' + spn + ' لاستلام هديتك — افتح «الترفيه» لبيانات التواصل.', type: 'fun_win', read: false, createdAt: new Date() }); } catch(_n1) {}
+    if (x.sp && x.sp.k === 'v' && x.sp.vpid) { try { await _fsCreate('notifications', { target: x.sp.vpid, title: '🏆 فائز مسابقتك', body: (win.name || '') + ' — ' + win.pid + ' فاز في «' + (x.title || '') + '». سيتواصل معك لاستلام الجائزة؛ اضغط «تم تسليم الجائزة» بعد التسليم.', type: 'fun_win_v', read: false, createdAt: new Date() }); } catch(_n2) {} }
     const wb = document.getElementById('fn-adm-wheel'); if (wb) wb.innerHTML = window._fnWheelSvgA(names, 'fn-adm-w');
     if (go) go.style.display = 'none';
     setTimeout(function(){
@@ -5932,6 +5996,17 @@ function resetAdminSessionTimer() {
         window._fnConfettiA(); window._fnRender();
       });
     }, 80);
+  };
+
+  window._fnDlv = async function(id){
+    const wn = (_FN.win || {})[id]; if (!wn || wn.dlv) return;
+    if (!confirm('تأكيد تسليم الجائزة إلى ' + (wn.name || '') + ' (' + (wn.pid || '') + ')؟')) return;
+    showLoading(true);
+    try { const p = { dlv: true, dlvAt: new Date(), dlvBy: window._currentRole || 'admin' }; await _fsPatch('fun_win', id, p); Object.assign(wn, p);
+      try { await logActivity('تسليم جائزة مسابقة', wn.pid || '', (wn.title || '') + ' — ' + (wn.name || '')); } catch(_l) {}
+      window._fnRender(); showToast('✅ تم تسجيل تسليم الجائزة', 'success'); }
+    catch(e) { showToast('⚠️ ' + e.message, 'error'); }
+    showLoading(false);
   };
 
   // ── تأكيد الحضور بالـ QR ──
@@ -6747,6 +6822,22 @@ textarea.pl-pay{min-height:90px}
 .fn-sc-man{display:flex;gap:8px;margin-top:10px}.fn-sc-man input{flex:1}.fn-sc-man .btn{flex:0 0 auto;padding:10px 16px;border-radius:12px}
 
 </style>
+<style>
+/* r60: الراعي الرسمي + حالة تسليم الجائزة */
+#page-fun .fn-sp{color:#E2C472;font-weight:800}
+#page-fun .fn-dl{margin:10px 0 4px;padding:11px 12px;border-radius:14px;border:1px solid rgba(255,159,67,.35);background:rgba(255,159,67,.07);display:flex;flex-direction:column;gap:7px}
+#page-fun .fn-dl.ok{border-color:rgba(46,204,113,.4);background:rgba(46,204,113,.07)}
+#page-fun .fn-dl-w{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+#page-fun .fn-dl-w b{font-size:14px;color:#fff}#page-fun .fn-dl-w span{font-family:monospace;font-weight:800;color:#E2C472;font-size:13px}
+#page-fun .fn-dl-s{font-size:12px;font-weight:800;color:#ffb46b}#page-fun .fn-dl-s small{display:block;font-size:10.5px;font-weight:700;color:rgba(255,255,255,.5);margin-top:2px}
+#page-fun .fn-spok{color:#2ECC71!important;border-color:rgba(46,204,113,.45)!important;background:rgba(46,204,113,.1)!important;font-weight:800}
+#fn-modal .fn-st2{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0 6px}
+#fn-modal .fn-st2>div{padding:12px 8px;border-radius:14px;text-align:center;background:rgba(201,168,76,.08);border:1px solid rgba(201,168,76,.3)}
+#fn-modal .fn-st2>div.g{background:rgba(46,204,113,.08);border-color:rgba(46,204,113,.35)}
+#fn-modal .fn-st2 small{display:block;font-size:11px;font-weight:800;color:rgba(255,255,255,.6)}#fn-modal .fn-st2 b{display:block;font-size:26px;font-weight:900;color:#E2C472;line-height:1.3}#fn-modal .fn-st2 .g b{color:#2ECC71}
+#fn-modal .fn-st2n{text-align:center;font-size:11px;color:rgba(255,255,255,.45);margin-bottom:4px}#fn-modal .fn-st2n span{display:inline-block;margin-inline-end:8px;padding:2px 10px;border-radius:20px;color:#2ECC71;background:rgba(46,204,113,.1);border:1px solid rgba(46,204,113,.35);font-weight:800}#page-fun .fn-dl.ok .fn-dl-s{color:#2ECC71}
+#fn-modal select{width:100%;padding:12px;border-radius:12px;background:#0b0b0b;border:1px solid rgba(201,168,76,.3);color:#fff;font-family:inherit;font-size:14px}
+</style>
 </head>
 <body>
 <div class="glow-circle glow-1"></div>
@@ -6901,7 +6992,7 @@ textarea.pl-pay{min-height:90px}
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r55.2 · 2026-12-17</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r60 · 2026-12-18</div>
         </div>
 
         <div class="dv-sec">
@@ -8543,7 +8634,7 @@ window.loadStatistics = async function() {
 const FIRESTORE_RULES_TEMPLATE = `rules_version = '2';
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r55, 2026-12-17)
+// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r60, 2026-12-18)
 // مجانية بالكامل (خطة Spark): لا Cloud Functions ولا أي خدمة مدفوعة.
 //
 // الفكرة:
@@ -9512,6 +9603,52 @@ service cloud.firestore {
       allow read: if isAdmin() || isStaff() || (signedIn() && resource.data.active == true);
       allow create, update, delete: if isAdmin() || isStaff();
     }
+    function funAttOpen(fid) {
+      let f = get(/databases/$(database)/documents/fun/$(fid)).data;
+      return f.active == true && f.kind == 'contest' && f.get('draws', []).size() == 0;
+    }
+    function myAttPath(fid) {
+      return /databases/$(database)/documents/fun_att/$(fid + '__' + mSess().docId);
+    }
+    match /fun_att/{aid} {
+      allow get: if isAdmin() || isStaff()
+        || (isMember() && aid.split('__').size() == 2 && aid.split('__')[1] == mSess().docId);
+      allow list, delete: if isAdmin() || isStaff();
+      allow create: if isMember()
+        && request.resource.data.keys().hasOnly(['fun', 'mdoc', 'at'])
+        && request.resource.data.fun is string
+        && aid == request.resource.data.fun + '__' + mSess().docId
+        && request.resource.data.mdoc == mSess().docId
+        && request.resource.data.at == request.time
+        && funAttOpen(request.resource.data.fun)
+        && getAfter(/databases/$(database)/documents/fun_cnt/$(request.resource.data.fun)).data.n
+           == (exists(/databases/$(database)/documents/fun_cnt/$(request.resource.data.fun))
+               ? get(/databases/$(database)/documents/fun_cnt/$(request.resource.data.fun)).data.n + 1 : 1);
+    }
+    match /fun_cnt/{fid} {
+      allow get: if signedIn();
+      allow list, delete: if isAdmin() || isStaff();
+      allow create: if isAdmin() || isStaff()
+        || (isMember() && request.resource.data.keys().hasOnly(['n']) && request.resource.data.n == 1
+            && !exists(myAttPath(fid)) && existsAfter(myAttPath(fid)))
+        || (isVendor() && request.resource.data.keys().hasOnly(['n', 'sp', 'spAt']) && request.resource.data.n == 0
+            && request.resource.data.sp == true && request.resource.data.spAt == request.time
+            && get(/databases/$(database)/documents/fun/$(fid)).data.get('spV', '') == vSess().docId && funAttOpen(fid));
+      allow update: if isAdmin() || isStaff()
+        || (isMember() && onlyChanged(['n']) && request.resource.data.n == resource.data.n + 1
+            && !exists(myAttPath(fid)) && existsAfter(myAttPath(fid)))
+        || (isVendor() && onlyChanged(['sp', 'spAt']) && request.resource.data.sp == true && request.resource.data.spAt == request.time
+            && get(/databases/$(database)/documents/fun/$(fid)).data.get('spV', '') == vSess().docId && funAttOpen(fid));
+    }
+    match /fun_win/{fid} {
+      allow read: if isAdmin() || isStaff()
+        || (isVendor() && resource.data.spV == vSess().docId);
+      allow create, delete: if isAdmin() || isStaff();
+      allow update: if isAdmin() || isStaff()
+        || (isVendor() && resource.data.spV == vSess().docId && resource.data.dlv == false
+            && onlyChanged(['dlv', 'dlvAt', 'dlvBy'])
+            && request.resource.data.dlv == true && request.resource.data.dlvAt == request.time && request.resource.data.dlvBy == 'vendor');
+    }
     match /fun_reg/{rid} {
       allow get: if isAdmin() || isStaff()
         || (isMember() && rid.split('__').size() == 2 && rid.split('__')[1] == mSess().docId);
@@ -9582,7 +9719,7 @@ service cloud.firestore {
         'phone_index', 'plate_index', 'req_creds', 'vendor_req', 'reports', 'banned_phones', 'ban_appeals', 'payment_proofs', 'payment_proof_images', 'activity_log',
         'store_items', 'store_item_images', 'store_item_costs', 'store_orders', 'store_stock_moves',
         'market_ads', 'market_details', 'market_photos', 'market_private', 'market_negs', 'market_trust', 'market_daily',
-        'market_pay', 'market_pay_img', 'market_visitors', 'market_vlink', 'fun', 'fun_reg'];
+        'market_pay', 'market_pay_img', 'market_visitors', 'market_vlink', 'fun', 'fun_reg', 'fun_win', 'fun_att', 'fun_cnt'];
     }
     match /{document=**} {
       allow read, write: if false;
