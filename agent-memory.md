@@ -1116,3 +1116,17 @@ Owner decision: all current data is TEST data, so new limits apply strictly (old
 - Tests:
   - All suites pass: e2e, t56, t59, t60, t61, tem, terr, toff, treg.
   - `/tmp/vt/perf/mkcmp.py`: market tabs are text-identical between r61 and r62.
+
+### r62 pre-publish review fixes (same build r62)
+- `_peLazy` now retries like index's `_fetchRemote`: `cache:'no-cache'`, then `'reload'`. A marker mismatch (stale CDN copy) also retries, and the stale code is never executed.
+- Meter day = Firebase quota day: midnight Pacific (≈10:00 Cairo), via `Intl` `America/Los_Angeles`. Only the last 3 `pe_reads_*` keys are kept.
+- `doLogout` resets `window._pgAt = {}`, so a different user logging in never sees cached page HTML. Inside index the frame is destroyed on logout anyway.
+- Known trade-off: if one notification is read and another arrives within the same 30 s, the count is unchanged. The new toast then shows on the 10th tick (≤5 min); the badge stays correct.
+- Extra tests, both reusable:
+  - `/tmp/vt/perf/lazyprod.py` covers:
+    - (A) the production path index → blob iframe → `admin-market.js` from the index base URL;
+    - (B) a 404 shows the error and a retry recovers;
+    - (C) a stale CDN copy triggers a reload with no stale execution;
+    - (D) logout resets freshness;
+    - (E) the meter.
+  - `/tmp/vt/perf/mkact.py`: 11 market actions give identical DB results in r61 and r62 (timestamps only differ).

@@ -57,10 +57,12 @@
 /* r62: عداد قراءات Firestore اليومي (لوحة التحكم على هذا الجهاز) — تقدير لما تستهلكه اللوحة من حد 50,000 قراءة يومياً */
 (function(){
   if (window.__peReadsOn) return; window.__peReadsOn = 1;
-  function key(){ var d = new Date(Date.now() + 2 * 3600 * 1000); return 'pe_reads_' + d.toISOString().slice(0, 10); }
+  // يوم الحصة في Firebase يبدأ منتصف الليل بتوقيت المحيط الهادئ (= 10 صباحاً بتوقيت القاهرة)
+  function key(){ var d; try { d = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()); } catch(e) { d = new Date(Date.now() - 8 * 3600 * 1000).toISOString().slice(0, 10); } return 'pe_reads_' + d; }
   function get(){ try { return parseInt(localStorage.getItem(key()) || '0', 10) || 0; } catch(e) { return 0; } }
   function add(n){ try { localStorage.setItem(key(), String(get() + n)); } catch(e) {} paint(); }
   window._peReadsToday = get;
+  try { Object.keys(localStorage).filter(function(k){ return k.indexOf('pe_reads_') === 0; }).sort().slice(0, -3).forEach(function(k){ localStorage.removeItem(k); }); } catch(e) {}
   var of = window.fetch;
   window.fetch = function(input, init){
     var url = typeof input === 'string' ? input : ((input && input.url) || '');
@@ -88,7 +90,7 @@
     el.className = 'pe-reads ' + cls;
     el.innerHTML = '<div class="pe-rd-t"><span>📊 قراءات لوحة التحكم اليوم <small>(هذا الجهاز)</small></span><b>' + n.toLocaleString('ar-EG') + '</b></div>'
       + '<div class="pe-rd-bar"><i style="width:' + Math.max(1, pct).toFixed(1) + '%"></i></div>'
-      + '<div class="pe-rd-s">من الحد المجاني اليومي للمشروع كله: 50,000 قراءة — ' + pct.toFixed(1) + '%. لا يشمل استهلاك الأعضاء والتجار.</div>';
+      + '<div class="pe-rd-s">من الحد المجاني اليومي للمشروع كله: 50,000 قراءة — ' + pct.toFixed(1) + '%. لا يشمل استهلاك الأعضاء والتجار. يبدأ العدّ من جديد يومياً نحو الساعة 10 صباحاً (موعد تجديد حصة Firebase).</div>';
   }
   function mount(){
     var pg = document.getElementById('page-dashboard'); if (!pg || document.getElementById('pe-reads')) return;
@@ -764,6 +766,7 @@ window.doLogout = function() {
   window._currentRole  = null;
   window._currentLabel = null;
   window._APS.clear(); // r20.2
+  window._pgAt = {}; // r62: الدخول التالي (قد يكون مستخدماً آخر) يقرأ كل الصفحات من جديد
   try { window._adminSecureReset(); } catch(_sr) {}
   document.getElementById('login-pass').value = '';
   document.getElementById('login-screen').style.display = 'flex';
@@ -4918,8 +4921,21 @@ window._peLazy = function(name){
     try { if (window.parent && window.parent !== window) { const h = window.parent.location.href; if (/^https?:/.test(h)) return h.split('#')[0].split('?')[0].replace(/[^\/]*$/, ''); } } catch(e) {}
     const h = location.href; return /^https?:/.test(h) ? h.split('#')[0].split('?')[0].replace(/[^\/]*$/, '') : 'https://protonegypt.github.io/Proton-Egypt/';
   })();
-  const p = fetch(base + 'admin-' + name + '.js?v=' + VER).then(function(r){ if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); }).then(function(t){
-    if (t.indexOf('PE-LAZY:' + name + ' build ' + VER + ' ') < 0) throw new Error('نسخة القسم غير متطابقة');
+  // نفس أسلوب index: محاولة no-cache ثم reload لتفادي نسخة قديمة من الـCDN
+  const get = async function(){
+    let last = null;
+    for (const mode of ['no-cache', 'reload']) {
+      try {
+        const r = await fetch(base + 'admin-' + name + '.js?v=' + VER, { cache: mode, credentials: 'same-origin' });
+        if (!r.ok) { last = new Error('HTTP ' + r.status); continue; }
+        const t = await r.text();
+        if (t.indexOf('PE-LAZY:' + name + ' build ' + VER + ' ') < 0) { last = new Error('نسخة القسم غير متطابقة'); continue; }
+        return t;
+      } catch(e) { last = e; }
+    }
+    throw last || new Error('FETCH');
+  };
+  const p = get().then(function(t){
     const sc = document.createElement('script'); sc.textContent = t + '\n//# sourceURL=admin-' + name + '.js'; document.head.appendChild(sc);
     if (window['__peLazy_' + name] !== VER) throw new Error('تعذّر تشغيل القسم');
   });
