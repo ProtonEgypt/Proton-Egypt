@@ -4916,7 +4916,7 @@ window._peLazy = function(name){
   window.__peLz = window.__peLz || {};
   if (window['__peLazy_' + name]) return Promise.resolve();
   if (window.__peLz[name]) return window.__peLz[name];
-  const VER = 'r62';
+  const VER = 'r63';
   const base = (function(){
     try { if (window.parent && window.parent !== window) { const h = window.parent.location.href; if (/^https?:/.test(h)) return h.split('#')[0].split('?')[0].replace(/[^\/]*$/, ''); } } catch(e) {}
     const h = location.href; return /^https?:/.test(h) ? h.split('#')[0].split('?')[0].replace(/[^\/]*$/, '') : 'https://protonegypt.github.io/Proton-Egypt/';
@@ -6763,7 +6763,7 @@ textarea.pl-pay{min-height:90px}
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r62 · 2026-12-18</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r63 · 2026-12-18</div>
         </div>
 
         <div class="dv-sec">
@@ -7854,7 +7854,7 @@ select.dv-input{background:#17121f;}
               <option value="Proton Waja" data-start="2000" data-end="2011">Proton Waja</option>
               <option value="Proton Gen-2" data-start="2006" data-end="2016">Proton Gen-2</option>
               <option value="Proton Persona" data-start="2007" data-end="2023">Proton Persona</option>
-              <option value="Proton SAGA" data-start="1985" data-end="2026">Proton SAGA</option>
+              <option value="Proton SAGA" data-start="1985" data-end="2027">Proton SAGA</option>
               <option value="Proton Exora" data-start="2009" data-end="2023">Proton Exora</option>
               <option value="Proton Preve" data-start="2012" data-end="2019">Proton Preve</option>
             </select>
@@ -8407,7 +8407,7 @@ window.loadStatistics = async function() {
 const FIRESTORE_RULES_TEMPLATE = `rules_version = '2';
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r62, 2026-12-18)
+// Proton Egypt — Firestore rules, PHASE B2 + فريق الإدارة + الاشتراكات + البلاغات والحظر (build r63, 2026-12-18)
 // مجانية بالكامل (خطة Spark): لا Cloud Functions ولا أي خدمة مدفوعة.
 //
 // الفكرة:

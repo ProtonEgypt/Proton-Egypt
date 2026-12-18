@@ -1130,3 +1130,19 @@ Owner decision: all current data is TEST data, so new limits apply strictly (old
     - (D) logout resets freshness;
     - (E) the meter.
   - `/tmp/vt/perf/mkact.py`: 11 market actions give identical DB results in r61 and r62 (timestamps only differ).
+
+---
+## r63 (2026-12-18) — إضافة موديل ساجا 2027 بنفس مزايا 2026 (بما فيها جدول صيانات التوكيل)
+**Status:** branch `r63-pending` — NOT published until the user says «نشر».
+- Before r63: SAGA years ran to 2026 in the registration forms. The maintenance calculator already offered 2027 but treated it as «no official table → no automatic reminders» (`isWar` ≥ 2027).
+- Now the official dealer table covers **2024–2027**:
+  - apply.html `OFF(d)`: `y>=2024 && y<=2027`.
+  - `isWar`: `>= 2028` (dormant; the UI only offers up to 2027).
+  - The `warText` fallback branch is now `y>=2028`.
+  - All visible text «2024 – 2026» → «2024 – 2027» (reference-table header and footer, the warranty text).
+- SAGA `data-end` 2026→2027 in 3 places: apply.html ×2 (member registration + the settings add-car form) and admin.html ×1 (manual add member).
+- The market `MODELS` array (SAGA) has its end year 2027, so ads can be posted for a 2027 SAGA.
+- Firestore rules: unchanged (member_maint / market_ads already allow year ≤ 2030; the member `year` is not range-checked).
+- Versions: admin/apply/app-ver r63 (vendor and verify unchanged). `admin-market.js` marker + `VER` in `_peLazy` bumped to r63 per the RELEASE RULE.
+- **Next year (2028):** raise `OFF` to `<=2028`, `isWar` to `>=2029`, `yearOpts` start, the three `data-end` values, the market `MODELS`, and the texts. Search for the string `2027` in apply.html and admin.html.
+- Test: `/tmp/vt/e2e/t63.py` + `t63b.py` (18 checks). The 2027 calculator screen is text-identical to the 2026 screen; 2028 still falls into the «no table» mode.

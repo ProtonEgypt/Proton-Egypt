@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- build r61 · pe-portal -->
+<!-- build r63 · pe-portal -->
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8">
@@ -2291,7 +2291,7 @@ window._peFit = function(src, sides, max){
             <option value="Proton Waja" data-start="2000" data-end="2011">Proton Waja</option>
             <option value="Proton Gen-2" data-start="2006" data-end="2016">Proton Gen-2</option>
             <option value="Proton Persona" data-start="2007" data-end="2023">Proton Persona</option>
-            <option value="Proton SAGA" data-start="1985" data-end="2026">Proton SAGA</option>
+            <option value="Proton SAGA" data-start="1985" data-end="2027">Proton SAGA</option>
             <option value="Proton Exora" data-start="2009" data-end="2023">Proton Exora</option>
             <option value="Proton Preve" data-start="2012" data-end="2019">Proton Preve</option>
           </select>
@@ -2668,7 +2668,7 @@ window._peFit = function(src, sides, max){
             <option value="Proton Waja" data-start="2000" data-end="2011">Proton Waja</option>
             <option value="Proton Gen-2" data-start="2006" data-end="2016">Proton Gen-2</option>
             <option value="Proton Persona" data-start="2007" data-end="2023">Proton Persona</option>
-            <option value="Proton SAGA" data-start="1985" data-end="2026">Proton SAGA</option>
+            <option value="Proton SAGA" data-start="1985" data-end="2027">Proton SAGA</option>
             <option value="Proton Exora" data-start="2009" data-end="2023">Proton Exora</option>
             <option value="Proton Preve" data-start="2012" data-end="2019">Proton Preve</option>
           </select>
@@ -3295,15 +3295,15 @@ window._bioportal = 'apply';
 // ════════════════════════════════════════════════
 (function(){
   function vis(d){ return PARTS.filter(function(p){ return !p.only || p.only(d); }); }
-  function OFF(d){ var y = parseInt(d && d.year, 10) || 0; return !!d && d.model === 'saga' && y >= 2024 && y <= 2026; }
+  function OFF(d){ var y = parseInt(d && d.year, 10) || 0; return !!d && d.model === 'saga' && y >= 2024 && y <= 2027; }
   var PARTS = [
-    // r50.1: جدول التوكيل الرسمي (كم / شهور، أيهما أسبق) لساجا 2024–2026 فقط — باقي الموديلات والسنوات كما هي
+    // r50.1: جدول التوكيل الرسمي (كم / شهور، أيهما أسبق) لساجا 2024–2027 فقط — باقي الموديلات والسنوات كما هي
     { id:'oil',   icon:'🛢️', name:'زيت وفلتر المحرك', life:function(d){ return OFF(d) ? 10000 : (d.oilType === 'semi' ? 5000 : 10000); }, mo:function(d){ return OFF(d) ? 6 : 0; }, note:'غيّر فلتر الزيت مع كل غيار زيت' },
     { id:'air',   icon:'💨', name:'فلتر الهواء + البنزين', life:function(){ return 20000; }, mo:function(d){ return OFF(d) ? 12 : 0; } },
     { id:'spark', icon:'⚡', name:'شمعات الاحتراق (بوجيهات)', life:function(d){ return OFF(d) ? 20000 : (d.sparkType === 'iridium' ? 60000 : 30000); }, mo:function(d){ return OFF(d) ? 12 : 0; } },
     { id:'trans', icon:'⚙️', name:'زيت الفتيس', life:function(d){ return OFF(d) ? 60000 : 40000; }, mo:function(d){ return OFF(d) ? 36 : 0; }, note:'المواصفة حسب الفتيس: ATF SP3 / CVT Fluid / GL-4' },
     { id:'belt',  icon:'🔗', name:'طقم سير الكاتينة', life:function(d){ return OFF(d) ? 100000 : 60000; }, mo:function(d){ return OFF(d) ? 60 : 0; }, vital:true, note:'قطعة حيوية — انقطاعها قد يتلف المحرك. استخدم نوعاً يابانياً معتمداً' },
-    // r52: بنود جدول التوكيل الإضافية — تظهر لساجا 2024–2026 فقط (مواعيد الموديلات الأخرى غير معتمدة لدينا)
+    // r52: بنود جدول التوكيل الإضافية — تظهر لساجا 2024–2027 فقط (مواعيد الموديلات الأخرى غير معتمدة لدينا)
     { id:'ps',    icon:'🔧', name:'زيت الباور', life:function(){ return 40000; }, mo:function(){ return 24; }, only:OFF },
     { id:'cool',  icon:'🌡️', name:'سائل تبريد المحرك', life:function(){ return 40000; }, mo:function(){ return 24; }, only:OFF },
     { id:'brake', icon:'🛑', name:'سائل الفرامل', life:function(){ return 40000; }, mo:function(){ return 24; }, only:OFF },
@@ -3318,7 +3318,7 @@ window._bioportal = 'apply';
   var MODELS = { gen2:'Gen-2 / Persona', saga:'Saga', preve:'Preve / Exora' };
   // r49: ساجا — سنة الموديل. 2024 وأحدث = داخل ضمان الوكيل: لا مواعيد تلقائية إلا باستثناء على مسؤولية العضو
   var WY = 2024;
-  function isWar(d){ return !!d && d.model === 'saga' && (parseInt(d.year, 10) || 0) >= 2027; } // r50.1: 2027+ لا يغطيها الجدول الرسمي → بلا مواعيد إلا باستثناء
+  function isWar(d){ return !!d && d.model === 'saga' && (parseInt(d.year, 10) || 0) >= 2028; } // r63: 2028+ لا يغطيها الجدول الرسمي (2024–2027 مغطاة) → بلا مواعيد إلا باستثناء
   function inWar(d){ return d && d.model === 'saga' && (parseInt(d.year, 10) || 0) >= WY; }
   // r50: جدول التوكيل الرسمي لساجا — ما يشمله كل موعد صيانة (كل 10,000 كم / 6 شهور)
   function sagaItems(m){
@@ -3329,7 +3329,7 @@ window._bioportal = 'apply';
     if (m % 100000 === 0) a.push('سير الإدارة (المجموعات)', 'طقم سير الكاتينة');
     return a;
   }
-  // r51: الجدول المرجعي — نسخة طبق الأصل من جدول التوكيل (ساجا 2024–2026) كجدول حقيقي داخل التطبيق
+  // r51: الجدول المرجعي — نسخة طبق الأصل من جدول التوكيل (ساجا 2024–2027) كجدول حقيقي داخل التطبيق
   var REF_ROWS = [
     ['ENGINE OIL', 'زيت محرك', 10], ['ENGINE OIL FILTER', 'فلتر زيت محرك', 10], ['DRN PLUG WASHER', 'وردة طبة زيت', 10],
     ['FUEL FILTER', 'فلتر البنزين', 20], ['AIR FILTER', 'فلتر هواء', 20], ['CABIN FILTER', 'فلتر التكييف', 0],
@@ -3341,7 +3341,7 @@ window._bioportal = 'apply';
     var o = document.getElementById('mx-ref'); if (o) o.remove();
     var d = C.d, nx = OFF(d) ? Math.max(10, Math.floor(((d.odo || 0) - 1) / 10000) * 10 + 10) : 0;
     var cols = []; for (var k = 10; k <= 200; k += 10) cols.push(k);
-    var h = '<div class="hd"><b>📘 الجدول المرجعي للصيانات الدورية<small>بروتون ساجا 2024 – 2026 · حسب جدول التوكيل المعتمد · كل 10,000 كم أو 6 شهور — أيهما أسبق</small></b><button type="button" class="x" onclick="document.getElementById(\'mx-ref\').remove()">✕</button></div>'
+    var h = '<div class="hd"><b>📘 الجدول المرجعي للصيانات الدورية<small>بروتون ساجا 2024 – 2027 · حسب جدول التوكيل المعتمد · كل 10,000 كم أو 6 شهور — أيهما أسبق</small></b><button type="button" class="x" onclick="document.getElementById(\'mx-ref\').remove()">✕</button></div>'
       + '<div class="wrap"><table><thead><tr><th class="lb" rowspan="2">RECOMMENDED<br>SERVICE</th>'
       + cols.map(function(k){ return '<th class="km' + (k === nx ? ' nx' : '') + '"><span>' + (k * 1000).toLocaleString('en-US') + ' KM</span></th>'; }).join('') + '</tr><tr>'
       + cols.map(function(k){ return '<th' + (k === nx ? ' class="nx"' : '') + '>' + (k / 10 * 6) + '-MONTH</th>'; }).join('') + '</tr></thead><tbody>'
@@ -3353,7 +3353,7 @@ window._bioportal = 'apply';
       + '</tbody></table></div>'
       + '<div class="ft">↔️ اسحب الجدول يميناً ويساراً لرؤية كل المواعيد حتى 200,000 كم.'
       + (nx ? '<br>🟩 العمود المظلّل = صيانتك القادمة (' + (nx * 1000).toLocaleString('ar-EG') + ' كم).' : '')
-      + '<br>📌 يخص هذا الجدول بروتون ساجا موديلات 2024 – 2026. لباقي الموديلات راجع كتيب الصيانة أو مركز الخدمة.</div>';
+      + '<br>📌 يخص هذا الجدول بروتون ساجا موديلات 2024 – 2027. لباقي الموديلات راجع كتيب الصيانة أو مركز الخدمة.</div>';
     o = document.createElement('div'); o.id = 'mx-ref'; o.innerHTML = h;
     o.addEventListener('click', function(e){ if (e.target === o) o.remove(); });
     document.body.appendChild(o);
@@ -3376,14 +3376,14 @@ window._bioportal = 'apply';
   }
   function yearOpts(sel){ var h = '<option value="">— اختر سنة الموديل —</option>'; for (var y = 2027; y >= 2008; y--) h += '<option value="' + y + '"' + (sel == y ? ' selected' : '') + '>' + y + (y >= WY ? ' — داخل الضمان' : '') + '</option>'; return h; }
   function warText(y){
-    if (y >= 2027) return '<div class="mx-t" style="color:#FFCC80">🆕 ساجا ' + y + ' — سيارتك داخل فترة ضمان الوكيل</div>'
+    if (y >= 2028) return '<div class="mx-t" style="color:#FFCC80">🆕 ساجا ' + y + ' — سيارتك داخل فترة ضمان الوكيل</div>'
       + '<div style="font-size:12.5px;line-height:1.95;color:rgba(237,224,196,.9);margin-top:6px">'
-      + 'جدول الصيانات المعتمد المتاح لدينا يخص موديلات <b style="color:#FFCC80">2024 – 2026</b> فقط، وقد تأتي موديلات 2027 بتغييرات في المحرك أو مواعيد الصيانة.<br>'
+      + 'جدول الصيانات المعتمد المتاح لدينا يخص موديلات <b style="color:#FFCC80">2024 – 2027</b> فقط، وقد تأتي موديلات 2028 بتغييرات في المحرك أو مواعيد الصيانة.<br>'
       + 'للحفاظ على الضمان <b style="color:#FFCC80">التزم بجدول الصيانات في كتيب الضمان</b> وبالمواعيد المقررة في مراكز خدمة التوكيل المعتمدة.<br>'
       + 'لذلك <b style="color:#FFCC80">لن تحسب الحاسبة مواعيد أو تنبيهات تلقائية</b> لسيارتك، ويمكنك تسجيل صياناتك في السجل للرجوع إليها.</div>';
     return '<div class="mx-t" style="color:#FFCC80">🛡️ ساجا ' + y + ' — سيارتك داخل فترة ضمان الوكيل</div>'
       + '<div style="font-size:12.5px;line-height:1.95;color:rgba(237,224,196,.9);margin-top:6px">'
-      + 'مواعيد سيارتك في الحاسبة <b style="color:#FFCC80">مطابقة لجدول الصيانات المعتمد من التوكيل</b> لموديلات 2024 – 2026 (كل 10,000 كم أو 6 شهور — أيهما أسبق).<br>'
+      + 'مواعيد سيارتك في الحاسبة <b style="color:#FFCC80">مطابقة لجدول الصيانات المعتمد من التوكيل</b> لموديلات 2024 – 2027 (كل 10,000 كم أو 6 شهور — أيهما أسبق).<br>'
       + 'للحفاظ على الضمان نفّذ الصيانات في <b style="color:#FFCC80">مراكز خدمة التوكيل المعتمدة</b>.</div>';
   }
   function yearBox(d){
@@ -4939,7 +4939,7 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
 // ══ r21: سوق سيارات بروتون — واجهة العضو والزائر (المرحلة 3أ) ══
 // الزائر: يرى الصورة الرئيسية + الموديل + السنة + المحافظة + السعر فقط. العضو: التفاصيل والصور والإبلاغ والإعلان عن سيارته.
 (function(){
-  var MODELS = [['Proton Wira',1993,2009],['Proton Waja',2000,2011],['Proton Gen-2',2006,2016],['Proton Persona',2007,2023],['Proton SAGA',1985,2026],['Proton Exora',2009,2023],['Proton Preve',2012,2019]];
+  var MODELS = [['Proton Wira',1993,2009],['Proton Waja',2000,2011],['Proton Gen-2',2006,2016],['Proton Persona',2007,2023],['Proton SAGA',1985,2027],['Proton Exora',2009,2023],['Proton Preve',2012,2019]];
   var GOVS = ['القاهرة','الجيزة','الإسكندرية','القليوبية','الشرقية','الدقهلية','الغربية','المنوفية','البحيرة','كفر الشيخ','دمياط','بورسعيد','الإسماعيلية','السويس','الفيوم','بني سويف','المنيا','أسيوط','سوهاج','قنا','الأقصر','أسوان','البحر الأحمر','مطروح','الوادي الجديد','شمال سيناء','جنوب سيناء'];
   var TRANS = { manual:'مانيوال', auto:'أوتوماتيك' };
   var COND = { excellent:'ممتازة', good:'جيدة جداً', fair:'جيدة', needs_work:'تحتاج صيانة' };
