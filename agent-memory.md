@@ -1080,3 +1080,39 @@ Owner decision: all current data is TEST data, so new limits apply strictly (old
 - القواعد بدون تغيير (المساعد يكتب app_config/fun أصلاً).
 - اختبار /tmp/vt/e2e/t61.py (12 فحص) + t60 28 + e2e 21 + t56 14 + t59 17.
 - الإصدارات: admin/apply/vendor r61 (+ rules header r61)، _REMOTE الثلاثة 'r61'، app-ver r61.
+
+---
+## r62 (2026-12-18) — ترشيد استهلاك لوحة التحكم + عدّاد القراءات + تقسيم اللوحة (السوق أولاً)
+**Status:** branch `r62-pending` — NOT published until the user says «نشر».
+
+### Consumption (#1) — measured with /tmp/vt/perf/measure.py (205 members, 30 vendors…)
+| Scenario | r61 | r62 |
+|---|---|---|
+| Panel open | 321 | 322 |
+| Idle 10 min | 90 | 26 |
+| statistics page | 467 | 32 |
+| ratings page | 115 | 82 |
+| 2nd open of market / store (<3 min) | 72 / 83 | 0 / 0 |
+
+- Notifications poll every 30 s: `_fsCount` (runAggregationQuery COUNT, 1 read) first; full unread read only when the count changes or every 10th tick (`_nTick`, `_nLastCnt`).
+- Full `loadAll` refresh interval: 10 → 30 min.
+- `_pgFresh(name)` gives 3-min freshness to subscriptions / store / market / ratings-admin. The 🔄 button (`pageLoader`) bypasses it. Notification and report links set `window._pgAt.<page>=0` to force a fresh read.
+- `window._uniqueId6(prefix,col,cached)` replaces full-collection reads in approveMember / approveVendor. Manual-add phone duplicate check uses the cached `_members` / `_vendors`.
+- Ratings page reuses `window._vendors`.
+- Daily meter: wraps `window.fetch`, counts Firestore reads into localStorage `pe_reads_YYYY-MM-DD` (Cairo date). Card `#pe-reads` on the dashboard, bar vs 50,000. Per device only (counts this browser).
+- Window wrappers: `_fsCount`, `_fsSetX`, `_fsPatchX`, `_fsCreateX`, `_logActivityX`, `_renderReportsX`, `_stMoneyX`.
+
+### Lazy split (#2)
+- Market JS (r21 block, ~35 KB) moved to **`admin-market.js`**: an IIFE with local aliases, marker `/* PE-LAZY:market build r62 */`, ends with `window.__peLazy_market='r62'`.
+- `window._peLazy(name)` in admin.html:
+  - Fetches `admin-<name>.js?v=r62` from the parent (index) base URL; fallback `https://protonegypt.github.io/Proton-Egypt/`.
+  - Verifies the marker, injects a `<script>`, checks the flag.
+  - Caches the promise; a failure clears the cache so a retry works.
+- `loadMarketPage` stub awaits `_peLazy('market')`. On failure it shows an error in `#mk-list` and a toast.
+- The `_mkSweep` at login and the report→market link both await `_peLazy`.
+- **RELEASE RULE:** whenever admin's build changes, bump the `VER` in `_peLazy` AND the marker + `__peLazy_market` in admin-market.js to the same value, then upload BOTH files. A mismatch means the market page shows «نسخة القسم غير متطابقة».
+- Next candidates to split: store (r17), reports/ban (r15), fun.
+- Rules: unchanged (COUNT uses the existing list permission on notifications).
+- Tests:
+  - All suites pass: e2e, t56, t59, t60, t61, tem, terr, toff, treg.
+  - `/tmp/vt/perf/mkcmp.py`: market tabs are text-identical between r61 and r62.
