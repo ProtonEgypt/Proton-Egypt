@@ -1069,3 +1069,4 @@ Owner decision: all current data is TEST data, so new limits apply strictly (old
   - الأدمن: KPI «حاضر فعلياً» + شارة «✅ الراعي حاضر»، نافذة السحب بلاطتان (المشاركون / الحاضرون)، الحذف يحذف fun_att و fun_cnt. pool السحب لم يتغير.
   - القواعد: funAttOpen(fid) (active && contest && بلا سحوبات)؛ fun_att: get لصاحبه/الإدارة فقط، list للإدارة، create عضو مع getAfter(fun_cnt).n == n+1؛ fun_cnt: get لأي مسجّل، create/update عضو بـ !exists(fun_att قبل) && existsAfter، أو الراعي onlyChanged([sp,spAt]). catch-all + fun_att, fun_cnt.
   - اختبار t60.py صار 28 فحص.
+- r60: صياغة سطر نوع السحب عند العضو: «🎯 يُجرى السحب بين جميع الأعضاء المشتركين في المسابقة.» / «👥 يُجرى السحب بين جميع الأعضاء النشطين دون الحاجة إلى الاشتراك.» + سطر أخضر صغير «تأكيد الحضور لأغراض التنظيم فقط، ولا يؤثر على نتيجة السحب.» وتلميح الزر «اضغط عند وصولك إلى مكان السحب».

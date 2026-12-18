@@ -6337,7 +6337,7 @@ window._pmFillMethods = function(sel, list){
       + '<div class="fn-ttl">' + E(x.title) + '</div>' + (x.desc ? '<div class="fn-desc">' + E(x.desc).replace(/\n/g, '<br>') + '</div>' : '')
       + (x.prize ? '<div class="fn-prize"><span>🎁</span><div><small>الجائزة</small><b>' + E(x.prize) + '</b></div></div>' : '')
       + '<div class="fn-spn">🤝 ' + (x.prize ? 'الجائزة مقدمة من' : 'برعاية') + ' <b>' + E(spName(x)) + '</b></div>'
-      + '<div class="fn-mode">' + (all ? '👥 السحب على كل الأعضاء النشطين — لا تحتاج للتسجيل' : '🎯 السحب على الأعضاء المشتركين في المسابقة فقط') + '</div>'
+      + '<div class="fn-mode">' + (all ? '👥 يُجرى السحب بين جميع الأعضاء النشطين دون الحاجة إلى الاشتراك.' : '🎯 يُجرى السحب بين جميع الأعضاء المشتركين في المسابقة.') + '<small>تأكيد الحضور لأغراض التنظيم فقط، ولا يؤثر على نتيجة السحب.</small></div>'
       + attBox(x, !!dr)
       + wheelSvg(names, 'fn-w-' + x.id);
     if (dr) {
@@ -6380,7 +6380,7 @@ window._pmFillMethods = function(sel, list){
       + '<div class="t s' + (c && c.sp ? ' ok' : '') + '"><small>🤝 الراعي</small><b>' + (c && c.sp ? 'حاضر ✅' : 'لم يصل بعد') + '</b></div>'
       + '<button type="button" class="r" onclick="window._funAttRefresh(\'' + x.id + '\')" title="تحديث العداد">🔄</button></div>';
     if (me) h += '<button type="button" class="fn-attb on" disabled>✅ حاضر</button>';
-    else if (!drawn) h += '<button type="button" class="fn-attb" onclick="window._funAtt(\'' + x.id + '\')">🙋 أنا حاضر</button><div class="fn-atth">اضغط عند وصولك لمكان السحب — الحضور لا يؤثر على فرصتك في الفوز</div>';
+    else if (!drawn) h += '<button type="button" class="fn-attb" onclick="window._funAtt(\'' + x.id + '\')">🙋 أنا حاضر</button><div class="fn-atth">اضغط عند وصولك إلى مكان السحب</div>';
     return h;
   }
   function needAtt(){
@@ -6494,6 +6494,7 @@ window._pmFillMethods = function(sel, list){
 .fn-btn.ghost{background:rgba(255,255,255,.04);border:1px solid rgba(201,168,76,.45);color:#E2C472;font-size:13.5px;padding:11px;box-shadow:none}
 .fn-ok{margin-top:12px;padding:12px;border-radius:14px;background:rgba(0,200,100,.1);border:1px solid rgba(0,200,100,.42);color:#7ef0b0;font-weight:900;font-size:13.5px;text-align:center}
 .fn-hint{margin-top:8px;font-size:12px;color:rgba(237,224,196,.7);line-height:1.8;text-align:center}.fn-hint b{color:#F0D78C}
+.fn-mode small{display:block;margin-top:3px;font-size:11px;font-weight:700;color:rgba(46,204,113,.8)}
 .fn-attc{position:relative;display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
 .fn-attc .t{padding:10px 8px;border-radius:14px;text-align:center;background:rgba(46,204,113,.08);border:1px solid rgba(46,204,113,.32)}
 .fn-attc .t small{display:block;font-size:10.5px;font-weight:800;color:rgba(255,255,255,.6)}.fn-attc .t b{display:block;font-size:22px;font-weight:900;color:#2ECC71;line-height:1.35}
