@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- build r60 · pe-portal -->
+<!-- build r61 · pe-portal -->
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8">
@@ -424,7 +424,7 @@ document.addEventListener('input', function(e){
 .vf-h i{font-style:normal;font-size:11px;font-weight:800;color:#111;background:#FF9F43;padding:3px 10px;border-radius:20px}
 .vf-c{padding:12px;border-radius:14px;border:1px solid rgba(201,168,76,.25);background:rgba(201,168,76,.05);margin-bottom:10px}
 .vf-c.pend{border-color:rgba(255,159,67,.5);background:rgba(255,159,67,.07)}.vf-c.ok{border-color:rgba(46,204,113,.4);background:rgba(46,204,113,.06)}
-.vf-t{font-size:14.5px;font-weight:900;color:#fff}.vf-p{font-size:12.5px;color:#E2C472;margin-top:4px;font-weight:700}
+.vf-t{font-size:14.5px;font-weight:900;color:#fff}.vf-tb{display:inline-block;padding:1px 9px;border-radius:20px;font-size:10.5px;font-weight:900;color:#d9ccff;background:rgba(167,139,250,.16);border:1px solid rgba(167,139,250,.5);vertical-align:middle}.vf-p{font-size:12.5px;color:#E2C472;margin-top:4px;font-weight:700}
 .vf-w{margin-top:10px;padding:10px;border-radius:12px;background:rgba(0,0,0,.3)}.vf-w small{display:block;font-size:10.5px;color:rgba(255,255,255,.55);font-weight:700}
 .vf-wr{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:4px;flex-wrap:wrap}.vf-wr b{font-size:15px;color:#fff}.vf-wr span{font-family:monospace;font-size:16px;font-weight:900;color:#E2C472}
 .vf-w em{display:block;font-style:normal;font-size:10.5px;color:rgba(255,255,255,.4);margin-top:3px}
@@ -1657,7 +1657,7 @@ function _vFunRender(){
   var h = '<div class="vf-h"><span>🎉 مسابقات برعايتك</span>' + (pend ? '<i>' + pend + ' جائزة بانتظار التسليم</i>' : '') + '</div>';
   arr.forEach(function(x){
     var c = x.c || {}, w = x.w, t = c.title || (w && w.title) || '', pr = c.prize || (w && w.prize) || '';
-    h += '<div class="vf-c' + (w ? (w.dlv ? ' ok' : ' pend') : '') + '"><div class="vf-t">🎡 ' + _vfE(t) + '</div>' + (pr ? '<div class="vf-p">🎁 ' + _vfE(pr) + '</div>' : '');
+    h += '<div class="vf-c' + (w ? (w.dlv ? ' ok' : ' pend') : '') + '"><div class="vf-t">🎡 ' + _vfE(t) + (c.test ? ' <span class="vf-tb">🧪 تجريبية</span>' : '') + '</div>' + (pr ? '<div class="vf-p">🎁 ' + _vfE(pr) + '</div>' : '');
     if (w) {
       h += '<div class="vf-w"><small>🏆 الفائز — طابق رقم العضوية مع «بطاقتي» عند الاستلام</small><div class="vf-wr"><b>' + _vfE(w.name) + '</b><span dir="ltr">' + _vfE(w.pid) + '</span></div><em>' + _vfE(_vfDate(_vfMs(w.at))) + '</em></div>'
         + (w.dlv ? '<div class="vf-ok">✅ تم تسليم الجائزة' + (w.dlvAt ? ' — ' + _vfE(_vfDate(_vfMs(w.dlvAt))) : '') + '</div>'

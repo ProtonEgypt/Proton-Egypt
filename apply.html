@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- build r60 · pe-portal -->
+<!-- build r61 · pe-portal -->
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8">
@@ -6246,7 +6246,10 @@ window._pmFillMethods = function(sel, list){
   window._fnWheelSvg = wheelSvg; window._fnSpinTo = spinTo;
 
   function featOn(kind){ return kind === 'event' ? !!F.feat.funEvents : !!F.feat.funContests; }
-  function visible(){ return F.items.filter(function(x){ return x.active === true && featOn(x.kind); }); }
+  // r61: المسابقة التجريبية تظهر لحسابات التجربة فقط (حتى لو القسم متوقف)
+  function myPid(){ var m = window._memberSession; return String((m && m.id) || '').toUpperCase(); }
+  function isTester(){ return (F.feat.testers || []).indexOf(myPid()) >= 0; }
+  function visible(){ return F.items.filter(function(x){ return x.active === true && (x.test ? (x.testers || []).indexOf(myPid()) >= 0 : featOn(x.kind)); }); }
   function seenKey(){ var m = window._memberSession; return 'pe_fun_seen_' + ((m && m.docId) || ''); }
   function seen(){ try { return JSON.parse(localStorage.getItem(seenKey()) || '[]'); } catch(e) { return []; } }
   function markSeen(){ try { localStorage.setItem(seenKey(), JSON.stringify(visible().map(function(x){ return x.id + ':' + (x.openedAt || 0); }))); } catch(e) {} }
@@ -6266,7 +6269,7 @@ window._pmFillMethods = function(sel, list){
   window._funInit = async function(){
     var btn = $('mdash-tab-fun-btn'); if (!btn || !window._funApi) return;
     try { F.feat = await window._funApi.features(); } catch(e) { F.feat = {}; }
-    var on = !!(F.feat.funEvents || F.feat.funContests);
+    var on = !!(F.feat.funEvents || F.feat.funContests || isTester());
     btn.style.display = on ? '' : 'none';
     try { window._mdashFix && window._mdashFix(); } catch(e) {}
     if (!on || !window._memberSession) { F.items = []; banner(); return; }
@@ -6333,7 +6336,8 @@ window._pmFillMethods = function(sel, list){
     var names = dr && Array.isArray(dr.names) && dr.names.length ? dr.names : ['🍀','🎁','⭐','🏆','🍀','🎁','⭐','🏆'];
     var chip = dr ? '<span class="fn-chip gold">🏆 تم السحب</span>' : all ? '<span class="fn-chip blue">👥 سحب جماعي</span>' : reg ? '<span class="fn-chip green">✓ أنت مشترك</span>' : '<span class="fn-chip gold">● المشاركة مفتوحة</span>';
     var h = '<div class="fn-card fn-ct">'
-      + '<div class="fn-top"><span class="fn-kind">🎡 مسابقة</span>' + chip + '</div>'
+      + '<div class="fn-top"><span class="fn-kind">🎡 مسابقة' + (x.test ? ' <span class="fn-tb">🧪 تجريبية</span>' : '') + '</span>' + chip + '</div>'
+      + (x.test ? '<div class="fn-tsn">🧪 مسابقة تجريبية — تظهر لحسابات التجربة فقط</div>' : '')
       + '<div class="fn-ttl">' + E(x.title) + '</div>' + (x.desc ? '<div class="fn-desc">' + E(x.desc).replace(/\n/g, '<br>') + '</div>' : '')
       + (x.prize ? '<div class="fn-prize"><span>🎁</span><div><small>الجائزة</small><b>' + E(x.prize) + '</b></div></div>' : '')
       + '<div class="fn-spn">🤝 ' + (x.prize ? 'الجائزة مقدمة من' : 'برعاية') + ' <b>' + E(spName(x)) + '</b></div>'
@@ -6409,9 +6413,10 @@ window._pmFillMethods = function(sel, list){
     var r = $('fun-root'); if (!r) return;
     needWk(); needAtt();
     var vs = visible(), ev = vs.filter(function(x){ return x.kind === 'event'; }), ct = vs.filter(function(x){ return x.kind === 'contest'; });
-    if (!F.feat.funEvents && F.view === 'events') F.view = 'contests';
-    if (!F.feat.funContests && F.view === 'contests') F.view = 'events';
-    var tabs = (F.feat.funEvents && F.feat.funContests) ? '<div class="fn-seg"><button type="button" class="' + (F.view === 'events' ? 'on' : '') + '" onclick="window._funView(\'events\')">🎪 الفعاليات' + (ev.length ? ' <i>' + ev.length + '</i>' : '') + '</button><button type="button" class="' + (F.view === 'contests' ? 'on' : '') + '" onclick="window._funView(\'contests\')">🎡 المسابقات' + (ct.length ? ' <i>' + ct.length + '</i>' : '') + '</button></div>' : '';
+    var evOn = !!F.feat.funEvents || ev.some(function(x){ return x.test; }), ctOn = !!F.feat.funContests || ct.some(function(x){ return x.test; });
+    if (!evOn && F.view === 'events') F.view = 'contests';
+    if (!ctOn && F.view === 'contests') F.view = 'events';
+    var tabs = (evOn && ctOn) ? '<div class="fn-seg"><button type="button" class="' + (F.view === 'events' ? 'on' : '') + '" onclick="window._funView(\'events\')">🎪 الفعاليات' + (ev.length ? ' <i>' + ev.length + '</i>' : '') + '</button><button type="button" class="' + (F.view === 'contests' ? 'on' : '') + '" onclick="window._funView(\'contests\')">🎡 المسابقات' + (ct.length ? ' <i>' + ct.length + '</i>' : '') + '</button></div>' : '';
     var list = F.view === 'events' ? ev : ct;
     var body = list.length ? list.map(F.view === 'events' ? evCard : ctCard).join('')
       : '<div class="fn-empty"><div style="font-size:44px">' + (F.view === 'events' ? '🎪' : '🎡') + '</div><b>' + (F.view === 'events' ? 'لا توجد فعاليات حالياً' : 'لا توجد مسابقات حالياً') + '</b><small>سيظهر لك إشعار أعلى الصفحة فور فتح ' + (F.view === 'events' ? 'فعالية جديدة' : 'مسابقة جديدة') + '</small></div>';
@@ -6503,6 +6508,8 @@ window._pmFillMethods = function(sel, list){
 .fn-attb{display:block;width:100%;margin-top:10px;padding:13px;border-radius:14px;border:1.5px solid rgba(46,204,113,.55);background:rgba(46,204,113,.08);color:#7ee2a8;font-family:inherit;font-size:15px;font-weight:900;cursor:pointer}
 .fn-attb.on{background:linear-gradient(135deg,#2ECC71,#1fa35a);border-color:#2ECC71;color:#fff;box-shadow:0 0 18px rgba(46,204,113,.45);cursor:default}
 .fn-atth{font-size:10.5px;color:rgba(255,255,255,.45);text-align:center;margin-top:5px}
+.fn-tb{display:inline-block;margin-inline-start:4px;padding:1px 9px;border-radius:20px;font-size:10.5px;font-weight:900;color:#d9ccff;background:rgba(167,139,250,.16);border:1px solid rgba(167,139,250,.5)}
+.fn-tsn{margin:6px 0 2px;padding:7px 10px;border-radius:10px;font-size:11.5px;font-weight:800;color:#d9ccff;background:rgba(167,139,250,.08);border:1px dashed rgba(167,139,250,.45);text-align:center}
 .fn-spn{margin-top:8px;font-size:12.5px;color:rgba(237,224,196,.75);font-weight:700}.fn-spn b{color:#F0D78C}
 .fn-mywin{margin:12px 0 6px;padding:16px 14px;border-radius:18px;text-align:center;background:linear-gradient(160deg,rgba(46,204,113,.18),rgba(201,168,76,.14));border:1.5px solid rgba(46,204,113,.55);box-shadow:0 0 30px rgba(46,204,113,.18)}
 .fn-mw-t{font-size:20px;font-weight:900;color:#fff}.fn-mw-s{margin-top:6px;font-size:13.5px;line-height:1.8;color:rgba(255,255,255,.85)}.fn-mw-s b{color:#F0D78C}
