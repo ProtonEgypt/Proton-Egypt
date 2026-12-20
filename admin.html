@@ -2212,7 +2212,8 @@ function renderMembersTable() {
     return window._fMatch(F.q, [m.id, m.name, m.model, m.year, m.plate, m.email], [m.phone], !adm);
   });
   window._fSortBtn('mem');
-  const members = window._fSortList('mem', list).slice(0, F.lim);
+  const _mSorted = window._fSortList('mem', list); window._selSet('mem', _mSorted.map(function(m){ return m.docId; }));
+  const members = _mSorted.slice(0, F.lim);
   window._fUI('mem', cnt, list.length, all.length);
   const _mOn = function(f, id){ return f + "('" + jsq(id) + "')"; };
   document.getElementById('all-members-table').innerHTML = (members.length === 0
@@ -2233,6 +2234,7 @@ function renderMembersTable() {
         return _pcCard({ docId: m.docId, cb: adm ? 'member-cb' : '', name: m.name, id: m.id, status: m.status, stLbl: t(m.status) || m.status,
           open: _mOn('viewMemberDetails', m.docId), meta: meta, badge: window._subBadge(m), flags: flags, acts: acts });
       }).join('')) + _pcMore('mem', list.length - members.length);
+  window._selAfterRender('mem');
   try { window._bkCount(); } catch(_c) {}
 }
 
@@ -2268,7 +2270,8 @@ function renderActiveVendors() {
     return window._fMatch(F.q, [v.id, v.storeName, v.manager, v.category, v.location], [v.phone], !adm);
   });
   window._fSortBtn('ven');
-  const allVendors = window._fSortList('ven', list).slice(0, F.lim);
+  const _vSorted = window._fSortList('ven', list); window._selSet('ven', _vSorted.map(function(v){ return v.docId; }));
+  const allVendors = _vSorted.slice(0, F.lim);
   window._fUI('ven', cnt, list.length, all.length);
   const _vOn = function(f, id){ return f + "('" + jsq(id) + "')"; };
   document.getElementById('all-vendors-table').innerHTML = (allVendors.length === 0
@@ -2289,6 +2292,7 @@ function renderActiveVendors() {
         return _pcCard({ docId: v.docId, cb: adm ? 'vendor-cb' : '', name: v.storeName, name2: v.manager, id: v.id, status: v.status, stLbl: pend ? 'طلب جديد' : (t(v.status) || v.status),
           avatarIc: 'store', open: _vOn(pend ? 'viewVendorRequest' : 'viewVendorDetails', v.docId), meta: meta, badge: pend ? '' : window._subBadge(v), acts: acts });
       }).join('')) + _pcMore('ven', list.length - allVendors.length);
+  window._selAfterRender('ven');
   try { window._bkCount(); } catch(_c) {}
 }
 
@@ -3115,26 +3119,25 @@ window.rejectMember = rejectMember;
 // ── تجميد عضو جماعي ─────────────────────────────────────────
 window.bulkFreeze = async function() {
   const sel = getSelected(); if(!sel.length){ showToast(t('selectOne'),'error'); return; }
+  if(!(await window._peConfirm('تبديل حالة ' + sel.length + ' عضو: النشط يُجمَّد والمجمَّد يُفعَّل.\n(الطلبات المعلقة والمحظورون لا يتأثرون)', {tone:'info',icon:'snow',title:'تجميد / تفعيل المحددين',ok:'تنفيذ على ' + sel.length}))) return;
   showLoading(true);
   for(const docId of sel){
     const m = window._members.find(x=>x.docId===docId); if(!m || m.status==='banned' || m.status==='pending') continue;
     await _fsPatch('members',docId,{ status: m.status==='frozen'?'active':'frozen' });
   }
-  showToast('✅ تم التحديث','success'); await loadAll(); showLoading(false);
+  window._selClear('mem'); showToast('✅ تم التحديث','success'); await loadAll(); showLoading(false);
 };
 
 // ── حذف جماعي ───────────────────────────────────────────────
 window.bulkDelete = async function() {
   const sel = getSelected(); if(!sel.length){ showToast(t('selectOne'),'error'); return; }
-  if(!(await window._peConfirm(t('confirmDelete')+' ('+sel.length+')', {tone:'danger',title:'حذف الأعضاء المحددين',ok:'حذف نهائي'}))) return;
+  if(!(await window._peConfirm('حذف ' + sel.length + ' عضو نهائياً مع بياناتهم.\nلا يمكن التراجع عن هذه العملية.', {tone:'danger',title:'حذف الأعضاء المحددين',ok:'حذف ' + sel.length + ' نهائياً'}))) return;
   showLoading(true);
   for(const docId of sel) { await _plateFree(window._members.find(x=>x.docId===docId)); await _fsDelete('members',docId); }
-  showToast('🗑️ تم الحذف','success'); await loadAll(); showLoading(false);
+  window._selClear('mem'); showToast('🗑️ تم الحذف','success'); await loadAll(); showLoading(false);
 };
 
-function getSelected() {
-  return Array.from(document.querySelectorAll('.member-cb:checked')).map(cb=>cb.dataset.id);
-}
+function getSelected() { return window._selIds('mem'); }
 
 // ── تفاصيل عضو ──────────────────────────────────────────────
 window.viewMemberDetails = function(docId) {
@@ -5015,7 +5018,7 @@ window._peLazy = function(name){
   window.__peLz = window.__peLz || {};
   if (window['__peLazy_' + name]) return Promise.resolve();
   if (window.__peLz[name]) return window.__peLz[name];
-  const VER = 'r70';
+  const VER = 'r71';
   const base = (function(){
     try { if (window.parent && window.parent !== window) { const h = window.parent.location.href; if (/^https?:/.test(h)) return h.split('#')[0].split('?')[0].replace(/[^\/]*$/, ''); } } catch(e) {}
     const h = location.href; return /^https?:/.test(h) ? h.split('#')[0].split('?')[0].replace(/[^\/]*$/, '') : 'https://protonegypt.github.io/Proton-Egypt/';
@@ -5329,19 +5332,20 @@ window.resetMemberPassword = async function(docId) {
 window.bulkFreezeVendors = async function() {
   const sel = getSelectedVendors();
   if(!sel.length){ showToast('اختر تاجراً واحداً على الأقل','error'); return; }
+  if(!(await window._peConfirm('تبديل حالة ' + sel.length + ' تاجر: النشط يُجمَّد والمجمَّد يُفعَّل.\n(المحظورون لا يتأثرون)', {tone:'info',icon:'snow',title:'تجميد / تفعيل المحددين',ok:'تنفيذ على ' + sel.length}))) return;
   showLoading(true);
   for(const docId of sel){
     const v = window._vendors.find(x=>x.docId===docId); if(!v || v.status==='banned') continue;
     await _fsPatch('vendors',docId,{ status: v.status==='frozen'?'active':'frozen' });
   }
-  showToast('✅ تم التحديث','success'); await loadAll(); showLoading(false);
+  window._selClear('ven'); showToast('✅ تم التحديث','success'); await loadAll(); showLoading(false);
 };
 
 // ── VENDOR: حذف جماعي ───────────────────────────────────────
 window.bulkDeleteVendors = async function() {
   const sel = getSelectedVendors();
   if(!sel.length){ showToast('اختر تاجراً واحداً على الأقل','error'); return; }
-  if(!(await window._peConfirm('هل أنت متأكد من الحذف النهائي لـ ('+sel.length+') تاجر؟', {tone:'danger',title:'حذف التجار المحددين',ok:'حذف نهائي'}))) return;
+  if(!(await window._peConfirm('حذف ' + sel.length + ' تاجر نهائياً مع عروضهم.\nلا يمكن التراجع عن هذه العملية.', {tone:'danger',title:'حذف التجار المحددين',ok:'حذف ' + sel.length + ' نهائياً'}))) return;
   showLoading(true);
   for(const docId of sel) {
     const v = window._vendors.find(x=>x.docId===docId);
@@ -5349,19 +5353,12 @@ window.bulkDeleteVendors = async function() {
     await _vReqClean(docId);
     await _fsDelete('vendors',docId);
   }
-  showToast('🗑️ تم الحذف النهائي','success'); await loadAll(); showLoading(false);
+  window._selClear('ven'); showToast('🗑️ تم الحذف النهائي','success'); await loadAll(); showLoading(false);
 };
 
-function getSelectedVendors() {
-  return Array.from(document.querySelectorAll('.vendor-cb:checked')).map(cb=>cb.dataset.id);
-}
+function getSelectedVendors() { return window._selIds('ven'); }
 
-window.toggleSelectAllVendors = function() {
-  const cbs = document.querySelectorAll('.vendor-cb');
-  const all = Array.from(cbs).every(cb=>cb.checked);
-  cbs.forEach(cb=>cb.checked=!all);
-  try { window._bkCount(); } catch(_c) {}
-};
+window.toggleSelectAllVendors = function() { window._selToggle('ven'); };
 
 // ── تفاصيل تاجر ─────────────────────────────────────────────
 window.viewVendorDetails = function(docId) {
@@ -6720,16 +6717,40 @@ textarea.pl-pay{min-height:90px}
     var x = row.querySelector('.fbar-sort'); if (!x) { x = document.createElement('button'); x.type = 'button'; x.className = 'fbar-sort'; x.onclick = function(){ window._fSortToggle(k); }; row.insertBefore(x, row.firstChild); }
     var n = window._fSortDir(k) === 'new'; x.innerHTML = (window._ui ? window._ui.ic(n ? 'sortDown' : 'sortUp', 16) : '') + '<span>' + (n ? 'الأحدث أولاً' : 'الأقدم أولاً') + '</span>'; x.title = 'تغيير الترتيب حسب تاريخ التسجيل'; setTimeout(function(){ try { window._bkCount(); } catch(e) {} }, 0);
   };
+
+  // r71: «تحديد كل النتائج» بأسلوب Gmail — الضغطة الأولى تحدد الظاهرين، ثم شريط يتيح تحديد كل نتائج البحث/الفلتر (حتى غير المحمّلة على الشاشة)
+  window._SEL = window._SEL || { mem: { all: false, ids: [] }, ven: { all: false, ids: [] } };
+  window._fLast = window._fLast || { mem: [], ven: [] };
+  var CB = { mem: '.member-cb', ven: '.vendor-cb' };
+  window._selSet = function(k, ids){ window._fLast[k] = ids || []; var S = window._SEL[k]; if (S.all) { var a = S.ids.join('|'), b = window._fLast[k].join('|'); if (a !== b) { S.all = false; S.ids = []; } } };
+  window._selAfterRender = function(k){ if (window._SEL[k].all) document.querySelectorAll(CB[k]).forEach(function(c){ c.checked = true; }); };
+  window._selIds = function(k){ var S = window._SEL[k]; return S.all ? S.ids.slice() : Array.prototype.map.call(document.querySelectorAll(CB[k] + ':checked'), function(c){ return c.dataset.id; }); };
+  window._selAllResults = function(k){ var S = window._SEL[k]; S.all = true; S.ids = window._fLast[k].slice(); document.querySelectorAll(CB[k]).forEach(function(c){ c.checked = true; }); window._bkCount(); };
+  window._selClear = function(k){ var S = window._SEL[k]; S.all = false; S.ids = []; document.querySelectorAll(CB[k]).forEach(function(c){ c.checked = false; }); window._bkCount(); };
+  window._selToggle = function(k){
+    var cbs = Array.prototype.slice.call(document.querySelectorAll(CB[k]));
+    if (window._SEL[k].all || (cbs.length && cbs.every(function(c){ return c.checked; }))) { window._selClear(k); return; }
+    cbs.forEach(function(c){ c.checked = true; }); window._bkCount();
+  };
   // عدد المحدد في الإجراءات الجماعية
   window._bkCount = function(){
     [['mem', '.member-cb', 'عضو'], ['ven', '.vendor-cb', 'تاجر']].forEach(function(z){
       var el = document.getElementById('bk-' + z[0] + '-n'); if (!el) return;
-      var n = document.querySelectorAll(z[1] + ':checked').length;
-      el.textContent = n ? 'محدد: ' + n : 'لم يتم تحديد أي ' + z[2]; el.classList.toggle('on', !!n);
+      var k = z[0], S = window._SEL[k], tot = (window._fLast[k] || []).length;
+      var cbs = document.querySelectorAll(z[1]), vis = cbs.length, n = S.all ? S.ids.length : document.querySelectorAll(z[1] + ':checked').length;
+      el.textContent = n ? 'محدد: ' + n + (S.all ? ' (الكل)' : '') : 'لم يتم تحديد أي ' + z[2]; el.classList.toggle('on', !!n);
+      // شريط «تحديد كل النتائج»
+      var bk = document.getElementById('bk-' + k), bar = document.getElementById('bk-' + k + '-all');
+      if (bk && !bar) { bar = document.createElement('div'); bar.id = 'bk-' + k + '-all'; bar.className = 'bk-all'; var h = bk.querySelector('.bk-h'); h.parentNode.insertBefore(bar, h.nextSibling); }
+      if (!bar) return;
+      var ic = window._ui ? window._ui.ic('info', 16) : '';
+      if (S.all) { bar.innerHTML = '<span>' + ic + '<i>تم تحديد كل النتائج: ' + n + (n > vis ? ' (منها ' + (n - vis) + ' غير ظاهرين)' : '') + '</i></span><button type="button" onclick="window._selClear(\'' + k + '\')">إلغاء التحديد</button>'; bar.style.display = 'flex'; }
+      else if (vis && n === vis && tot > vis) { bar.innerHTML = '<span>' + ic + '<i>تم تحديد ' + vis + ' الظاهرين فقط</i></span><button type="button" onclick="window._selAllResults(\'' + k + '\')">تحديد كل الـ ' + tot + '</button>'; bar.style.display = 'flex'; }
+      else { bar.innerHTML = ''; bar.style.display = 'none'; }
     });
     document.querySelectorAll('.pc').forEach(function(c){ var i = c.querySelector('.member-cb,.vendor-cb'); c.classList.toggle('sel', !!(i && i.checked)); });
   };
-  document.addEventListener('change', function(e){ var t = e.target; if (t && t.classList && (t.classList.contains('member-cb') || t.classList.contains('vendor-cb'))) window._bkCount(); });
+  document.addEventListener('change', function(e){ var t = e.target; if (t && t.classList && (t.classList.contains('member-cb') || t.classList.contains('vendor-cb'))) { var k = t.classList.contains('member-cb') ? 'mem' : 'ven'; if (!t.checked && window._SEL[k].all) { window._SEL[k].all = false; window._SEL[k].ids = []; } window._bkCount(); } });
   window._fMoreRow = function(k, cols, left){ return left > 0 ? '<tr class="fbar-more"><td colspan="' + cols + '"><button type="button" onclick="window._fMore(\'' + k + '\')">⬇️ عرض المزيد (' + left + ' متبقٍ)</button></td></tr>' : ''; };
   // ── فلتر على القائمة بعد رسمها (للقوائم الأخرى) — يُعاد تطبيقه تلقائياً عند كل تحديث ──
   // العناصر = الأبناء المباشرون للقائمة، أو محدِّد صريح بالصيغة 'id|selector'
@@ -6975,6 +6996,9 @@ textarea.pl-pay{min-height:90px}
 .pc-f{flex-wrap:wrap}.pc-f>span{flex:1 1 150px;display:flex;align-items:center;gap:7px;min-width:0}
 @container pc (max-width:330px){.pc-av{width:38px;height:38px;border-radius:12px;font-size:16px}.pc-id{letter-spacing:.6px;font-size:13px}.pc-h{gap:8px}}
 @container pc (max-width:270px){.pc-av{display:none}}
+.bk-all{display:none;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin:0 0 10px;padding:9px 12px;border-radius:14px;background:rgba(100,180,255,.08);border:1px solid rgba(100,180,255,.25);font-size:12.5px;font-weight:700;color:#cfe6ff;line-height:1.6}
+.bk-all span{display:flex;align-items:center;gap:7px;flex:1 1 160px}.bk-all .pe-ic{color:#64B4FF}.bk-all i{font-style:normal;flex:1;min-width:0}
+.bk-all button{flex:0 0 auto;padding:6px 14px;border-radius:11px;border:0;background:#64B4FF;color:#06121f;font-family:'Cairo',sans-serif;font-size:12.5px;font-weight:800;cursor:pointer}
 .pc-r{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin-top:3px}
 .pc-f button{flex:0 0 auto;padding:6px 12px;border-radius:11px;border:0;font-family:'Cairo',sans-serif;font-size:12px;font-weight:800;cursor:pointer;background:#f5a623;color:#1a1204}
 .pc-f.red button{background:#ff6b6b;color:#fff}
@@ -7224,7 +7248,7 @@ textarea.pl-pay{min-height:90px}
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r70 · 2026-12-20</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r71 · 2026-12-20</div>
         </div>
 
         <div class="dv-sec">
@@ -8767,12 +8791,7 @@ function resetForm(){
   document.getElementById('upload-preview').style.display='none';
   window._licenseBase64='';
 }
-function toggleSelectAll(){
-  const cbs=document.querySelectorAll('.member-cb');
-  const all=Array.from(cbs).every(cb=>cb.checked);
-  cbs.forEach(cb=>cb.checked=!all);
-  try { window._bkCount(); } catch(_c) {}
-}
+function toggleSelectAll(){ window._selToggle('mem'); }
 
 // ══════════════════════════════════════════════════════════════
 // STATISTICS PAGE
