@@ -1189,3 +1189,15 @@ Owner decision: all current data is TEST data, so new limits apply strictly (old
 **Status:** PUBLISHED 2026-12-20 (owner said «نشر» at 14:47 Cairo; main fast-forwarded to r67-pending).
 - Owner: some members could think BOTH photos are required. apply.html only: section head «إثبات ملكية السيارة * صورة واحدة فقط»; new blue line `.pk-lead` above the switch: «📌 اختر طريقة واحدة فقط لإثبات ملكية سيارتك، وتكفي صورة واحدة: إما صورة رخصة السيارة، أو صورة أمامية للسيارة يظهر بها رقم اللوحة بوضوح.»; an «أو» circle (`.pk-or`) between the two buttons (`.pk-seg` grid 1fr auto 1fr). No logic change.
 - Versions: apply r67, `_REMOTE.apply` 'r67', app-ver r67. admin stays r66, vendor r65. No rules change. Tests: t_reg.py 6/6 + screenshots.
+
+---
+## r68 (2026-12-20) — تقليل القراءات (تقرير الاستهلاك)
+**Status:** branch `r68-pending` — NOT published until the user says «نشر».
+- Owner shared Firestore Usage (24 h, Dec 19–20): reads 13K / 50K (26 %), writes 282, deletes 18; peaks = admin opens. Query Insights top readers: members 1,728 (15 loads × ~115), plate_index 1,496, phone_index 1,038, card_tokens 1,020, activity_log 903 (3 × 301). Cause: the r47 sync mirror (`window._syncMirror`) and the plate-sync throttle lived only in page memory, so every fresh app open re-read public_cards + request_status + phone_index + card_tokens and plate_index in full. Projection: ~500 members at the same open rate ≈ 55K reads/day (> Spark).
+- `window._peHash(str)` (cyrb53 + length) — short fingerprint for localStorage.
+- `_syncPublicData(report)`: after the in-memory check, if there is no mirror and `localStorage pe_sync_sig` == hash(members signature) and `pe_sync_at` < 24 h → `{skipped:true, cached:true}` (0 reads). Success stores sig+time; errors remove the sig; factory reset and backup restore clear `pe_sync_sig` and `pe_plate_sig`. Report/forced runs never skip.
+- `_plateSync(force)`: duplicates (`_plateDups` + banner) are now computed from the loaded members first (no reads); the full plate_index read + repair runs only when the plate signature (`pe_plate_sig`: keys → docIds) changed or 24 h passed (`pe_plate_sync`), or from the «🔒 مزامنة اللوحات» button (force).
+- `loadSecurityReport`: last 100 log entries via `_fsLogPage(null, 100)` instead of the whole activity_log.
+- Not changed: members/vendors/offers full load (needed for the dashboard; 30-min partial-refresh logic from r62 untouched).
+- Versions: admin r68 (stamp, `_peLazy` VER, admin-market.js marker), `_REMOTE.admin` 'r68', app-ver r68. apply r67, vendor r65. No rules change.
+- Tests: /tmp/t65/t_sync.js 12/12 (plate: first read, reopen no read, change → read, cached dups kept, 24 h → read, button → read; public sync: first run stores sig, reopen same members → 0 reads, member change → runs + writes card, forced never skipped, 24 h → runs). Syntax check 0 errors.

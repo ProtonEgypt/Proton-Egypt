@@ -1195,7 +1195,7 @@ async function executeFactoryReset() {
   msg.textContent = (failed ? '⚠️ اكتمل مع ' + failed + ' خطأ — أعد المحاولة لحذف المتبقي\n' : '✅ تم الريسيت الكامل — حُذف ' + total + ' مستند\n') + log.join('\n');
   setTimeout(() => {
     if (!failed) closeModal('factory-reset-modal');
-    try { window._syncMirror = null; } catch(_m) {}
+    try { window._syncMirror = null; localStorage.removeItem('pe_sync_sig'); localStorage.removeItem('pe_plate_sig'); } catch(_m) {}
     showToast(failed ? '⚠️ الريسيت اكتمل جزئياً — راجع التفاصيل' : '✅ تم إعادة ضبط المصنع بنجاح', failed ? 'error' : 'success');
     loadAll('full');
   }, failed ? 400 : 2500);
@@ -1314,7 +1314,7 @@ window.doRestoreBackup = async function(event) {
     showLoading(false);
     try { await logActivity('استعادة نسخة احتياطية', 'restore', restored + ' جديد — ' + skipped + ' موجود — ' + failedN + ' فشل'); } catch(_l) {}
     showToast((failedN ? '⚠️ ' : '✅ ') + 'تمت الاستعادة: ' + restored + ' مستند جديد، ' + skipped + ' موجود مسبقاً' + (failedN ? '، تعذّر ' + failedN : ''), failedN ? 'error' : 'success');
-    window._syncMirror = null; loadAll('full');
+    window._syncMirror = null; try { localStorage.removeItem('pe_sync_sig'); localStorage.removeItem('pe_plate_sig'); } catch(_m) {} loadAll('full');
   } catch(e) {
     showLoading(false);
     showToast('❌ خطأ في الاستعادة: ' + e.message, 'error');
@@ -1567,6 +1567,9 @@ async function _fsAuthHeaders(){ await _ensureToken(); const ac=await _getAcHead
     // r47: بصمة بيانات الأعضاء التي تُبنى منها النسخ العامة — إن لم يتغيّر شيء منذ آخر مزامنة ناجحة فلا قراءة ولا كتابة
     const _sig = (window._members || []).map(function(m){ return [m.docId, m.id, m.status, m.name, m.model, m.year, m.plate, m.date, m.plan, m.founder, (window._tsDate && window._tsDate(m.subEnd) ? window._tsDate(m.subEnd).getTime() : ''), m.banReason, m.qrToken, m.reqRef, m.phone, m.createdAt].map(function(x){ return x == null ? '' : String(x); }).join('\u0001'); }).sort().join('\u0002');
     if (!report && window._syncMirror && window._syncSig === _sig && (Date.now() - window._syncMirror.at) < 6 * 3600 * 1000) return { skipped: true };
+    // r68: البصمة محفوظة على الجهاز أيضاً — فتح التطبيق من جديد لا يعيد قراءة النسخ العامة كاملة ما دامت بيانات الأعضاء لم تتغيّر (حتى 24 ساعة)
+    const _sigH = window._peHash(_sig);
+    if (!report && !window._syncMirror) { try { if (localStorage.getItem('pe_sync_sig') === _sigH && Date.now() - (+localStorage.getItem('pe_sync_at') || 0) < 24 * 3600 * 1000) { window._syncSig = _sig; return { skipped: true, cached: true }; } } catch(_ls) {} }
     _syncRunning = true;
     const st = { cards:0, cardsDel:0, reqs:0, phones:0, phonesDel:0, errors:0 };
     try {
@@ -1642,8 +1645,8 @@ async function _fsAuthHeaders(){ await _ensureToken(); const ac=await _getAcHead
       for (const k of Object.keys(wantP)) { if(!haveP[k]) { try { await _fsSet('phone_index', k, { kind:'member', at:new Date() }); haveP[k] = true; st.phones++; } catch(e){ st.errors++; } } }
       for (const k of Object.keys(haveP)) { if(!wantP[k]) { try { await _fsDelete('phone_index', k); delete haveP[k]; st.phonesDel++; } catch(e){ st.errors++; } } }
       // r37: بعد مزامنة بلا أخطاء تصبح النسخة في الذاكرة = ما على الخادم؛ أي خطأ → قراءة كاملة في المرة القادمة
-      if (st.errors) { window._syncMirror = null; window._syncSig = null; }
-      else window._syncSig = _sig;
+      if (st.errors) { window._syncMirror = null; window._syncSig = null; try { localStorage.removeItem('pe_sync_sig'); } catch(_lr) {} }
+      else { window._syncSig = _sig; try { localStorage.setItem('pe_sync_sig', _sigH); localStorage.setItem('pe_sync_at', String(Date.now())); } catch(_lw) {} }
       if (!st.errors) window._syncMirror = { at: _mirOk ? _mir.at : Date.now(),
         cards: Object.keys(cardById).map(function(k){ return cardById[k]; }),
         reqs: Object.keys(reqByRef).map(function(k){ return reqByRef[k]; }),
@@ -2917,18 +2920,24 @@ async function _plateCheckFor(plate, docId){
   return '';
 }
 // مزامنة الفهرس مع الأعضاء: إضافة الناقص، إصلاح المؤقت، حذف اليتيم، رصد المكرر
+// r68: بصمة قصيرة لنص طويل (cyrb53) — لحفظ بصمات المزامنة على الجهاز
+window._peHash = window._peHash || function(str){ str = String(str || ''); let h1 = 0xdeadbeef, h2 = 0x41c6ce57; for (let i = 0, ch; i < str.length; i++) { ch = str.charCodeAt(i); h1 = Math.imul(h1 ^ ch, 2654435761); h2 = Math.imul(h2 ^ ch, 1597334677); } h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909); h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909); return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36) + '.' + str.length; };
 window._plateSync = async function(force){
   if (window._currentRole !== 'admin') return;
-  try { if (!force) { const last = +(localStorage.getItem('pe_plate_sync') || 0); if (Date.now() - last < 6 * 3600 * 1000 && window._plateIdx) return; } } catch(e) {}
-  let rows; try { rows = await _fsGetCollection('plate_index', true); } catch(e) { return; }
-  const idx = {}; rows.forEach(r => { idx[_pkDec(r.docId)] = r; });
+  // r68: المكرر يُحسب من قائمة الأعضاء المحمّلة (بلا قراءات)، وقراءة فهرس اللوحات كاملاً فقط عند تغيّر اللوحات أو مرور 24 ساعة
   const byKey = {}, members = (window._members || []).filter(m => m && m.status !== 'rejected' && !m.plateFree);
   members.forEach(m => { const k = window._plateKey(m.plate || ''); if (k) (byKey[k] = byKey[k] || []).push(m); });
   const dups = [], ids = new Set(members.map(m => m.docId));
+  const _srt = function(l){ return l.slice().sort((a, b) => String(a.createdAt || a.date || '').localeCompare(String(b.createdAt || b.date || ''))); };
+  Object.keys(byKey).forEach(k => { if (byKey[k].length > 1) dups.push({ key: k, members: _srt(byKey[k]) }); });
+  window._plateDups = dups; _plateRenderDups();
+  const _psig = window._peHash(Object.keys(byKey).sort().map(k => k + ':' + byKey[k].map(m => m.docId).sort().join(',')).join('|'));
+  try { if (!force) { const last = +(localStorage.getItem('pe_plate_sync') || 0); if (Date.now() - last < 24 * 3600 * 1000 && localStorage.getItem('pe_plate_sig') === _psig) return; } } catch(e) {}
+  let rows; try { rows = await _fsGetCollection('plate_index', true); } catch(e) { return; }
+  const idx = {}; rows.forEach(r => { idx[_pkDec(r.docId)] = r; });
   let added = 0, fixed = 0, removed = 0;
   for (const k of Object.keys(byKey)) {
-    const list = byKey[k].slice().sort((a, b) => String(a.createdAt || a.date || '').localeCompare(String(b.createdAt || b.date || '')));
-    if (list.length > 1) dups.push({ key: k, members: list });
+    const list = _srt(byKey[k]);
     const cur = idx[k];
     if (cur && cur.mdoc && list.some(m => m.docId === cur.mdoc)) continue;
     try { await _plateHold(k, list[0].docId); if (cur) fixed++; else added++; idx[k] = { mdoc: list[0].docId }; } catch(e) {}
@@ -2941,7 +2950,7 @@ window._plateSync = async function(force){
   }
   window._plateIdx = {}; Object.keys(idx).forEach(k => { window._plateIdx[k] = { mdoc: idx[k].mdoc || '' }; });
   window._plateDups = dups;
-  try { localStorage.setItem('pe_plate_sync', String(Date.now())); } catch(e) {}
+  try { localStorage.setItem('pe_plate_sync', String(Date.now())); localStorage.setItem('pe_plate_sig', _psig); } catch(e) {}
   _plateRenderDups();
   if (force) showToast('✅ تمت مزامنة اللوحات — مضافة ' + added + ' · مصححة ' + fixed + ' · محذوفة ' + removed + (dups.length ? ' · مكررة ' + dups.length : ''), dups.length ? 'error' : 'success');
 };
@@ -4968,7 +4977,7 @@ window._peLazy = function(name){
   window.__peLz = window.__peLz || {};
   if (window['__peLazy_' + name]) return Promise.resolve();
   if (window.__peLz[name]) return window.__peLz[name];
-  const VER = 'r66';
+  const VER = 'r68';
   const base = (function(){
     try { if (window.parent && window.parent !== window) { const h = window.parent.location.href; if (/^https?:/.test(h)) return h.split('#')[0].split('?')[0].replace(/[^\/]*$/, ''); } } catch(e) {}
     const h = location.href; return /^https?:/.test(h) ? h.split('#')[0].split('?')[0].replace(/[^\/]*$/, '') : 'https://protonegypt.github.io/Proton-Egypt/';
@@ -6941,7 +6950,7 @@ textarea.pl-pay{min-height:90px}
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r66 · 2026-12-20</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r68 · 2026-12-20</div>
         </div>
 
         <div class="dv-sec">
@@ -9711,7 +9720,8 @@ window.loadSecurityReport = async function() {
 
   try {
     // جلب آخر 50 سجل نشاط
-    const _statLogs = await (window._fsGetCollection||_fsGetCollection)('activity_log');
+    // r68: آخر 100 سجل فقط (بدل قراءة السجل كاملاً) — يكفي لتقرير آخر 24 ساعة
+    let _statLogs; try { _statLogs = window._fsLogPage ? await window._fsLogPage(null, 100) : await (window._fsGetCollection||_fsGetCollection)('activity_log'); } catch(_lp) { _statLogs = await (window._fsGetCollection||_fsGetCollection)('activity_log'); }
     const logs = _statLogs;
     const failed = logs.filter(l => l.action && l.action.includes('فاشلة'));
     const edits  = logs.filter(l => l.action && l.action.includes('تعديل'));
