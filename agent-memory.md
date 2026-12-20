@@ -1261,7 +1261,7 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
 
 ---
 ## r73 (2026-12-20) — المرحلة 3: بوابة الأعضاء وبوابة التجار
-**Status:** PENDING on branch r73-pending — waiting for the owner's «نشر». No rules change.
+**Status:** PUBLISHED 2026-12-20 (owner said «نشر» at 23:10 Cairo; main fast-forwarded to r73-pending). No rules change.
 - Owner: «قم بتنفيذ المرحلة الثالثة» (member + vendor portals design review; security review continues).
 - apply.html and vendor.html now include the r70 UI kit (`<style id="pe-r73">` dialog CSS subset + `<script>` `window._ui` before `</head>`). Native dialogs converted with /home/claude/scripts/r72/dialogs.py: apply 20 (cancel order, deletion request, store cart/orders, market ads/negotiations incl. price prompt, proof-kind switch, contest unregister), vendor 4 (prize delivery, delete requests/offers). `window._proofKind` and `window._mstClearCart` became async (callers ignore return values).
 - UI kit (all three files): danger dialogs start focused on «إلغاء» and Enter does not confirm a deletion.
