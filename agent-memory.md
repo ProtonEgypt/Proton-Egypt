@@ -1226,7 +1226,7 @@ Owner decision: all current data is TEST data, so new limits apply strictly (old
 
 ---
 ## r71 (2026-12-20) — «تحديد الكل» يشمل كل النتائج (أسلوب Gmail)
-**Status:** PENDING on branch r71-pending — waiting for the owner's «نشر».
+**Status:** PUBLISHED 2026-12-20 (owner said «نشر» at 22:05 Cairo; main fast-forwarded to r71-pending).
 - Owner (screenshot, 122 members): «تحديد الكل» selected only the 100 loaded cards; the rest appear after «عرض المزيد». Agreed: Gmail-style.
 - `window._SEL = {mem|ven: {all, ids}}`, `window._fLast[k]` = full sorted+filtered docIds (set in `renderMembersTable`/`renderActiveVendors` via `window._selSet`; if the list changes — search, filter, new data — «all» mode resets automatically). `_selAfterRender(k)` re-checks visible boxes in «all» mode (also after «عرض المزيد»). `_selIds(k)` = all ids in «all» mode, else checked boxes. `_selAllResults(k)`, `_selClear(k)`, `_selToggle(k)`. `getSelected()` / `getSelectedVendors()` / `toggleSelectAll()` / `toggleSelectAllVendors()` now use them. Unchecking any card leaves «all» mode.
 - Banner `.bk-all` (`#bk-mem-all` / `#bk-ven-all`, created by `_bkCount` under `.bk-h`): «تم تحديد 100 الظاهرين فقط — [تحديد كل الـ N]» when every visible card is checked and more results exist; in «all» mode «تم تحديد كل النتائج: N (منها X غير ظاهرين) — [إلغاء التحديد]». Counter «محدد: N (الكل)».
