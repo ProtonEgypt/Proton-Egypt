@@ -1258,3 +1258,15 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
 - **Hide admin/staff emails** (`app_config/adminAuth` publicly readable). Owner deferred on 2026-12-20 after r72. Plan: email typed once per device + password; then drop 'adminAuth' from the public `app_config` read list. Risk now: medium (emails exposed → phishing / password guessing; Firebase Auth rate-limits guessing).
 - **Phase 3** of the design work: member portal (apply.html) and vendor portal (vendor.html) design review — waiting for «ابدأ المرحلة الثالثة».
 - After ~24 h from r68: compare Firestore Usage screenshot to measure read savings.
+
+---
+## r73 (2026-12-20) — المرحلة 3: بوابة الأعضاء وبوابة التجار
+**Status:** PENDING on branch r73-pending — waiting for the owner's «نشر». No rules change.
+- Owner: «قم بتنفيذ المرحلة الثالثة» (member + vendor portals design review; security review continues).
+- apply.html and vendor.html now include the r70 UI kit (`<style id="pe-r73">` dialog CSS subset + `<script>` `window._ui` before `</head>`). Native dialogs converted with /home/claude/scripts/r72/dialogs.py: apply 20 (cancel order, deletion request, store cart/orders, market ads/negotiations incl. price prompt, proof-kind switch, contest unregister), vendor 4 (prize delivery, delete requests/offers). `window._proofKind` and `window._mstClearCart` became async (callers ignore return values).
+- UI kit (all three files): danger dialogs start focused on «إلغاء» and Enter does not confirm a deletion.
+- Vendor portal: nav tabs 4 equal columns (the 4th «نسيت كلمة المرور» was alone on a 2nd row); «⚙️ إعدادات» header button gold instead of red (red kept for «خروج»).
+- Security (portals): offer card data attributes (`data-oid/vid/sname/otitle/odisc`) now `esc()` — before only `"` was stripped (single quotes / `&` passed; `discount` was not sanitized at all). Scan of template/concat HTML in both portals otherwise clean (titles/bodies of notifications rendered via textContent/esc).
+- Logged-in dashboards could not be rendered in the stub harness (member waits for `_authReady`); visual review limited to the public screens + vendor dashboard header.
+- Versions: apply r73, vendor r73 (build comments), admin r73 (dialog focus change), `_REMOTE.admin/apply/vendor` 'r73', app-ver r73.
+- Tests: t_reg.py updated for styled dialogs 6/6, member contest 27/27, vendor contest 12/12 (stubs now define `_peConfirm/_pePrompt/_peAlert`), admin r70 23/23, r71 11/11, r72 3/3, contest admin 41/41; syntax 0 errors.

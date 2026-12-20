@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- build r72 · pe-portal -->
+<!-- build r73 · pe-portal -->
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8">
@@ -356,7 +356,7 @@ body .ui-feats{display:flex;justify-content:center;flex-wrap:wrap;gap:6px;margin
 body .ui-feats span{font-size:11.5px;color:#E2C472;background:rgba(201,168,76,.08);border:1px solid rgba(201,168,76,.22);border-radius:20px;padding:3px 10px}
 body .manual-input{text-align:center;font-size:17px;letter-spacing:2px;min-height:54px;border-radius:15px;margin-bottom:12px}
 @media (max-width:360px){body .tabs-wrap.tabs-grid:not(.mdash-tabs) .tab-btn .tb-tx,body .nav-tabs .nav-tab-btn .tb-tx{font-size:10.5px}}
-body .nav-tabs{grid-template-columns:repeat(3,minmax(0,1fr));max-width:none}
+body .nav-tabs{grid-template-columns:repeat(4,minmax(0,1fr));max-width:none} /* r73: 4 أعمدة متساوية بدل صف ناقص */
 </style>
 <script>
 // ══ r29: عرض طرق الدفع كبطاقات مستقلة (مع نسخ كل رقم) + قيمة الاشتراك بالشهر والمدة ══
@@ -444,6 +444,120 @@ document.addEventListener('input', function(e){
 .vf-win{margin-top:6px;padding:12px;border-radius:16px;background:linear-gradient(135deg,rgba(201,168,76,.22),rgba(201,168,76,.06));border:1px solid rgba(201,168,76,.55)}
 .vf-win small{display:block;font-size:11px;color:rgba(255,255,255,.6)}.vf-win b{display:block;font-size:20px;color:#fff;margin-top:2px}.vf-win span{display:block;font-family:monospace;color:#E2C472;font-weight:900}.vf-win em{display:block;font-style:normal;font-size:11px;color:rgba(255,255,255,.45);margin-top:3px}
 </style>
+<style id="pe-r73">
+.pe-set-btn{background:rgba(201,168,76,.1)!important;border-color:rgba(201,168,76,.35)!important;color:#E2C472!important}
+body .nav-tabs .tb-tx{font-size:11px;line-height:1.25;white-space:normal;text-align:center}
+/* r73: نوافذ التطبيق الموحّدة (تأكيد/إدخال/تنبيه) */
+.pe-ic{display:inline-block;vertical-align:middle;flex-shrink:0}
+/* ── نوافذ التأكيد والإدخال ── */
+.pe-dlg-ov{position:fixed;inset:0;z-index:100000;background:rgba(5,5,5,.74);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:center;padding:18px;opacity:0;transition:opacity .18s ease;direction:rtl;font-family:'Cairo',sans-serif}
+.pe-dlg-ov.on{opacity:1}
+.pe-dlg{--tone:#E2C472;width:100%;max-width:410px;max-height:88vh;overflow:auto;background:linear-gradient(172deg,#1c1913 0%,#110f0c 100%);border:1px solid rgba(201,168,76,.22);border-radius:24px;padding:24px 20px 18px;color:#EDE0C4;text-align:center;box-shadow:0 30px 90px rgba(0,0,0,.65),inset 0 1px 0 rgba(255,255,255,.05);transform:translateY(14px) scale(.98);transition:transform .2s cubic-bezier(.2,.8,.2,1)}
+.pe-dlg.wide{max-width:470px}
+.pe-dlg-ov.on .pe-dlg{transform:none}
+.pe-dlg-ic{width:58px;height:58px;margin:0 auto 12px;border-radius:50%;display:grid;place-items:center;color:var(--tone);background:rgba(255,255,255,.06);background:color-mix(in srgb,var(--tone) 15%,transparent);box-shadow:0 0 0 7px rgba(255,255,255,.025);box-shadow:0 0 0 7px color-mix(in srgb,var(--tone) 6%,transparent)}
+.pe-dlg h3{margin:0 0 6px;font-size:17.5px;font-weight:900;color:#fff;line-height:1.5}
+.pe-dlg-b{font-size:13.5px;line-height:1.9;color:rgba(237,224,196,.8);overflow-wrap:anywhere}
+.pe-dlg-b p{margin:0 0 6px}.pe-dlg-b p:last-child{margin:0}
+.pe-dlg-b b,.pe-dlg-b strong{color:#fff}
+.pe-dlg-in{display:block;width:100%;box-sizing:border-box;margin-top:14px;padding:12px 14px;border-radius:14px;background:rgba(0,0,0,.35);border:1px solid rgba(201,168,76,.28);color:#fff;font-family:'Cairo',sans-serif;font-size:15px;outline:none;text-align:right;resize:vertical}
+.pe-dlg-in:focus{border-color:#C9A84C;box-shadow:0 0 0 3px rgba(201,168,76,.16)}
+.pe-dlg-a{display:flex;gap:8px;margin-top:18px}
+.pe-b{flex:1 1 0;min-width:0;min-height:48px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:10px 12px;border-radius:15px;border:1px solid transparent;font-family:'Cairo',sans-serif;font-size:14.5px;font-weight:800;line-height:1.3;cursor:pointer;transition:transform .12s,filter .15s,background .15s;text-align:center;white-space:normal;text-decoration:none}
+.pe-b:active{transform:scale(.97)}
+.pe-b:focus-visible{outline:2px solid #E2C472;outline-offset:2px}
+.pe-b.pri{background:linear-gradient(135deg,#B08030,#E2C472);color:#14110b;box-shadow:0 8px 22px rgba(201,168,76,.22)}
+.pe-b.danger{background:linear-gradient(135deg,#c0392b,#ff6b6b);color:#fff;box-shadow:0 8px 22px rgba(255,107,107,.2)}
+.pe-b.ok{background:linear-gradient(135deg,#1f9d55,#2ecc71);color:#06130b}
+.pe-b.wa{background:#25D366;color:#062b14}
+.pe-b.ghost{background:rgba(255,255,255,.04);border-color:rgba(255,255,255,.14);color:#d9cfb8}
+.pe-b.ghost:hover{background:rgba(255,255,255,.08)}
+.pe-b.soft{background:rgba(201,168,76,.1);border-color:rgba(201,168,76,.32);color:#E2C472}
+@media (max-width:560px){
+  .pe-dlg-ov{align-items:flex-end;padding:0}
+  .pe-dlg,.pe-dlg.wide{max-width:none;border-radius:26px 26px 0 0;border-bottom:0;padding:12px 18px calc(18px + env(safe-area-inset-bottom));max-height:92vh;transform:translateY(40px)}
+  .pe-dlg:before{content:'';display:block;width:42px;height:5px;border-radius:5px;background:rgba(255,255,255,.16);margin:0 auto 14px}
+}
+</style>
+<script>
+/* r70: PEUI — طقم واجهة موحّد (أيقونات + نوافذ تأكيد/إدخال/تنبيه بتصميم التطبيق بدل نوافذ المتصفح البيضاء) */
+(function(){
+  if (window._ui) return;
+  var P = 'stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"';
+  var I = {
+    check: '<path d="M5 12.5l4.2 4.2L19 7"/>',
+    x: '<path d="M6 6l12 12M18 6L6 18"/>',
+    eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
+    card: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><circle cx="8.5" cy="11" r="2"/><path d="M5.8 16c.5-1.5 1.5-2.2 2.7-2.2s2.2.7 2.7 2.2M14 10h4.5M14 13.5h3.5"/>',
+    ticket: '<path d="M4 7.5A1.5 1.5 0 0 1 5.5 6h13A1.5 1.5 0 0 1 20 7.5V10a2 2 0 0 0 0 4v2.5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 16.5V14a2 2 0 0 0 0-4z"/><path d="M14 6v12" stroke-dasharray="2 2"/>',
+    key: '<circle cx="8" cy="15" r="3.5"/><path d="M10.5 12.5L19 4m-3 3l2.5 2.5M14 9l2 2"/>',
+    trash: '<path d="M4.5 7h15M9.5 7V4.8h5V7M6.5 7l.9 12.2h9.2L17.5 7M10.2 10.5v5.5M13.8 10.5v5.5"/>',
+    snow: '<path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9M9.5 4.5L12 6.5l2.5-2M9.5 19.5L12 17.5l2.5 2"/>',
+    selectAll: '<rect x="3.5" y="3.5" width="17" height="17" rx="3.5"/><path d="M8 12.2l2.7 2.7L16.2 9"/>',
+    lock: '<rect x="5" y="10.5" width="14" height="10" rx="2.2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>',
+    sortDown: '<path d="M7 4v16M3.5 16.5L7 20l3.5-3.5M13 6h8M13 11h6M13 16h4"/>',
+    sortUp: '<path d="M7 20V4M3.5 7.5L7 4l3.5 3.5M13 6h4M13 11h6M13 16h8"/>',
+    phone: '<path d="M6.5 3.5h3l1.5 4-2 1.3a11 11 0 0 0 6.2 6.2l1.3-2 4 1.5v3a2 2 0 0 1-2.2 2A16.5 16.5 0 0 1 4.5 5.7a2 2 0 0 1 2-2.2z"/>',
+    calendar: '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 9.5h17M8 3v4M16 3v4"/>',
+    car: '<path d="M4 16.5V12l2.2-5h11.6l2.2 5v4.5"/><path d="M3 12h18"/><rect x="3" y="12" width="18" height="5" rx="1.5"/><path d="M5.5 17v2.5M18.5 17v2.5"/><circle cx="7" cy="14.5" r=".8"/><circle cx="17" cy="14.5" r=".8"/>',
+    store: '<path d="M4 9.5V20h16V9.5M3 9.5L5 4h14l2 5.5a2.5 2.5 0 0 1-4.5 1.3 2.5 2.5 0 0 1-4.5 0 2.5 2.5 0 0 1-4.5 0A2.5 2.5 0 0 1 3 9.5zM9.5 20v-5h5v5"/>',
+    user: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c.8-3.7 3.8-6 7.5-6s6.7 2.3 7.5 6"/>',
+    alert: '<path d="M12 3.5L2.5 20h19z"/><path d="M12 10v4.5M12 17.3v.2"/>',
+    info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.8v.2"/>',
+    ok: '<circle cx="12" cy="12" r="9"/><path d="M7.8 12.3l2.8 2.8 5.6-5.8"/>',
+    ban: '<circle cx="12" cy="12" r="9"/><path d="M5.8 5.8l12.4 12.4"/>',
+    copy: '<rect x="8.5" y="8.5" width="12" height="12" rx="2.2"/><path d="M15.5 8.5V5.7a2.2 2.2 0 0 0-2.2-2.2H5.7a2.2 2.2 0 0 0-2.2 2.2v7.6a2.2 2.2 0 0 0 2.2 2.2h2.8"/>',
+    wa: '<path d="M4 20l1.2-3.6A8.3 8.3 0 1 1 8 19.2z"/><path d="M9 8.8c0 3.2 2.8 6.2 6.2 6.2l1.3-1.6-2-1.1-1 .9a4 4 0 0 1-2.6-2.6l.9-1-1.1-2z"/>',
+    tag: '<path d="M3.5 12.5V4.5a1 1 0 0 1 1-1h8l8 8-9 9z"/><circle cx="8" cy="8" r="1.4"/>',
+    pin: '<path d="M12 21s-6.5-6-6.5-11A6.5 6.5 0 0 1 18.5 10c0 5-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
+    send: '<path d="M20.5 3.5L10 14M20.5 3.5l-6.5 17-4-6.5-6.5-4z"/>',
+    refresh: '<path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v4.5h-4.5"/>'
+  };
+  var U = {};
+  U.ic = function(n, s){ return '<svg class="pe-ic" width="' + (s || 18) + '" height="' + (s || 18) + '" viewBox="0 0 24 24" aria-hidden="true" ' + P + '>' + (I[n] || I.info) + '</svg>'; };
+  function E(s){ return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+  // نص عادي → فقرات (السطر الجديد يُحترم) ؛ النقاط «• …» تصبح قائمة
+  function txt(s){ return E(s).split(/\n{2,}/).map(function(p){ return '<p>' + p.replace(/\n/g, '<br>') + '</p>'; }).join(''); }
+  var TONE = { info: ['info', '#64B4FF'], ok: ['ok', '#2ECC71'], warn: ['alert', '#F5A623'], danger: ['alert', '#FF6B6B'], gold: ['info', '#E2C472'] };
+  // dialog({ tone, icon, title, text | html, input:{placeholder,value,multiline,max}, ok, cancel, okTone, wide }) → Promise(true|false|string|null)
+  U.dialog = function(o){
+    o = o || {};
+    return new Promise(function(res){
+      var tn = TONE[o.tone] || TONE.gold, prev = document.activeElement;
+      var ov = document.createElement('div'); ov.className = 'pe-dlg-ov'; ov.setAttribute('dir', 'rtl');
+      var inp = o.input ? (o.input.multiline
+        ? '<textarea class="pe-dlg-in" rows="3" maxlength="' + (o.input.max || 600) + '" placeholder="' + E(o.input.placeholder || '') + '">' + E(o.input.value || '') + '</textarea>'
+        : '<input class="pe-dlg-in" type="' + (o.input.type || 'text') + '" maxlength="' + (o.input.max || 200) + '" placeholder="' + E(o.input.placeholder || '') + '" value="' + E(o.input.value || '') + '"' + (o.input.type === 'number' ? ' inputmode="decimal"' : '') + '>') : '';
+      ov.innerHTML = '<div class="pe-dlg' + (o.wide ? ' wide' : '') + '" role="dialog" aria-modal="true" aria-labelledby="pe-dlg-t" style="--tone:' + tn[1] + '">'
+        + '<div class="pe-dlg-ic">' + U.ic(o.icon || tn[0], 26) + '</div>'
+        + (o.title ? '<h3 id="pe-dlg-t">' + E(o.title) + '</h3>' : '')
+        + '<div class="pe-dlg-b">' + (o.html != null ? o.html : txt(o.text || '')) + '</div>' + inp
+        + '<div class="pe-dlg-a">' + (o.cancel === false ? '' : '<button type="button" class="pe-b ghost" data-v="0">' + E(o.cancel || 'إلغاء') + '</button>')
+        + '<button type="button" class="pe-b ' + (o.okTone || (o.tone === 'danger' ? 'danger' : 'pri')) + '" data-v="1">' + E(o.ok || 'تأكيد') + '</button></div></div>';
+      document.body.appendChild(ov);
+      requestAnimationFrame(function(){ ov.classList.add('on'); });
+      var f = ov.querySelector('.pe-dlg-in'), okb = (o.tone === 'danger' && ov.querySelector('[data-v="0"]')) || ov.querySelector('[data-v="1"]'); // r73: في الحذف يبدأ التركيز على «إلغاء»
+      setTimeout(function(){ try { (f || okb).focus(); if (f && f.select) f.select(); } catch(e) {} }, 60);
+      function done(v){ ov.classList.remove('on'); document.removeEventListener('keydown', kd, true); setTimeout(function(){ ov.remove(); try { prev && prev.focus && prev.focus(); } catch(e) {} }, 160); res(v); }
+      function val(ok){ if (!o.input) return ok; if (!ok) return null; return f ? f.value : ''; }
+      function kd(e){ if (e.key === 'Escape') { e.preventDefault(); done(val(false)); } else if (e.key === 'Enter' && (!f || f.tagName !== 'TEXTAREA') && !(o.tone === 'danger' && !f)) { e.preventDefault(); done(val(true)); } }
+      document.addEventListener('keydown', kd, true);
+      ov.addEventListener('click', function(e){ var b = e.target.closest('[data-v]'); if (b) done(val(b.getAttribute('data-v') === '1')); else if (e.target === ov && o.cancel !== false) done(val(false)); });
+    });
+  };
+  U.confirm = function(text, o){ o = o || {}; return U.dialog({ tone: o.tone || 'warn', icon: o.icon, title: o.title || 'تأكيد الإجراء', text: text, ok: o.ok || 'تأكيد', cancel: o.cancel || 'إلغاء', okTone: o.okTone }); };
+  U.prompt = function(text, def, o){ o = o || {}; return U.dialog({ tone: o.tone || 'gold', icon: o.icon || 'info', title: o.title || 'أدخل البيانات', text: text, input: { value: def || '', placeholder: o.placeholder || '', multiline: !!o.multiline, type: o.type, max: o.max }, ok: o.ok || 'حفظ', cancel: o.cancel || 'إلغاء' }); };
+  U.alert = function(text, o){ o = o || {}; return U.dialog({ tone: o.tone || 'info', icon: o.icon, title: o.title || 'تنبيه', text: text, ok: o.ok || 'حسناً', cancel: false }); };
+  U.copy = function(v, btn){
+    var t = String(v || ''), ok = function(){ if (btn) { var h = btn.innerHTML; btn.classList.add('done'); btn.innerHTML = U.ic('check', 16) + '<span>تم النسخ</span>'; setTimeout(function(){ btn.classList.remove('done'); btn.innerHTML = h; }, 1500); } };
+    try { if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(t).then(ok, function(){ fb(); }); return; } } catch(e) {}
+    fb();
+    function fb(){ try { var ta = document.createElement('textarea'); ta.value = t; ta.style.cssText = 'position:fixed;opacity:0'; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); ok(); } catch(e) {} }
+  };
+  window._ui = U;
+  window._peConfirm = U.confirm; window._pePrompt = U.prompt; window._peAlert = U.alert;
+})();
+</script>
 </head>
 <body>
 <div class="glow g1"></div>
@@ -680,7 +794,7 @@ document.addEventListener('input', function(e){
         </button>
         <div id="vendor-notif-panel" style="display:none;position:absolute;top:calc(100% + 8px);left:50%;transform:translateX(-50%);width:300px;background:#141428;border:1px solid rgba(255,255,255,0.1);border-radius:14px;z-index:9999;box-shadow:0 10px 35px rgba(0,0,0,0.6);overflow:hidden;font-family:'Cairo',sans-serif;direction:rtl"></div>
       </div>
-      <button class="logout-btn" onclick="openVendorSettings()">⚙️ إعدادات</button>
+      <button class="logout-btn pe-set-btn" onclick="openVendorSettings()">⚙️ إعدادات</button>
       <button class="logout-btn" onclick="doVendorLogout()">🚪 خروج</button>
     </div>
   </div>
@@ -1707,7 +1821,7 @@ async function _vFunAtt(id){
 }
 async function _vFunDlv(id, rank){
   var x = _VF.items[id], e = x && x.ws && x.ws[Number(rank) || 1]; if (!e || e.w.dlv) return;
-  if (!confirm('تأكيد أنك سلّمت الجائزة' + (Number(rank) > 1 ? ' (' + window.PEW.rankLbl(Number(rank)) + ')' : '') + ' إلى ' + (e.w.name || '') + ' — ' + (e.w.pid || '') + '؟\nلا يمكن التراجع عن هذا التأكيد.')) return;
+  if (!(await window._peConfirm('تأكيد أنك سلّمت الجائزة' + (Number(rank) > 1 ? ' (' + window.PEW.rankLbl(Number(rank)) + ')' : '') + ' إلى ' + (e.w.name || '') + ' — ' + (e.w.pid || '') + '؟\nلا يمكن التراجع عن هذا التأكيد.', {tone:'warn',title:'تأكيد الإجراء',ok:'تأكيد'}))) return;
   try {
     if (!db) await initFirebase();
     await _fbUpdateDoc(_fbDoc(db, 'fun_win', e.doc), { dlv: true, dlvAt: _fbServerTimestamp(), dlvBy: 'vendor' });
@@ -1878,7 +1992,7 @@ window.toggleSelectAllOrders = function(checked) {
 window.deleteSelectedOrders = async function() {
   const selected = [...document.querySelectorAll('.order-checkbox:checked')].map(cb => cb.dataset.id);
   if (!selected.length) { showToast('⚠️ لم تحدد أي طلبات', 'error'); return; }
-  if (!confirm('هل تريد حذف ' + selected.length + ' طلب/طلبات؟')) return;
+  if (!(await window._peConfirm('هل تريد حذف ' + selected.length + ' طلب/طلبات؟', {tone:'danger',title:'تأكيد الحذف',ok:'حذف'}))) return;
   try {
     if (!db) await initFirebase();
     await Promise.all(selected.map(id => _fbDeleteDoc(_fbDoc(db,'offer_requests',id))));
@@ -2370,7 +2484,7 @@ function toggleAllOffers(checked) {
 }
 
 async function deleteOffer(docId, idx) {
-  if(!confirm('هل تريد حذف هذا العرض نهائياً؟')) return;
+  if(!(await window._peConfirm('هل تريد حذف هذا العرض نهائياً؟', {tone:'danger',title:'تأكيد الحذف',ok:'حذف'}))) return;
   try {
     if(!db) await initFirebase();
     await _delOfferImgs((window._myOffers||[]).find(x => x.docId === docId));
@@ -2383,7 +2497,7 @@ async function deleteOffer(docId, idx) {
 async function deleteSelectedOffers() {
   const cbs = document.querySelectorAll('.offer-cb:checked');
   if(!cbs.length) { showToast('⚠️ لم تحدد أي عرض', 'error'); return; }
-  if(!confirm(`هل تريد حذف ${cbs.length} عرض نهائياً؟`)) return;
+  if(!(await window._peConfirm(`هل تريد حذف ${cbs.length} عرض نهائياً؟`, {tone:'danger',title:'تأكيد الحذف',ok:'حذف'}))) return;
   try {
     if(!db) await initFirebase();
     for(const cb of cbs) {

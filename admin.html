@@ -5039,7 +5039,7 @@ window._peLazy = function(name){
   window.__peLz = window.__peLz || {};
   if (window['__peLazy_' + name]) return Promise.resolve();
   if (window.__peLz[name]) return window.__peLz[name];
-  const VER = 'r72';
+  const VER = 'r73';
   const base = (function(){
     try { if (window.parent && window.parent !== window) { const h = window.parent.location.href; if (/^https?:/.test(h)) return h.split('#')[0].split('?')[0].replace(/[^\/]*$/, ''); } } catch(e) {}
     const h = location.href; return /^https?:/.test(h) ? h.split('#')[0].split('?')[0].replace(/[^\/]*$/, '') : 'https://protonegypt.github.io/Proton-Egypt/';
@@ -7125,11 +7125,11 @@ textarea.pl-pay{min-height:90px}
         + '<button type="button" class="pe-b ' + (o.okTone || (o.tone === 'danger' ? 'danger' : 'pri')) + '" data-v="1">' + E(o.ok || 'تأكيد') + '</button></div></div>';
       document.body.appendChild(ov);
       requestAnimationFrame(function(){ ov.classList.add('on'); });
-      var f = ov.querySelector('.pe-dlg-in'), okb = ov.querySelector('[data-v="1"]');
+      var f = ov.querySelector('.pe-dlg-in'), okb = (o.tone === 'danger' && ov.querySelector('[data-v="0"]')) || ov.querySelector('[data-v="1"]'); // r73: في الحذف يبدأ التركيز على «إلغاء»
       setTimeout(function(){ try { (f || okb).focus(); if (f && f.select) f.select(); } catch(e) {} }, 60);
       function done(v){ ov.classList.remove('on'); document.removeEventListener('keydown', kd, true); setTimeout(function(){ ov.remove(); try { prev && prev.focus && prev.focus(); } catch(e) {} }, 160); res(v); }
       function val(ok){ if (!o.input) return ok; if (!ok) return null; return f ? f.value : ''; }
-      function kd(e){ if (e.key === 'Escape') { e.preventDefault(); done(val(false)); } else if (e.key === 'Enter' && (!f || f.tagName !== 'TEXTAREA')) { e.preventDefault(); done(val(true)); } }
+      function kd(e){ if (e.key === 'Escape') { e.preventDefault(); done(val(false)); } else if (e.key === 'Enter' && (!f || f.tagName !== 'TEXTAREA') && !(o.tone === 'danger' && !f)) { e.preventDefault(); done(val(true)); } }
       document.addEventListener('keydown', kd, true);
       ov.addEventListener('click', function(e){ var b = e.target.closest('[data-v]'); if (b) done(val(b.getAttribute('data-v') === '1')); else if (e.target === ov && o.cancel !== false) done(val(false)); });
     });
@@ -7301,7 +7301,7 @@ textarea.pl-pay{min-height:90px}
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r72 · 2026-12-20</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r73 · 2026-12-20</div>
         </div>
 
         <div class="dv-sec">
