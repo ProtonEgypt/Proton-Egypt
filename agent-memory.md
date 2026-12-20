@@ -1244,7 +1244,7 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
 3. **Fake notifications to members/vendors (medium):** `notifications` create was `signedIn()` (any anonymous visitor could phish any member/vendor). Now: admin/staff any; others only with `notifShapeOk()` (keys target,title≤150,body≤1000,data,read=false,type,createdAt) and target 'admin' (anyone), member → `SRV-…` or `d:<docId>`, vendor → `PEG-…`, verified market visitor → `d:<docId>`. Mark-as-read only by staff or the recipient (was anyone).
 4. **Activity log spam (low):** public create limited to fixed keys and sizes (action ≤80, details ≤300, …).
 - Reviewed, no change needed: inline handlers use `jsq`, template literals escaped (scan), member/vendor notification display uses textContent/esc, req_creds keys not public, public_cards/card_tokens fields, FCM config (VAPID public key only), sessions model.
-- **Open item (needs owner decision):** `app_config/adminAuth` (admin + staff emails, uids, labels) is readable by any signed-in visitor because index.html needs the emails for password-only sign-in. Fix would change the admin login UX (type email once per device). Not changed.
+- **DEFERRED by owner (2026-12-20 22:45 Cairo: «قم بالتأجيل ولكن ضعها في الذاكرة»):** `app_config/adminAuth` (admin + staff emails, uids, labels) is readable by any signed-in visitor because index.html needs the emails for password-only sign-in. Planned fix when the owner asks: each admin/assistant types their email once per device (remembered locally), index.html signs in with that email, and `adminAuth` is removed from the public read list in the rules. Do not implement until the owner asks.
 ### Design
 - All remaining native `confirm()`/`prompt()` in admin.html (38) and admin-market.js (10) → `_peConfirm` / `_pePrompt` (automatic conversion /home/claude/scripts/r72/dialogs.py; tone/title by wording: حذف→danger, حظر→danger ban, رفض/إغلاق→warn, تجميد→info, قبول/تأكيد/نشر…→gold). Contest flows re-tested (stub now defines `_peConfirm/_pePrompt/_peAlert`).
 - Remaining `.members-table` tables (dashboard pending members/vendors, vendor reset requests, member resets, data changes) become cards on phones (≤720 px): thead hidden, each cell shows its column label (`data-label` set automatically by `window._tblLabel` + MutationObserver), actions full-width row. Desktop keeps tables. Dashboard vendor button «🔍 مراجعة الطلب».
@@ -1252,3 +1252,9 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
 - Versions: admin r72 (stamp, `_peLazy` VER, admin-market.js marker), vendor r72 (build comment), `_REMOTE.admin/vendor` 'r72', app-ver r72. apply stays r67.
 - Rules: /home/claude/out/firestore.rules (with comments) and firestore-r72.rules (no comments, identical to template minus comment/blank lines). Bracket balance + every called function defined (checked).
 - Tests: /tmp/t70/t72.py 3/3 (crafted notification id not injected, table labels, thead hidden), notification panel node unit test (before fix injected / after safe), r70 suite 23/23, r71 11/11, contest admin 41/41, vendor 12/12, member 27/27; syntax 0 errors in admin/vendor/index/admin-market.
+
+---
+## DEFERRED ITEMS (owner decisions — do not implement until asked)
+- **Hide admin/staff emails** (`app_config/adminAuth` publicly readable). Owner deferred on 2026-12-20 after r72. Plan: email typed once per device + password; then drop 'adminAuth' from the public `app_config` read list. Risk now: medium (emails exposed → phishing / password guessing; Firebase Auth rate-limits guessing).
+- **Phase 3** of the design work: member portal (apply.html) and vendor portal (vendor.html) design review — waiting for «ابدأ المرحلة الثالثة».
+- After ~24 h from r68: compare Firestore Usage screenshot to measure read savings.
