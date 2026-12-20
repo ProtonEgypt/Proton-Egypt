@@ -1236,7 +1236,7 @@ Owner decision: all current data is TEST data, so new limits apply strictly (old
 
 ---
 ## r72 (2026-12-20) — المرحلة 2: مراجعة أمنية + تصميم باقي صفحات لوحة التحكم
-**Status:** PENDING on branch r72-pending — waiting for the owner's «نشر». RULES CHANGED (publish rules first, then GitHub).
+**Status:** PUBLISHED 2026-12-20 (owner said «نشر» at 22:30 Cairo; main fast-forwarded to r72-pending). RULES CHANGED — owner asked to publish firestore-r72.rules (rules first, then GitHub).
 Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات تؤثر على الخصوصية والأمان وسرية البيانات قم بإصلاحها».
 ### Security fixes
 1. **Admin XSS via notification id (critical):** any visitor could create `notifications/{id}` via REST with a chosen document id containing quotes; `renderNotifPanel` put `n2.id` raw into `data-nid='…'` and `safeId` only stripped `"` inside a single-quoted attribute → script in the admin session. Fixed: both use `esc()`. Verified with a node unit test (original code injected, fixed code safe). Rules also now require 20-char auto ids (`autoId(id)`) for public creates in members, vendors, notifications, activity_log, reports.
