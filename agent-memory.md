@@ -1192,7 +1192,7 @@ Owner decision: all current data is TEST data, so new limits apply strictly (old
 
 ---
 ## r68 (2026-12-20) — تقليل القراءات (تقرير الاستهلاك)
-**Status:** branch `r68-pending` — NOT published until the user says «نشر».
+**Status:** PUBLISHED 2026-12-20 (owner said «نشر» at 20:54 Cairo; main fast-forwarded to r68-pending). Check Usage after ~24 h to measure the saving.
 - Owner shared Firestore Usage (24 h, Dec 19–20): reads 13K / 50K (26 %), writes 282, deletes 18; peaks = admin opens. Query Insights top readers: members 1,728 (15 loads × ~115), plate_index 1,496, phone_index 1,038, card_tokens 1,020, activity_log 903 (3 × 301). Cause: the r47 sync mirror (`window._syncMirror`) and the plate-sync throttle lived only in page memory, so every fresh app open re-read public_cards + request_status + phone_index + card_tokens and plate_index in full. Projection: ~500 members at the same open rate ≈ 55K reads/day (> Spark).
 - `window._peHash(str)` (cyrb53 + length) — short fingerprint for localStorage.
 - `_syncPublicData(report)`: after the in-memory check, if there is no mirror and `localStorage pe_sync_sig` == hash(members signature) and `pe_sync_at` < 24 h → `{skipped:true, cached:true}` (0 reads). Success stores sig+time; errors remove the sig; factory reset and backup restore clear `pe_sync_sig` and `pe_plate_sig`. Report/forced runs never skip.
