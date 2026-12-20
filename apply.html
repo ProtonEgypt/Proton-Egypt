@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- build r65 · pe-portal -->
+<!-- build r66 · pe-portal -->
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8">
@@ -243,8 +243,8 @@ window.submitApplication=async function(){
   if(!model){showError('يرجى اختيار موديل السيارة');return;}
   if(!year){showError('يرجى اختيار سنة الصنع');return;}
   if(!plate||!window._plateOk('reg-plate')){showError('يرجى إدخال رقم اللوحة: حرف واحد على الأقل ورقم واحد على الأقل');return;}
-  if(document.getElementById('lic-status')&&/wait/.test(document.getElementById('lic-status').className)){showError('⏳ انتظر لحظة حتى يكتمل تجهيز صورة الرخصة');return;}
-  if(!window._licenseBase64){showError('صورة الرخصة إلزامية — يرجى رفع صورة واضحة');document.getElementById('license-required-msg').style.display='block';return;}
+  if(document.getElementById('lic-status')&&/wait/.test(document.getElementById('lic-status').className)){showError('⏳ انتظر لحظة حتى يكتمل تجهيز الصورة');return;}
+  if(!window._licenseBase64){showError(window._pKind==='front'?'صورة السيارة الأمامية إلزامية — ارفع صورة واضحة يظهر بها رقم اللوحة':'صورة الرخصة إلزامية — يرجى رفع صورة واضحة');document.getElementById('license-required-msg').style.display='block';return;}
   setLoading(true);
   let _pk = '', _pHeld = false;
   const _plateRelease = async function(){ if (_pHeld && _pk) { _pHeld = false; try { await deleteDoc(doc(db,'plate_index',_pk)); } catch(_pr) {} } };
@@ -278,7 +278,7 @@ window.submitApplication=async function(){
     const _rb=crypto.getRandomValues(new Uint8Array(8)), _ra='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     const reqRef='REQ-'+Array.from(_rb).map(function(b){return _ra[b%_ra.length];}).join('');
     const _v2 = await _rulesV2();
-    const _mData = {id:'',reqRef,name,phone,model,year,plate,status:'pending',source:'member-form',createdAt:serverTimestamp(),date:new Date().toISOString().split('T')[0]};
+    const _mData = {id:'',reqRef,name,phone,model,year,plate,status:'pending',source:'member-form',proofKind:(window._pKind==='front'?'front':'license'),createdAt:serverTimestamp(),date:new Date().toISOString().split('T')[0]};
     if(!_v2) _mData.licenseData = licenseData; // القواعد القديمة فقط
     let _mRef;
     try { _mRef = await addDoc(collection(db,'members'),_mData); } catch(_ma) { await _plateRelease(); throw _ma; }
@@ -2299,13 +2299,26 @@ window._peFit = function(src, sides, max){
         <div class="fg"><label class="fl">سنة الصنع <span class="req">*</span></label><select class="fs" id="reg-year"><option value="">— اختر الموديل أولاً —</option></select></div>
         <div class="fg full"><label class="fl">رقم لوحة السيارة <span class="req">*</span></label><input class="fi" id="reg-plate" type="text" placeholder="أ ب ج 1234"></div>
       </div>
-      <div class="sec-head">صورة رخصة السيارة <span class="req">* إلزامية</span></div>
-      <div style="margin:-4px 0 12px;padding:11px 13px;border-radius:12px;background:rgba(255,159,28,.08);border:1px solid rgba(255,183,77,.45);font-size:12.5px;line-height:1.85;color:#EDE0C4">⚠️ <b style="color:#FFCC80">المطلوب رخصة السيارة (رخصة التسيير)</b> — وليست رخصة القيادة الشخصية.<br>📸 صوّرها <b style="color:#FFCC80">بشكل مستقيم وغير مقلوب</b> وفي إضاءة جيدة، مع ظهور رقم اللوحة وتاريخ الانتهاء بوضوح.<br><span style="color:rgba(237,224,196,.65)">هذه أكثر أسباب رفض الطلبات شيوعاً.</span></div>
+      <div class="sec-head">إثبات ملكية السيارة <span class="req">* صورة إلزامية</span></div>
+      <!-- r66: اختيار طريقة الإثبات — رخصة السيارة أو صورة أمامية للسيارة تُظهر رقم اللوحة -->
+      <div class="pk-seg" id="pk-seg" role="radiogroup">
+        <button type="button" class="on" data-k="license" onclick="window._proofKind('license')"><span>🪪</span><b>صورة رخصة السيارة</b><small>رخصة التسيير</small></button>
+        <button type="button" data-k="front" onclick="window._proofKind('front')"><span>🚗</span><b>صورة أمامية للسيارة</b><small>يظهر بها رقم اللوحة</small></button>
+      </div>
+      <div class="pk-tip" id="pk-tip-front" style="display:none">⚠️ <b style="color:#FFCC80">صوّر السيارة من الأمام</b> بحيث يظهر <b style="color:#FFCC80">رقم اللوحة كاملاً وواضحاً</b> ومطابقاً للرقم الذي كتبته أعلاه.<br>📸 في إضاءة جيدة، والصورة مستقيمة وغير مقلوبة، والسيارة ظاهرة بوضوح (يُفضَّل أن تظهر علامة بروتون).<br><span style="color:rgba(237,224,196,.65)">اللوحة غير الواضحة أو المقطوعة من أكثر أسباب رفض الطلبات.</span></div>
+      <div class="pk-tip" id="pk-tip-license" style="margin:-4px 0 12px;padding:11px 13px;border-radius:12px;background:rgba(255,159,28,.08);border:1px solid rgba(255,183,77,.45);font-size:12.5px;line-height:1.85;color:#EDE0C4">⚠️ <b style="color:#FFCC80">المطلوب رخصة السيارة (رخصة التسيير)</b> — وليست رخصة القيادة الشخصية.<br>📸 صوّرها <b style="color:#FFCC80">بشكل مستقيم وغير مقلوب</b> وفي إضاءة جيدة، مع ظهور رقم اللوحة وتاريخ الانتهاء بوضوح.<br><span style="color:rgba(237,224,196,.65)">هذه أكثر أسباب رفض الطلبات شيوعاً.</span></div>
       <div class="fg full" style="margin-bottom:16px">
         <input type="file" id="lic-file" accept="image/*" style="display:none" onchange="previewLicense(event)">
         <input type="file" id="lic-cam" accept="image/*" capture="environment" style="display:none" onchange="previewLicense(event)">
         <div class="upload-area lic" style="min-height:160px">
           <div id="upload-placeholder" onclick="window._licPick(false)">
+            <div id="pk-ph-front" style="display:none">
+              <div class="pk-car"><div class="pk-car-body">🚗</div><div class="pk-car-plate">أ ب ج  ١٢٣٤</div></div>
+              <p style="font-size:12px;color:var(--gold);margin-bottom:4px;font-weight:700">📸 صوّر السيارة من الأمام</p>
+              <p style="font-size:11px;color:var(--text-muted);margin-bottom:4px">تأكد من وضوح: رقم اللوحة كاملاً • وجه السيارة</p>
+              <small style="color:rgba(255,255,255,0.3);font-size:10px">اضغط هنا أو استخدم الأزرار بالأسفل · JPG · PNG</small>
+            </div>
+            <div id="pk-ph-license">
             <div style="direction:rtl;background:linear-gradient(145deg,#e8e0d0,#d4c9b0);border-radius:8px;padding:10px 12px;margin-bottom:10px;position:relative;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,0.4)">
               <div style="position:absolute;inset:0;background:repeating-linear-gradient(45deg,transparent,transparent 4px,rgba(0,0,0,0.03) 4px,rgba(0,0,0,0.03) 8px);pointer-events:none"></div>
               <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:6px">
@@ -2325,6 +2338,7 @@ window._peFit = function(src, sides, max){
             <p style="font-size:12px;color:var(--gold);margin-bottom:4px;font-weight:700">📸 صوّر الوجه الأمامي لرخصة التسيير</p>
             <p style="font-size:11px;color:var(--text-muted);margin-bottom:4px">تأكد من وضوح: رقم اللوحة • تاريخ الانتهاء • نوع الرخصة</p>
             <small style="color:rgba(255,255,255,0.3);font-size:10px">اضغط هنا أو استخدم الأزرار بالأسفل · JPG · PNG</small>
+            </div>
           </div>
           <div id="upload-preview" style="display:none">
             <img id="preview-img" src="" alt="" style="width:100%;max-height:200px;object-fit:contain;border-radius:8px;border:1px solid rgba(201,168,76,0.4)">
@@ -2332,8 +2346,8 @@ window._peFit = function(src, sides, max){
             <button onclick="window.clearLicense()" style="margin-top:6px;background:rgba(255,50,50,0.15);border:1px solid rgba(255,50,50,0.3);color:#ff8080;padding:6px 16px;border-radius:8px;font-size:12px;cursor:pointer;font-family:Cairo,sans-serif">✕ إزالة الصورة</button>
           </div>
         </div>
-        <div class="lic-btns"><button type="button" class="pri" onclick="window._licPick(true)">📷 تصوير الرخصة</button><button type="button" onclick="window._licPick(false)">🖼️ اختيار من المعرض</button></div>
-        <div class="license-req-msg" id="license-required-msg">⚠️ صورة الرخصة مطلوبة ولا يمكن تقديم الطلب بدونها</div>
+        <div class="lic-btns"><button type="button" class="pri" id="pk-cam-btn" onclick="window._licPick(true)">📷 تصوير الرخصة</button><button type="button" onclick="window._licPick(false)">🖼️ اختيار من المعرض</button></div>
+        <div class="license-req-msg" id="license-required-msg">⚠️ صورة الرخصة أو صورة السيارة الأمامية مطلوبة ولا يمكن تقديم الطلب بدونها</div>
       </div>
       <button class="submit-btn" id="submit-btn" onclick="window.submitApplication()">📨 إرسال طلب العضوية</button>
       <div class="privacy-note">🔒 رقم العضوية يُعطى فقط بعد موافقة الأدمن</div>
@@ -5820,7 +5834,7 @@ window.previewLicense = function(e){
   var file = e && e.target && e.target.files && e.target.files[0]; if (!file) return;
   if (!/^image\//.test(file.type || 'image/')) { showError('اختر صورة (JPG أو PNG)'); return; }
   if (window._peImgBig(file)) { showError(window.PE_IMG.MAX_TXT); return; }
-  if (file.size < 10 * 1024) { showError('الصورة صغيرة جداً — تأكد من وضوح الرخصة'); return; }
+  if (file.size < 10 * 1024) { showError('الصورة صغيرة جداً — اختر صورة أوضح'); return; }
   var url = URL.createObjectURL(file), st = document.getElementById('lic-status');
   document.getElementById('preview-img').src = url;
   document.getElementById('upload-preview').style.display = 'block';
@@ -5834,7 +5848,7 @@ window.previewLicense = function(e){
       c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
       c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
       window._licenseBase64 = c.toDataURL('image/jpeg', 0.8);
-      if (st) { st.className = 'lic-st ok'; st.textContent = '✓ تم تجهيز صورة الرخصة'; }
+      if (st) { st.className = 'lic-st ok'; st.textContent = window._pKind === 'front' ? '✓ تم تجهيز صورة السيارة' : '✓ تم تجهيز صورة الرخصة'; }
     } catch(err) { if (st) { st.className = 'lic-st bad'; st.textContent = '⚠️ تعذّر تجهيز الصورة — اختر صورة أخرى'; } }
     setTimeout(function(){ try { URL.revokeObjectURL(url); } catch(_r) {} }, 5000);
   };
@@ -5847,6 +5861,18 @@ window.clearLicense = function(){
   document.getElementById('upload-preview').style.display = 'none';
   document.getElementById('upload-placeholder').style.display = 'block';
   ['lic-file','lic-cam'].forEach(function(i){ var x = document.getElementById(i); if (x) x.value = ''; });
+};
+/* r66: طريقة إثبات السيارة في التسجيل — رخصة السيارة أو صورة أمامية للسيارة تُظهر رقم اللوحة */
+window._pKind = 'license';
+window._proofKind = function(k){
+  k = k === 'front' ? 'front' : 'license'; if (k === window._pKind) return;
+  if (window._licenseBase64 && !confirm('تغيير الطريقة سيحذف الصورة التي اخترتها. متابعة؟')) return;
+  window._pKind = k; window.clearLicense();
+  var f = k === 'front', s = function(id, on){ var e = document.getElementById(id); if (e) e.style.display = on ? '' : 'none'; };
+  document.querySelectorAll('#pk-seg button').forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-k') === k); });
+  s('pk-tip-front', f); s('pk-tip-license', !f); s('pk-ph-front', f); s('pk-ph-license', !f);
+  var cb = document.getElementById('pk-cam-btn'); if (cb) cb.textContent = f ? '📷 تصوير السيارة' : '📷 تصوير الرخصة';
+  var m = document.getElementById('license-required-msg'); if (m) m.style.display = 'none';
 };
 /* r40: صورة رخصة جديدة ضمن طلب تعديل البيانات (تُراجع من الأدمن) */
 window._mlLic = ''; window._mlBusy = false;
@@ -5896,6 +5922,13 @@ window._mlPick = function(e){
 .lic-btns button{border:1px solid rgba(201,168,76,.45);background:rgba(201,168,76,.1);color:#E2C472;border-radius:12px;padding:12px 6px;font-family:'Cairo',sans-serif;font-size:13.5px;font-weight:800;cursor:pointer}
 .lic-btns button.pri{background:linear-gradient(135deg,#B08030,#E2C472);color:#111;border-color:transparent}
 .upload-area.lic{cursor:pointer}
+.pk-seg{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 12px}
+.pk-seg button{display:flex;flex-direction:column;align-items:center;gap:2px;padding:12px 6px;border-radius:14px;border:1.5px solid rgba(201,168,76,.3);background:rgba(255,255,255,.03);color:#cfc3a3;font-family:'Cairo',sans-serif;cursor:pointer;transition:.2s}
+.pk-seg button span{font-size:24px;line-height:1.2}.pk-seg button b{font-size:13px;font-weight:900}.pk-seg button small{font-size:10.5px;opacity:.75}
+.pk-seg button.on{border-color:#E2C472;background:linear-gradient(160deg,rgba(226,196,114,.22),rgba(201,168,76,.06));color:#F0D78C;box-shadow:0 0 0 3px rgba(201,168,76,.12)}
+#pk-tip-front{margin:-4px 0 12px;padding:11px 13px;border-radius:12px;background:rgba(255,159,28,.08);border:1px solid rgba(255,183,77,.45);font-size:12.5px;line-height:1.85;color:#EDE0C4}
+.pk-car{margin:0 auto 10px;width:170px;padding:14px 10px 10px;border-radius:14px;background:linear-gradient(160deg,#2b2b2b,#141414);border:1px solid rgba(201,168,76,.35);text-align:center}
+.pk-car-body{font-size:54px;line-height:1}.pk-car-plate{display:inline-block;margin-top:6px;padding:3px 10px;border-radius:4px;background:#fff;border:1.5px solid #333;color:#111;font-weight:900;font-size:12px;letter-spacing:2px}
 .lic-st{font-size:12.5px;font-weight:800;margin-top:8px}.lic-st.wait{color:#F5A623}.lic-st.ok{color:#2ecc71}.lic-st.bad{color:#ff8a7a}
 </style>
 <script>
@@ -6171,14 +6204,15 @@ window._pmFillMethods = function(sel, list){
   window._peRejBox = function(reasons, note, kind){
     var vend = kind === 'vendor', rs = (Array.isArray(reasons) ? reasons : []).filter(Boolean), n = String(note || '').trim(), i = 0;
     var items = rs.map(function(r){ return li(++i, E(r)); }).join('') + (n ? li(rs.length ? '+' : '1', E(n)) : '');
-    var lic = rs.some(function(r){ return /رخصة/.test(r); });
+    var lic = rs.some(function(r){ return /رخصة/.test(r); }), frt = rs.some(function(r){ return /أمامية|اللوحة غير ظاهر/.test(r); });
     return '<div class="pe-card pe-red" id="pe-box-rej">'
       + '<span class="pe-chip"><span class="pe-dot"></span>لم تتم الموافقة على الطلب</span>'
       + '<div style="font-size:40px;line-height:1;margin-top:12px">📝</div>'
       + '<div class="pe-ttl">نأسف، لم تتم الموافقة على ' + (vend ? 'طلب انضمام متجرك' : 'طلب عضويتك') + '</div>'
       + '<div class="pe-sub">' + (items ? 'راجع سبب الرفض أدناه، وصحّحه ثم قدّم طلباً جديداً' : 'للاستفسار عن سبب الرفض تواصل مع الإدارة') + '</div>'
       + (items ? '<div class="pe-sub" style="margin-top:12px;text-align:right;font-weight:800;color:var(--pe-a)">📌 سبب الرفض</div><ul class="pe-list" style="margin-top:6px">' + items + '</ul>' : '')
-      + (lic ? '<div class="pe-list" style="margin-top:10px;font-size:12.5px;line-height:1.85;color:rgba(237,224,196,.88)">🪪 <b style="color:var(--pe-a)">المطلوب: رخصة السيارة (رخصة التسيير)</b> — وليست رخصة القيادة الشخصية.<br>📸 صوّر الوجه الأمامي للرخصة <b style="color:var(--pe-a)">بشكل مستقيم وغير مقلوب</b>، في إضاءة جيدة، مع ظهور رقم اللوحة وتاريخ الانتهاء بوضوح.</div>' : '')
+      + (lic ? '<div class="pe-list" style="margin-top:10px;font-size:12.5px;line-height:1.85;color:rgba(237,224,196,.88)">🪪 <b style="color:var(--pe-a)">المطلوب: رخصة السيارة (رخصة التسيير)</b> — وليست رخصة القيادة الشخصية.<br>📸 صوّر الوجه الأمامي للرخصة <b style="color:var(--pe-a)">بشكل مستقيم وغير مقلوب</b>، في إضاءة جيدة، مع ظهور رقم اللوحة وتاريخ الانتهاء بوضوح.<br>🚗 أو اختر بدلاً منها <b style="color:var(--pe-a)">صورة أمامية للسيارة</b> يظهر بها رقم اللوحة كاملاً.</div>' : '')
+      + (frt && !vend ? '<div class="pe-list" style="margin-top:10px;font-size:12.5px;line-height:1.85;color:rgba(237,224,196,.88)">🚗 <b style="color:var(--pe-a)">صوّر السيارة من الأمام</b> بحيث يظهر رقم اللوحة كاملاً وواضحاً ومطابقاً لما كتبته، في إضاءة جيدة.<br>🪪 أو اختر بدلاً منها <b style="color:var(--pe-a)">صورة رخصة السيارة</b>.</div>' : '')
       + '<button type="button" class="pe-btn" onclick="' + (vend ? 'window._peNewVendorReq&&window._peNewVendorReq()' : 'location.reload()') + '">📨 تقديم طلب جديد</button>'
       + '<button type="button" class="pe-btn wa" onclick="window._peAdminWa(\'rej\')">💬 تواصل مع الإدارة</button></div>';
   };

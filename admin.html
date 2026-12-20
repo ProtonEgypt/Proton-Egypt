@@ -2464,7 +2464,7 @@ window.viewRequest = function(docId) {
   document.getElementById('req-plate').textContent = m.plate;
   document.getElementById('req-email').textContent = m.email||'—';
   document.getElementById('req-date').textContent  = m.date;
-  window._licShow('req-license', m);
+  window._licShow('req-license', m); window._proofLbl('req-license', m);
   document.getElementById('req-approve-btn').onclick = ()=>{ closeModal('request-modal'); approveMember(docId); };
   document.getElementById('req-reject-btn').onclick  = ()=>{ closeModal('request-modal'); window._rejectAsk('member', docId); };
   openModal('request-modal');
@@ -2972,9 +2972,15 @@ window._plateRelease = async function(docId){
 };
 
 // ── r48: أسباب الرفض (تظهر لصاحب الطلب في «استعلام طلب») ──
+// r66: نوع صورة الإثبات التي رفعها العضو عند التسجيل (رخصة السيارة أو صورة أمامية للسيارة تُظهر اللوحة)
+window._proofLbl = function(imgId, m){
+  const im = document.getElementById(imgId), lb = im && im.previousElementSibling; if (!lb) return;
+  lb.innerHTML = (m && m.proofKind === 'front') ? '🚗 صورة أمامية للسيارة <small style="color:#E2C472">(طابق رقم اللوحة: ' + esc(m.plate || '') + ')</small>' : '🪪 صورة رخصة السيارة';
+};
 const _REJ_REASONS = {
   member: [
     'صورة رخصة السيارة مقلوبة أو غير واضحة',
+    'صورة السيارة الأمامية غير واضحة أو رقم اللوحة غير ظاهر',
     'الصورة المرفوعة رخصة قيادة شخصية — المطلوب رخصة السيارة (رخصة التسيير)',
     'بيانات الطلب لا تطابق بيانات رخصة السيارة',
     'رخصة السيارة منتهية الصلاحية',
@@ -3083,7 +3089,7 @@ window.viewMemberDetails = function(docId) {
   document.getElementById('detail-date').textContent  = m.date;
   const sm={active:t('active'),frozen:t('frozen'),pending:t('pending')};
   document.getElementById('detail-status').textContent = sm[m.status]||m.status;
-  window._licShow('detail-license', m);
+  window._licShow('detail-license', m); window._proofLbl('detail-license', m);
   document.getElementById('detail-card-btn').onclick = ()=>{ closeModal('detail-modal'); viewCard(docId); };
   openModal('detail-modal');
 };
@@ -4946,7 +4952,7 @@ window._peLazy = function(name){
   window.__peLz = window.__peLz || {};
   if (window['__peLazy_' + name]) return Promise.resolve();
   if (window.__peLz[name]) return window.__peLz[name];
-  const VER = 'r65';
+  const VER = 'r66';
   const base = (function(){
     try { if (window.parent && window.parent !== window) { const h = window.parent.location.href; if (/^https?:/.test(h)) return h.split('#')[0].split('?')[0].replace(/[^\/]*$/, ''); } } catch(e) {}
     const h = location.href; return /^https?:/.test(h) ? h.split('#')[0].split('?')[0].replace(/[^\/]*$/, '') : 'https://protonegypt.github.io/Proton-Egypt/';
@@ -6919,7 +6925,7 @@ textarea.pl-pay{min-height:90px}
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r65 · 2026-12-20</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r66 · 2026-12-20</div>
         </div>
 
         <div class="dv-sec">
