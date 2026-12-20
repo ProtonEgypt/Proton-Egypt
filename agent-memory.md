@@ -1186,6 +1186,6 @@ Owner decision: all current data is TEST data, so new limits apply strictly (old
 
 ---
 ## r67 (2026-12-20) — صياغة واضحة: طريقة إثبات واحدة فقط
-**Status:** branch `r67-pending` — NOT published until the user says «نشر».
+**Status:** PUBLISHED 2026-12-20 (owner said «نشر» at 14:47 Cairo; main fast-forwarded to r67-pending).
 - Owner: some members could think BOTH photos are required. apply.html only: section head «إثبات ملكية السيارة * صورة واحدة فقط»; new blue line `.pk-lead` above the switch: «📌 اختر طريقة واحدة فقط لإثبات ملكية سيارتك، وتكفي صورة واحدة: إما صورة رخصة السيارة، أو صورة أمامية للسيارة يظهر بها رقم اللوحة بوضوح.»; an «أو» circle (`.pk-or`) between the two buttons (`.pk-seg` grid 1fr auto 1fr). No logic change.
 - Versions: apply r67, `_REMOTE.apply` 'r67', app-ver r67. admin stays r66, vendor r65. No rules change. Tests: t_reg.py 6/6 + screenshots.
