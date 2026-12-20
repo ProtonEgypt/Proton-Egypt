@@ -1175,7 +1175,7 @@ Owner decision: all current data is TEST data, so new limits apply strictly (old
 
 ---
 ## r66 (2026-12-20) — تسجيل العضوية: إثبات بالرخصة أو بصورة أمامية للسيارة
-**Status:** branch `r66-pending` — NOT published until the user says «نشر».
+**Status:** PUBLISHED 2026-12-20 (owner said «نشر» at 14:40 Cairo; main fast-forwarded to r66-pending). No rules change.
 - Owner request: registration keeps all existing fields; the mandatory photo can be EITHER the car licence (رخصة التسيير) OR a front photo of the car showing the plate number, chosen with a two-button switch.
 - apply.html: section «إثبات ملكية السيارة» with `#pk-seg` (buttons data-k license|front, default license) → `window._proofKind(k)` (asks before discarding an already chosen photo, clears it, swaps tips `#pk-tip-license/#pk-tip-front`, placeholders `#pk-ph-license/#pk-ph-front`, camera button `#pk-cam-btn` text). State `window._pKind`. Same picker/compression path (`_licPick`, `previewLicense`, `_licenseBase64`), image still stored in `member_private.licenseData`. Member doc gets `proofKind: 'license'|'front'` (allowed by the existing members create rule — no rules change). Status/validation texts follow the kind. `_peRejBox` (member) adds the alternative hint and a front-photo tip when a reason mentions «أمامية» / «اللوحة غير ظاهر».
 - admin.html: `window._proofLbl(imgId, m)` relabels the image in the request modal (`req-license`) and member details (`detail-license`): «🪪 صورة رخصة السيارة» or «🚗 صورة أمامية للسيارة (طابق رقم اللوحة: …)». New member reject reason «صورة السيارة الأمامية غير واضحة أو رقم اللوحة غير ظاهر». Members without proofKind (all existing) show as licence.
