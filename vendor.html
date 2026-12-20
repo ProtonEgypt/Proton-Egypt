@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- build r65 · pe-portal -->
+<!-- build r72 · pe-portal -->
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8">
@@ -1330,7 +1330,6 @@ async function submitVendorReg() {
     const _vRef = await _fbAddDoc(_fbCollection(db,'vendors'), {
       id:'', reqRef, storeName, manager, phone, category, location,
       cuid: (_fbAuth && _fbAuth.currentUser) ? _fbAuth.currentUser.uid : '',
-      qk: await _vQKey(_vCode, phone),
       gov: vGov, area: vArea,
       lat: window._vendorLat||'', lng: window._vendorLng||'',
       status:'pending', password:'', resetRequest:false,
@@ -1339,6 +1338,8 @@ async function submitVendorReg() {
     });
     // r44: بصمة (كود الطلب + الموبايل) في مجموعة خاصة — الكود نفسه لا يُحفظ في دليل التجار العام
     try { await _fbSetDoc(_fbDoc(db,'vendor_req',_vRef.id), { k: await _vCredKey(_vCode, phone), createdAt: _fbServerTimestamp() }); _vCodeOk = true; } catch(_vq) {}
+    // r72: حالة الطلب في مستند خاص بمفتاح البصمة (لا تُحفظ أي بصمة للكود في دليل التجار العام)
+    try { await _fbSetDoc(_fbDoc(db,'request_status', await _vQKey(_vCode, phone)), { kind:'vendor', vdoc:_vRef.id, name:String(storeName||'').slice(0,80), category:String(category||'').slice(0,60), date:new Date().toISOString().split('T')[0], status:'pending', id:'', at:Date.now() }); } catch(_vs) {}
     // إشعار للأدمن
     sendNotificationVendor('admin',
       '🏪 طلب انضمام تاجر جديد',
@@ -3539,20 +3540,29 @@ async function vInquiry(){
   if (!/^VRQ-[A-Z0-9]{8}$/.test(code)) { err.textContent = '⚠️ اكتب كود الطلب كما ظهر لك بعد التسجيل (مثل VRQ-AB12CD34)'; err.classList.add('show'); return; }
   if (ph.length < 8) { err.textContent = '⚠️ رقم الموبايل غير مكتمل — اكتبه كاملاً كما سجّلت به (بكود الدولة أو بدونه)'; err.classList.add('show'); return; }
   setBtn('vinq-btn', true, '⏳ جارٍ البحث…');
-  var c = null, v = null;
+  var c = null, v = null; window._vInqRs = null;
   try {
     if (!db) await initFirebase();
+    // r72: الحالة من request_status/<بصمة الكود + الموبايل> ثم مستند التاجر بمعرّفه — والبحث القديم بحقل qk للطلبات السابقة فقط
+    var _qk = await _vQKey(code, ph);
     var res = await Promise.all([
       _fbGetDoc(_fbDoc(db, 'req_creds', await _vCredKey(code, ph))).catch(function(){ return null; }),
-      _fbGetDocs(_fbQuery(_fbCollection(db, 'vendors'), _fbWhere('qk', '==', await _vQKey(code, ph)))).catch(function(){ return null; })
+      _fbGetDoc(_fbDoc(db, 'request_status', _qk)).catch(function(){ return null; })
     ]);
     if (res[0] && res[0].exists()) { c = res[0].data(); window._vInqKey = await _vCredKey(code, ph); }
-    if (res[1] && res[1].docs && res[1].docs.length) v = res[1].docs[0].data();
+    var _rs = (res[1] && res[1].exists()) ? res[1].data() : null;
+    if (_rs && _rs.kind === 'vendor' && _rs.status !== 'rejected' && _rs.vdoc) {
+      try { var _vd = await _fbGetDoc(_fbDoc(db, 'vendors', String(_rs.vdoc))); if (_vd.exists()) v = _vd.data(); } catch(_v) {}
+    }
+    if (!c && !v && !_rs) {
+      try { var _lg = await _fbGetDocs(_fbQuery(_fbCollection(db, 'vendors'), _fbWhere('qk', '==', _qk))); if (_lg && _lg.docs && _lg.docs.length) v = _lg.docs[0].data(); } catch(_l) {}
+    }
+    window._vInqRs = _rs;
   } catch(e) {}
   setBtn('vinq-btn', false, '🔍 استعلام');
   if (!c && !v) {
     // r48: طلب مرفوض — سبب الرفض محفوظ في request_status بمفتاح بصمة (الكود + الموبايل)
-    var rj = null; try { var _rd = await _fbGetDoc(_fbDoc(db, 'request_status', await _vQKey(code, ph))); if (_rd.exists()) rj = _rd.data(); } catch(_r) {}
+    var rj = window._vInqRs || null;
     if (rj && rj.status === 'rejected') { out.innerHTML = '<div style="font-size:15px;font-weight:900;margin-bottom:4px;color:#FF6B6B">❌ لم تتم الموافقة على الطلب</div>' + (rj.name ? '<div style="font-size:13px;color:var(--text-muted)">' + _vEsc(rj.name) + '</div>' : '') + window._peRejBox(rj.reasons, rj.note, 'vendor'); out.style.display = 'block'; out.style.borderColor = '#FF6B6B'; return; }
     err.textContent = '⚠️ لم يتم العثور على طلب بهذه البيانات — تأكد من كود الطلب ورقم الموبايل، أو تواصل مع الإدارة'; err.classList.add('show'); return;
   }

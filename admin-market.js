@@ -1,4 +1,4 @@
-/* PE-LAZY:market build r71 — قسم «سوق السيارات» في لوحة التحكم، يُحمَّل عند أول فتح للقسم (r62) */
+/* PE-LAZY:market build r72 — قسم «سوق السيارات» في لوحة التحكم، يُحمَّل عند أول فتح للقسم (r62) */
 (function(){
 'use strict';
 const _fsGetDocRaw = window._fsGetDocRaw, _fsGetCollection = window._fsGetCollection, _fsDelete = window._fsDelete, _fsQuery = window._fsQuery;
@@ -137,7 +137,7 @@ window._mkApprove = async function(id){
   // r23: الخانة المميزة _9 تستهلك أول رصيد تمييز مدفوع للعضو
   let fd = 0, mem = null;
   if (/_9$/.test(id)) { mem = await _mkMember(a); fd = parseInt((mem.featQ || [])[0]) || 0; }
-  if (!confirm(fd ? 'نشر الإعلان المميز: ⭐ تمييز ' + fd + ' يوماً — مدة الإعلان ' + Math.max(days, fd) + ' يوماً؟' : 'نشر الإعلان لمدة ' + days + ' يوماً؟' + (/_9$/.test(id) ? '\n(لا يوجد رصيد تمييز للعضو — سيُنشر بدون تمييز)' : ''))) return;
+  if (!(await window._peConfirm(fd ? 'نشر الإعلان المميز: ⭐ تمييز ' + fd + ' يوماً — مدة الإعلان ' + Math.max(days, fd) + ' يوماً؟' : 'نشر الإعلان لمدة ' + days + ' يوماً؟' + (/_9$/.test(id) ? '\n(لا يوجد رصيد تمييز للعضو — سيُنشر بدون تمييز)' : ''), {tone:'gold',icon:'ok',title:'تأكيد',ok:'تأكيد'}))) return;
   showLoading(true);
   try {
     if (fd) days = Math.max(days, fd);
@@ -153,7 +153,7 @@ window._mkApprove = async function(id){
 };
 window._mkReject = async function(id){
   const a = (window._mkAds || []).find(function(x){ return x.docId === id; }); if (!a) return;
-  const r = prompt('سبب رفض الإعلان (يظهر للعضو):', 'الصور غير واضحة أو البيانات غير مكتملة'); if (r === null) return;
+  const r = (await window._pePrompt('سبب رفض الإعلان (يظهر للعضو):', 'الصور غير واضحة أو البيانات غير مكتملة', {title:'إدخال',multiline:true,ok:'حفظ'})); if (r === null) return;
   showLoading(true);
   try {
     const upd = { status: 'rejected', rejectReason: String(r).slice(0, 200), updatedAt: new Date() };
@@ -167,7 +167,7 @@ window._mkReject = async function(id){
 window._mkHide = async function(id, hide){
   const a = (window._mkAds || []).find(function(x){ return x.docId === id; }); if (!a) return;
   let r = '';
-  if (hide) { r = prompt('إخفاء الإعلان من السوق — السبب (يظهر للعضو):', 'مخالفة لقواعد السوق'); if (r === null) return; }
+  if (hide) { r = (await window._pePrompt('إخفاء الإعلان من السوق — السبب (يظهر للعضو):', 'مخالفة لقواعد السوق', {title:'إدخال',multiline:true,ok:'حفظ'})); if (r === null) return; }
   showLoading(true);
   try {
     const upd = hide ? { status: 'hidden', adminHidden: true, rejectReason: String(r).slice(0, 200), updatedAt: new Date() } : { status: 'active', adminHidden: false, rejectReason: '', updatedAt: new Date() };
@@ -181,7 +181,7 @@ window._mkHide = async function(id, hide){
 window._mkExtend = async function(id){
   const a = (window._mkAds || []).find(function(x){ return x.docId === id; }); if (!a) return;
   const days = parseInt(window._mkCfg.adDays) || 30;
-  if (!confirm('تمديد الإعلان ' + days + ' يوماً من اليوم؟')) return;
+  if (!(await window._peConfirm('تمديد الإعلان ' + days + ' يوماً من اليوم؟', {tone:'gold',icon:'ok',title:'تأكيد',ok:'تأكيد'}))) return;
   try { const upd = { expiresAt: new Date(Date.now() + days * 86400000), updatedAt: new Date() }; await _fsPatch('market_ads', id, upd); Object.assign(a, upd); showToast('✅ تم التمديد', 'success'); } catch(e) { showToast('خطأ: ' + e.message, 'error'); }
   window._mkBadge(); window._mkRender();
 };
@@ -194,13 +194,13 @@ window._mkExtra = async function(id){
   const a = (window._mkAds || []).find(function(x){ return x.docId === id; }); if (!a) return;
   const m = await _mkMember(a); if (!m.id) { showToast('العضو غير موجود', 'error'); return; }
   const cur = parseInt(m.adExtra) || 0;
-  const v = prompt('عدد الإعلانات الإضافية للعضو ' + m.id + ' (الحالي ' + cur + ') — بعد استلام رسوم الإعلان الإضافي:', String(cur + 1)); if (v === null) return;
+  const v = (await window._pePrompt('عدد الإعلانات الإضافية للعضو ' + m.id + ' (الحالي ' + cur + ') — بعد استلام رسوم الإعلان الإضافي:', String(cur + 1), {title:'أدخل الرقم',type:'text',ok:'حفظ'})); if (v === null) return;
   const n = Math.max(0, Math.min(7, parseInt(v) || 0));
   try { await _fsPatch('members', a.mdoc, { adExtra: n }); await logActivity('إعلانات إضافية لعضو', m.id, String(n)); showToast('✅ أصبح للعضو ' + n + ' إعلان إضافي', 'success'); } catch(e) { showToast('خطأ: ' + e.message, 'error'); }
 };
 window._mkDel = async function(id){
   if (window._currentRole !== 'admin') { showToast('⛔ للأدمن فقط', 'error'); return; }
-  if (!confirm('حذف الإعلان نهائياً مع صوره وبيانات التحقق؟')) return;
+  if (!(await window._peConfirm('حذف الإعلان نهائياً مع صوره وبيانات التحقق؟', {tone:'danger',title:'تأكيد الحذف',ok:'حذف'}))) return;
   showLoading(true);
   try {
     for (const c of ['market_photos','market_details','market_private']) { try { await _fsDelete(c, id); } catch(_d) {} }
@@ -273,7 +273,7 @@ window._mkPayOk = async function(id){
   let m = {}; try { m = (await _fsGetDocRaw('members', p.mdoc)) || {}; } catch(_m) {}
   if (!m.id) { showToast('العضو غير موجود', 'error'); return; }
   const upd = p.item === 'extra' ? { adExtra: Math.min(7, (parseInt(m.adExtra) || 0) + 1) } : { featQ: (m.featQ || []).concat([it[1]]) };
-  if (!confirm('قبول ' + it[0] + ' للعضو ' + m.id + ' (' + _stMoney(p.amount) + ')؟\n' + (p.item === 'extra' ? 'سيصبح له ' + upd.adExtra + ' إعلان إضافي.' : 'يُضاف له رصيد إعلان مميز ' + it[1] + ' يوماً — يبدأ التمييز من تاريخ نشر إعلانه المميز.'))) return;
+  if (!(await window._peConfirm('قبول ' + it[0] + ' للعضو ' + m.id + ' (' + _stMoney(p.amount) + ')؟\n' + (p.item === 'extra' ? 'سيصبح له ' + upd.adExtra + ' إعلان إضافي.' : 'يُضاف له رصيد إعلان مميز ' + it[1] + ' يوماً — يبدأ التمييز من تاريخ نشر إعلانه المميز.'), {tone:'gold',icon:'ok',title:'تأكيد',ok:'تأكيد'}))) return;
   showLoading(true);
   try {
     await _fsPatch('members', p.mdoc, upd);
@@ -288,7 +288,7 @@ window._mkPayOk = async function(id){
 window._mkPayNo = async function(id){
   if (window._currentRole !== 'admin') { showToast('⛔ للأدمن فقط', 'error'); return; }
   const p = (window._mkPays || []).find(function(x){ return x.docId === id; }); if (!p || p.status !== 'pending') return;
-  const r = prompt('سبب الرفض (يظهر للعضو):', 'المبلغ غير مطابق أو الإيصال غير واضح'); if (r === null) return;
+  const r = (await window._pePrompt('سبب الرفض (يظهر للعضو):', 'المبلغ غير مطابق أو الإيصال غير واضح', {title:'أدخل الرقم',type:'text',ok:'حفظ'})); if (r === null) return;
   showLoading(true);
   try {
     const pu = { status: 'rejected', reason: String(r).slice(0, 200), reviewer: window._currentLabel || '', reviewedAt: new Date() };
@@ -360,7 +360,7 @@ window._mkSweep = async function(manual){
 };
 window._mkSweepNow = async function(){
   if (window._currentRole !== 'admin') { showToast('⛔ للأدمن فقط', 'error'); return; }
-  if (!confirm('تنظيف السوق الآن؟\n• حذف الإعلانات المنتهية / المُباعة / المرفوضة التي مر عليها أكثر من مهلة الحذف (مع صورها وتفاوضاتها)\n• تنبيه أصحاب الإعلانات المنتهية حديثاً والمشترين بموعد الحذف')) return;
+  if (!(await window._peConfirm('تنظيف السوق الآن؟\n• حذف الإعلانات المنتهية / المُباعة / المرفوضة التي مر عليها أكثر من مهلة الحذف (مع صورها وتفاوضاتها)\n• تنبيه أصحاب الإعلانات المنتهية حديثاً والمشترين بموعد الحذف', {tone:'danger',title:'تأكيد الحذف',ok:'حذف'}))) return;
   showLoading(true);
   try { const r = await window._mkSweep(true); showToast(r ? '✅ حُذف ' + r.del + ' إعلان · نُبّه ' + r.warn + ' · صور إيصالات ' + r.img : 'التنظيف يعمل بالفعل', 'success'); }
   catch(e) { showToast('خطأ: ' + e.message, 'error'); }
@@ -388,7 +388,7 @@ window._mkRenderVis = function(){
 };
 window._mkVisBlock = async function(id, on){
   if (window._currentRole !== 'admin') { showToast('⛔ للأدمن فقط', 'error'); return; }
-  if (!confirm(on ? 'حظر هذا الزائر؟ لن يستطيع إرسال طلبات تواصل أو عروض جديدة من هذا الجهاز.' : 'إلغاء حظر هذا الزائر؟')) return;
+  if (!(await window._peConfirm(on ? 'حظر هذا الزائر؟ لن يستطيع إرسال طلبات تواصل أو عروض جديدة من هذا الجهاز.' : 'إلغاء حظر هذا الزائر؟', {tone:'danger',icon:'ban',title:'تأكيد الحظر',ok:'حظر'}))) return;
   showLoading(true);
   try { await _fsPatch('market_visitors', id, { blocked: !!on }); const v = (window._mkVis || []).find(function(x){ return x.docId === id; }); if (v) v.blocked = !!on;
     try { await logActivity(on ? 'حظر زائر السوق' : 'إلغاء حظر زائر السوق', 'market', id); } catch(_l) {}
@@ -397,5 +397,5 @@ window._mkVisBlock = async function(id, on){
 };
 
 
-window.__peLazy_market = 'r71';
+window.__peLazy_market = 'r72';
 })();

@@ -358,12 +358,12 @@ function renderNotifPanel() {
       var chk = sel.has(n2.id) ? "checked" : "";
       var dt  = n2.createdAt && n2.createdAt.toDate ? new Date(n2.createdAt.toDate()).toLocaleString("ar-EG") : "";
       var hasNav = n2.data && n2.data.type;
-      var safeId = (n2.id||"").replace(/"/g,"");
+      var safeId = esc(n2.id||""); // r72: معرّف الإشعار قد يصنعه زائر — يُهرَّب داخل السمة
       var navBtn = hasNav
         ? "<button data-nid2='"+safeId+"' onmousedown='var el=this;var found=(window._notifItems||[]).find(function(x){return x.id===el.dataset.nid2;});if(found)window.notifNavigate(el.dataset.nid2,found.data)' style='margin-top:6px;background:rgba(201,168,76,0.15);border:1px solid rgba(201,168,76,0.3);color:var(--gold);padding:3px 10px;border-radius:6px;font-size:10px;cursor:pointer'>&#x1F517; فتح الطلب</button>"
         : "";
       html += "<div style='display:flex;align-items:flex-start;gap:8px;padding:10px;border-radius:10px;margin-bottom:6px;background:"+bg+";border:1px solid "+br+"'>"
-        + "<input type='checkbox' "+chk+" data-nid='"+n2.id+"' onchange='window.notifToggle(this.dataset.nid)' style='margin-top:3px;accent-color:var(--gold);width:15px;height:15px;flex-shrink:0;cursor:pointer'>"
+        + "<input type='checkbox' "+chk+" data-nid='"+esc(n2.id||"")+"' onchange='window.notifToggle(this.dataset.nid)' style='margin-top:3px;accent-color:var(--gold);width:15px;height:15px;flex-shrink:0;cursor:pointer'>"
         + "<div style='flex:1;min-width:0'>"
           + "<div style='display:flex;justify-content:space-between;gap:6px'>"
             + "<div style='font-size:12px;font-weight:700;color:"+cl+"'>"+esc(n2.title||"")+"</div>"+dot
@@ -1045,7 +1045,7 @@ window.runSecurityMigration = async function() {
     say('⚠️ القواعد الجديدة (r9) غير منشورة بعد. انشر firestore.rules أولاً ثم أعد المحاولة.\n🔎 تشخيص: ' + _diag + '\nسرّي: ' + (window._adminSecure ? 'نعم' : 'لا'));
     return;
   }
-  if (!confirm('نقل هاشات كلمات المرور وصور الرخص إلى المجموعات المحمية؟\n(خذ نسخة احتياطية أولاً)')) return;
+  if (!(await window._peConfirm('نقل هاشات كلمات المرور وصور الرخص إلى المجموعات المحمية؟\n(خذ نسخة احتياطية أولاً)', {tone:'gold',icon:'ok',title:'تأكيد',ok:'تأكيد'}))) return;
   showLoading(true);
   const st = { mSec:0, mLic:0, vSec:0, cleaned:0, noPass:0, errors:0 };
   try {
@@ -1262,7 +1262,7 @@ window.doRestoreBackup = async function(event) {
     const okCols = new Set(window._BK_COLS);
     const cols = Object.keys(backup.data).filter(function(c){ return okCols.has(c); });
     const nDocs = cols.reduce(function(a, c){ return a + (Array.isArray(backup.data[c]) ? backup.data[c].length : 0); }, 0);
-    if (!confirm('استعادة ' + nDocs + ' مستند من نسخة ' + String(backup.date || '').slice(0, 10) + '؟\n\nتُضاف المستندات غير الموجودة فقط — ولا يُستبدل أي مستند موجود حالياً.')) return;
+    if (!(await window._peConfirm('استعادة ' + nDocs + ' مستند من نسخة ' + String(backup.date || '').slice(0, 10) + '؟\n\nتُضاف المستندات غير الموجودة فقط — ولا يُستبدل أي مستند موجود حالياً.', {tone:'gold',icon:'ok',title:'تأكيد',ok:'تأكيد'}))) return;
     showLoading(true);
     let restored = 0, skipped = 0, failedN = 0, done = 0;
     for (const col of cols) {
@@ -1734,6 +1734,7 @@ async function loadAll(mode) {
       updateStats();
       _LT.at = _t0;
       if (window._currentRole === 'admin') setTimeout(function(){ try { window._plateSync(false); } catch(_ps) {} }, 1500);
+      if (window._currentRole === 'admin') setTimeout(function(){ try { window._vQkMigrate().catch(function(){}); } catch(_qm) {} }, 2500);
       // r25: التنظيف الأسبوعي للسوق (في الخلفية — يتحقق بنفسه من مرور أسبوع)
       if (window._currentRole === 'admin' && !window._logSweepTried) { window._logSweepTried = true; setTimeout(function(){ try { window._logSweep().catch(function(){}); } catch(_ls) {} }, 9000); }
       if (window._currentRole === 'admin' && !window._mkSweepTried) { window._mkSweepTried = true; setTimeout(function(){ try { window._peLazy('market').then(function(){ return window._mkSweep(false); }).then(function(r){ if (r && (r.del || r.warn)) showToast('🧹 تنظيف السوق: حُذف ' + r.del + ' إعلان منتهٍ · نُبّه ' + r.warn, 'success'); }).catch(function(){}); } catch(_sw) {} }, 6000); }
@@ -1871,7 +1872,7 @@ async function _delOfferImgs(offerId){
 }
 async function rejectOffer(docId) {
   if(window._currentRole!=='admin' && window._currentRole!=='assistant'){ showToast('⛔ غير مسموح','error'); return; }
-  if(!confirm('هل تريد رفض وحذف هذا العرض؟')) return;
+  if(!(await window._peConfirm('هل تريد رفض وحذف هذا العرض؟', {tone:'danger',title:'تأكيد الحذف',ok:'حذف'}))) return;
   try {
     await _delOfferImgs(docId);
     await _fsDelete('offers',docId);
@@ -2250,7 +2251,7 @@ function renderPendingVendors() {
         <td><div class="member-name">${esc(v.storeName)}</div><div style="font-size:11px;color:var(--text-muted)">${esc(v.manager)}</div></td>
         <td>${esc(v.category)}</td><td>${maskPhone(v.phone,window._currentRole)}</td><td>${esc(v.date)}</td>
         <td><span class="status-badge status-pending">${t('pending')}</span></td>
-        <td><button class="btn btn-view" onclick="viewVendorRequest('${jsq(v.docId)}')">🔍</button></td>
+        <td><button class="btn btn-view" onclick="viewVendorRequest('${jsq(v.docId)}')">🔍 مراجعة الطلب</button></td>
       </tr>`).join('');
 }
 
@@ -2580,7 +2581,7 @@ window.viewRequest = function(docId) {
 
   window.removeSAAccount = async function(idx) {
     if(window._currentRole !== 'admin') { showToast('⛔ للأدمن فقط','error'); return; }
-    if(!confirm('هل تريد حذف هذا الحساب؟ سيفقد صلاحياته فوراً.')) return;
+    if(!(await window._peConfirm('هل تريد حذف هذا الحساب؟ سيفقد صلاحياته فوراً.', {tone:'danger',title:'تأكيد الحذف',ok:'حذف'}))) return;
     showLoading(true);
     try {
       const cfg = await _fsGetDocRaw('app_config','adminAuth');
@@ -3357,8 +3358,10 @@ async function rejectVendor(docId, why) {
     if(v) await deleteVendorOffers(v.id);
     await _vReqClean(docId);
     await _fsDelete('vendors',docId);
-    // r48: التاجر يرى سبب الرفض في «استعلام طلب» — المفتاح هو بصمة (كود الطلب + الموبايل) المحفوظة في qk
-    if (v && /^[0-9a-f]{64}$/.test(String(v.qk||''))) await _rejStatus(v.qk, { kind:'vendor', name:String(v.storeName||''), date:v.date||'', status:'rejected', id:'' }, why);
+    // r48/r72: التاجر يرى سبب الرفض في «استعلام طلب» — المفتاح بصمة (كود الطلب + الموبايل): من request_status (r72) أو حقل qk القديم
+    let _rk = (v && /^[0-9a-f]{64}$/.test(String(v.qk||''))) ? v.qk : '';
+    if (!_rk) { try { const _rr = await _fsQuery('request_status', [['vdoc', docId]], 1); if (_rr[0] && /^[0-9a-f]{64}$/.test(String(_rr[0].docId||''))) _rk = _rr[0].docId; } catch(_rq) {} }
+    if (_rk) await _rejStatus(_rk, { kind:'vendor', name:String((v && v.storeName)||''), date:(v && v.date)||'', status:'rejected', id:'' }, why);
     await logActivity('رفض تاجر', v?.id||docId, 'تم رفض وحذف طلب التاجر' + (why && why.reasons && why.reasons.length ? ' — ' + why.reasons.join('، ') : ''));
     showToast('تم رفض وحذف الطلب','success'); await loadAll();
     if(v && v.reqRef) window.deleteNotifByRef('vendor_request', v.reqRef);
@@ -3568,6 +3571,24 @@ window._subBadge = function(x) {
 
 // ══ r36: تغيير خطة اشتراك عضو/تاجر يدوياً (تجريبي / مؤسس / مدفوع / بانتظار الدفع) — للأدمن فقط ══
 // تجريبي = حذف حقول الاشتراك فعلياً (القواعد تعتبر غياب subEnd «ساري دائماً»؛ قيمة null كانت ستمنع الحساب)
+// r72: نقل بصمة طلب التاجر (qk) من دليل التجار العام إلى request_status — كانت تسمح بتخمين كود الطلب دون اتصال ثم قراءة كلمة السر المؤقتة
+window._vQkMigrate = async function(){
+  if (window._currentRole !== 'admin' || window._vQkBusy) return 0;
+  const list = (window._vendors || []).filter(function(v){ return /^[0-9a-f]{64}$/.test(String(v.qk || '')); });
+  if (!list.length) return 0;
+  window._vQkBusy = true; let n = 0;
+  try {
+    for (const v of list) {
+      try {
+        await _fsSet('request_status', v.qk, { kind:'vendor', vdoc:v.docId, name:String(v.storeName||'').slice(0,80), category:String(v.category||'').slice(0,60), date:String(v.date||''), status:String(v.status||'pending'), id:'', at:(function(){ const d = window._tsDate ? window._tsDate(v.createdAt) : null; return d && !isNaN(d.getTime()) ? d.getTime() : Date.now(); })() });
+        await _fsPatchDel('vendors', v.docId, {}, ['qk']);
+        delete v.qk; n++;
+      } catch(e) { console.warn('[r72] qk migrate', v.docId, e); }
+    }
+  } finally { window._vQkBusy = false; }
+  if (n) try { await logActivity('أمان', 'vendors', 'نقل بصمات طلبات التجار من الدليل العام: ' + n); } catch(_l) {}
+  return n;
+};
 async function _fsPatchDel(col, id, data, del) {
   const keys = Object.keys(data).concat(del || []);
   const mask = keys.map(function(k){ return '&updateMask.fieldPaths=' + encodeURIComponent(k); }).join('');
@@ -3879,14 +3900,14 @@ window.approvePaymentProof = async function(id) {
   const monthly = p[kk + 'Mode'] === 'month' && p[kk + 'Monthly'] ? p[kk + 'Monthly'] : (total ? total / planM : 0);
   const paid = parseFloat(x.amount) || 0;
   let sug = planM; if (total && paid < total && monthly) sug = Math.max(1, Math.min(planM, Math.floor((paid + 0.5) / monthly)));
-  const ans = prompt('المبلغ المدفوع: ' + paid + ' جنيه — قيمة الخطة: ' + (total || 'مجانية') + ' جنيه لمدة ' + planM + ' شهر' + (monthly ? ' (≈ ' + Math.round(monthly) + ' شهرياً)' : '') + '\n\nعدد أشهر التجديد المستحقة:', String(sug));
+  const ans = (await window._pePrompt('المبلغ المدفوع: ' + paid + ' جنيه — قيمة الخطة: ' + (total || 'مجانية') + ' جنيه لمدة ' + planM + ' شهر' + (monthly ? ' (≈ ' + Math.round(monthly) + ' شهرياً)' : '') + '\n\nعدد أشهر التجديد المستحقة:', String(sug), {title:'أدخل الرقم',type:'text',ok:'حفظ'}));
   if (ans === null) return;
   const months = parseInt(String(ans).replace(/[٠-٩]/g, function(d){ return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); }), 10);
   if (!(months >= 1 && months <= 36)) { showToast('⚠️ عدد أشهر غير صحيح (1 – 36)','error'); return; }
   const now = new Date(); const cur = window._tsDate(acc.subEnd);
   const base = (cur && cur > now) ? cur : now;
   const newEnd = window._addMonths(base, months);
-  if (!confirm('قبول الدفع وتجديد اشتراك ' + (acc.id||'') + ' لمدة ' + months + ' شهر حتى ' + newEnd.toLocaleDateString('ar-EG') + '؟')) return;
+  if (!(await window._peConfirm('قبول الدفع وتجديد اشتراك ' + (acc.id||'') + ' لمدة ' + months + ' شهر حتى ' + newEnd.toLocaleDateString('ar-EG') + '؟', {tone:'gold',icon:'ok',title:'تأكيد',ok:'تأكيد'}))) return;
   showLoading(true);
   try {
     const upd = { subEnd: newEnd, plan: 'paid', rem14: false, rem3: false }; if (!cur || cur <= now) upd.subStart = now;
@@ -3902,7 +3923,7 @@ window.approvePaymentProof = async function(id) {
 window.rejectPaymentProof = async function(id) {
   if (window._currentRole !== 'admin' && window._currentRole !== 'assistant') return;
   const x = (window._payProofs||[]).find(function(p){ return p._id === id; }); if (!x) return;
-  const reason = prompt('سبب الرفض (سيظهر للعضو/التاجر):', 'المبلغ غير مطابق أو المستند غير واضح');
+  const reason = (await window._pePrompt('سبب الرفض (سيظهر للعضو/التاجر):', 'المبلغ غير مطابق أو المستند غير واضح', {title:'أدخل الرقم',type:'text',ok:'حفظ'}));
   if (reason === null) return;
   showLoading(true);
   try {
@@ -3967,7 +3988,7 @@ window.viewTermsAdmin = function() {
 window.publishTermsVersion = async function() {
   if (window._currentRole !== 'admin') return;
   const next = (window._termsAdminVer || 1) + 1;
-  if (!confirm('نشر نسخة جديدة من القواعد (الإصدار ' + next + ')؟\nسيُطلب من كل الأعضاء والتجار قراءة القواعد والموافقة عليها مرة أخرى عند دخولهم القادم.')) return;
+  if (!(await window._peConfirm('نشر نسخة جديدة من القواعد (الإصدار ' + next + ')؟\nسيُطلب من كل الأعضاء والتجار قراءة القواعد والموافقة عليها مرة أخرى عند دخولهم القادم.', {tone:'gold',icon:'ok',title:'تأكيد',ok:'تأكيد'}))) return;
   showLoading(true);
   try {
     await _fsSet('app_config','terms', { version: next, updatedAt: new Date() });
@@ -4282,7 +4303,7 @@ window._stShowTab = function(tab){
 window._stSaveOpen = async function(){
   if (window._currentRole !== 'admin') { showToast('⛔ للأدمن فقط','error'); return; }
   const el = document.getElementById('st-open'), on = !!el.checked;
-  if (!confirm(on ? 'فتح المتجر لاستقبال طلبات الأعضاء الآن؟' : 'إيقاف استقبال الطلبات؟ يبقى المتجر ظاهراً للتصفح فقط مع رسالة «قيد التجهيز».')) { el.checked = !on; return; }
+  if (!(await window._peConfirm(on ? 'فتح المتجر لاستقبال طلبات الأعضاء الآن؟' : 'إيقاف استقبال الطلبات؟ يبقى المتجر ظاهراً للتصفح فقط مع رسالة «قيد التجهيز».', {tone:'gold',icon:'ok',title:'تأكيد',ok:'تأكيد'}))) { el.checked = !on; return; }
   try {
     await _fsPatch('app_config','features', { storeOpen: on, updatedAt: new Date() });
     const ft = document.getElementById('ft-storeOpen'); if (ft) ft.checked = on;
@@ -4294,7 +4315,7 @@ window._stSaveOpen = async function(){
 window._stSaveToggle = async function(){
   if (window._currentRole !== 'admin') { showToast('⛔ للأدمن فقط','error'); return; }
   const on = document.getElementById('st-toggle').checked;
-  if (on && !(window._stItems || []).some(function(x){ return x.active; }) && !confirm('لا توجد منتجات مفعّلة بعد — تفعيل المتجر للأعضاء على أي حال؟')) { document.getElementById('st-toggle').checked = false; return; }
+  if (on && !(window._stItems || []).some(function(x){ return x.active; }) && !(await window._peConfirm('لا توجد منتجات مفعّلة بعد — تفعيل المتجر للأعضاء على أي حال؟', {tone:'warn',title:'تأكيد الإجراء',ok:'تأكيد'}))) { document.getElementById('st-toggle').checked = false; return; }
   try {
     const f = await window._getFeatures();
     await _fsPatch('app_config','features', { store: on, updatedAt: new Date() });
@@ -4439,7 +4460,7 @@ window._stDelSel = async function(){
   const ids = Object.keys(window._stSel || {});
   if (!ids.length) { showToast('حدّد طلباً واحداً على الأقل','error'); return; }
   if (window._currentRole !== 'admin' || !window._adminSecure) { showToast('⛔ للأدمن فقط (دخول آمن)','error'); return; }
-  if (!confirm('حذف ' + ids.length + ' طلب نهائياً من قاعدة البيانات؟\nلا يمكن التراجع عن هذه العملية.')) return;
+  if (!(await window._peConfirm('حذف ' + ids.length + ' طلب نهائياً من قاعدة البيانات؟\nلا يمكن التراجع عن هذه العملية.', {tone:'danger',title:'تأكيد الحذف',ok:'حذف'}))) return;
   showLoading(true);
   let ok = 0;
   for (const id of ids) { try { await _fsDelete('store_orders', id); ok++; } catch(e) {} }
@@ -4470,10 +4491,10 @@ async function _stStock(o, sign, kind){
 }
 window._stConfirm = async function(id){
   const o = (window._stOrders || []).find(function(x){ return x.docId === id; }); if (!o) return;
-  const shipS = prompt('تأكيد الطلب #' + _stShort(id) + '\nالإجمالي ' + _stMoney(o.total) + '\n\nاكتب مصاريف الشحن بالجنيه (0 إن لم توجد):', '0');
+  const shipS = (await window._pePrompt('تأكيد الطلب #' + _stShort(id) + '\nالإجمالي ' + _stMoney(o.total) + '\n\nاكتب مصاريف الشحن بالجنيه (0 إن لم توجد):', '0', {title:'أدخل الرقم',type:'text',ok:'حفظ'}));
   if (shipS === null) return;
   const ship = Math.max(0, parseInt(String(shipS).replace(/\D/g, '')) || 0);
-  const note = prompt('ملاحظة للعضو (اختياري) — مثل موعد التوصيل المتوقع:', '') || '';
+  const note = (await window._pePrompt('ملاحظة للعضو (اختياري) — مثل موعد التوصيل المتوقع:', '', {title:'إدخال',multiline:true,ok:'حفظ'})) || '';
   const fin = (Number(o.total) || 0) + ship;
   const next = o.payMethod === 'cod' ? 'confirmed' : 'awaiting_payment';
   showLoading(true);
@@ -4579,7 +4600,7 @@ window._stFillStoreInfo = function(){
 window._stSetStatus = async function(id, st){
   const o = (window._stOrders || []).find(function(x){ return x.docId === id; }); if (!o) return;
   const lbl = { confirmed:'تأكيد استلام الدفع', shipped:'تسجيل الشحن', delivered:'تسجيل التسليم' }[st] || st;
-  if (!confirm(lbl + ' للطلب #' + _stShort(id) + '؟')) return;
+  if (!(await window._peConfirm(lbl + ' للطلب #' + _stShort(id) + '؟', {tone:'warn',title:'تأكيد الإجراء',ok:'تأكيد'}))) return;
   showLoading(true);
   try {
     const _upd = { status: st, updatedAt: new Date() };
@@ -4596,7 +4617,7 @@ window._stSetStatus = async function(id, st){
 // r17.1: رفض الاستلام أمام المندوب = إرجاع مجاني (يعود المخزون، ويُرد المحوَّل كاملاً)
 window._stRefused = async function(id){
   const o = (window._stOrders || []).find(function(x){ return x.docId === id; }); if (!o) return;
-  const r = prompt('تسجيل رفض العضو للطلب #' + _stShort(id) + ' عند الاستلام (إرجاع مجاني).\nاكتب ملاحظة (اختياري):', '');
+  const r = (await window._pePrompt('تسجيل رفض العضو للطلب #' + _stShort(id) + ' عند الاستلام (إرجاع مجاني).\nاكتب ملاحظة (اختياري):', '', {title:'إدخال',multiline:true,ok:'حفظ'}));
   if (r === null) return;
   showLoading(true);
   try {
@@ -4616,16 +4637,16 @@ window._stReturnDecide = async function(id, ok){
     // r19: قبول مبدئي ← إذن إرجاع مسلسل RMA-YYYY-000001 بالأصناف المطلوب إرجاعها والمبلغ المتوقع
     const c = window._retCalc(o);
     const lines = c.lines.map(function(l){ return '• ' + l.name + ' × ' + l.qty + (l.qty < l.ordered ? ' (من ' + l.ordered + ')' : ''); }).join('\n');
-    const note = prompt('قبول الإرجاع وإصدار إذن إرجاع للطلب ' + (o.ordNo || '#' + _stShort(id)) + '\n\n' + lines
+    const note = (await window._pePrompt('قبول الإرجاع وإصدار إذن إرجاع للطلب ' + (o.ordNo || '#' + _stShort(id)) + '\n\n' + lines
       + '\n\nالسبب: ' + (_ST_RET_REASONS[o.returnReason] || '') + '\nالمبلغ المتوقع: ' + _stMoney(c.total) + (c.shipFee ? (c.ship ? ' (شامل رد الشحن)' : ' (' + (c.shipWhy === 'partial' ? 'إرجاع جزئي — ' : '') + 'بدون رسوم الشحن ' + c.shipFee + ')') : '')
-      + '\nالمبلغ النهائي يُحدَّد بعد المعاينة.\n\nتعليمات للعضو لتسليم المنتج (اختياري):', 'سيتواصل معك المندوب لاستلام المنتج بحالته الأصلية');
+      + '\nالمبلغ النهائي يُحدَّد بعد المعاينة.\n\nتعليمات للعضو لتسليم المنتج (اختياري):', 'سيتواصل معك المندوب لاستلام المنتج بحالته الأصلية', {title:'أدخل الرقم',type:'text',ok:'حفظ'}));
     if (note === null) return;
     showLoading(true);
     let rmaNo;
     try { rmaNo = (o.rma && o.rma.no) || await window._stSerial('RMA'); } catch(e) { showLoading(false); showToast('خطأ: ' + e.message, 'error'); return; }
     upd = { status: 'return_approved', refundAmount: c.total, rma: { no: rmaNo, at: new Date(), note: String(note).slice(0, 200) }, returnDecisionNote: String(note).slice(0, 200), updatedAt: new Date() };
   } else {
-    const r = prompt('رفض طلب الإرجاع — اكتب السبب (يظهر للعضو):', 'المنتج ليس بحالته الأصلية');
+    const r = (await window._pePrompt('رفض طلب الإرجاع — اكتب السبب (يظهر للعضو):', 'المنتج ليس بحالته الأصلية', {title:'إدخال',multiline:true,ok:'حفظ'}));
     if (r === null) return;
     upd = { status: 'return_rejected', returnDecisionNote: String(r).slice(0, 200), updatedAt: new Date() };
     showLoading(true);
@@ -4644,7 +4665,7 @@ window._stReturnDecide = async function(id, ok){
 // r17.2: استلام المرتجع من المندوب ← فترة فحص ومراجعة (يراها العضو) ← تقرير المعاينة
 window._stReturnReceived = async function(id){
   const o = (window._stOrders || []).find(function(x){ return x.docId === id; }); if (!o) return;
-  if (!confirm('تسجيل استلام المنتج المرتجع للطلب ' + (o.ordNo || '#' + _stShort(id)) + ' وبدء معاينته؟\nسيظهر للعضو أن المنتج «قيد الفحص والمراجعة».')) return;
+  if (!(await window._peConfirm('تسجيل استلام المنتج المرتجع للطلب ' + (o.ordNo || '#' + _stShort(id)) + ' وبدء معاينته؟\nسيظهر للعضو أن المنتج «قيد الفحص والمراجعة».', {tone:'gold',icon:'ok',title:'تأكيد',ok:'تأكيد'}))) return;
   showLoading(true);
   try {
     const upd = { status: 'return_received', returnReceivedAt: new Date(), updatedAt: new Date() };
@@ -4742,7 +4763,7 @@ window._stInspWa = function(id){
 };
 window._stInspContacted = async function(id){
   const o = (window._stOrders || []).find(function(x){ return x.docId === id; }); if (!o || !o.insp) return;
-  if (!confirm('تأكيد أنك تواصلت مع العضو ' + (o.pid || '') + ' ووضّحت له سبب رفض الأصناف؟')) return;
+  if (!(await window._peConfirm('تأكيد أنك تواصلت مع العضو ' + (o.pid || '') + ' ووضّحت له سبب رفض الأصناف؟', {tone:'warn',title:'تأكيد الإجراء',ok:'تأكيد'}))) return;
   showLoading(true);
   try {
     const insp = Object.assign({}, o.insp, { contactedAt: new Date() });
@@ -4755,7 +4776,7 @@ window._stInspContacted = async function(id){
 // رفض كامل بعد المعاينة والتواصل ← إغلاق المرتجع وإعادة المنتج على حساب العضو
 window._stReturnBack = async function(id){
   const o = (window._stOrders || []).find(function(x){ return x.docId === id; }); if (!o) return;
-  if (!confirm('إغلاق المرتجع كمرفوض وإعادة المنتج للعضو على حسابه؟')) return;
+  if (!(await window._peConfirm('إغلاق المرتجع كمرفوض وإعادة المنتج للعضو على حسابه؟', {tone:'warn',title:'تأكيد الإجراء',ok:'تأكيد'}))) return;
   showLoading(true);
   try {
     const upd = { status: 'return_rejected', returnDecisionNote: 'لم يُقبل المرتجع بعد المعاينة — يُعاد المنتج إليك على حسابك (راجع تقرير المعاينة)', returnBack: { at: new Date() }, updatedAt: new Date() };
@@ -4816,7 +4837,7 @@ window._stCnSave = async function(){
 };
 window._stMarkRefunded = async function(id){
   const o = (window._stOrders || []).find(function(x){ return x.docId === id; }); if (!o) return;
-  if (!confirm('تأكيد أنك رددت المبلغ المحوَّل للعضو ' + (o.pid || '') + '؟')) return;
+  if (!(await window._peConfirm('تأكيد أنك رددت المبلغ المحوَّل للعضو ' + (o.pid || '') + '؟', {tone:'warn',title:'تأكيد الإجراء',ok:'تأكيد'}))) return;
   showLoading(true);
   try {
     await _fsPatch('store_orders', id, { refunded: true, updatedAt: new Date() }); o.refunded = true;
@@ -4827,7 +4848,7 @@ window._stMarkRefunded = async function(id){
 };
 window._stPayMissing = async function(id){
   const o = (window._stOrders || []).find(function(x){ return x.docId === id; }); if (!o) return;
-  const r = prompt('سيعود الطلب إلى «بانتظار الدفع». اكتب رسالة للعضو:', 'لم يصل التحويل — راجع بيانات الدفع وأعد الإرسال');
+  const r = (await window._pePrompt('سيعود الطلب إلى «بانتظار الدفع». اكتب رسالة للعضو:', 'لم يصل التحويل — راجع بيانات الدفع وأعد الإرسال', {title:'إدخال',multiline:true,ok:'حفظ'}));
   if (r === null) return;
   showLoading(true);
   try {
@@ -4840,7 +4861,7 @@ window._stPayMissing = async function(id){
 };
 window._stCancel = async function(id){
   const o = (window._stOrders || []).find(function(x){ return x.docId === id; }); if (!o) return;
-  const r = prompt('إلغاء الطلب #' + _stShort(id) + ' — اكتب سبب الإلغاء (يظهر للعضو):', 'القطعة غير متوفرة حالياً');
+  const r = (await window._pePrompt('إلغاء الطلب #' + _stShort(id) + ' — اكتب سبب الإلغاء (يظهر للعضو):', 'القطعة غير متوفرة حالياً', {title:'إدخال',multiline:true,ok:'حفظ'}));
   if (r === null) return;
   showLoading(true);
   try {
@@ -4949,7 +4970,7 @@ window._stSaveItem = async function(){
   if (!(stock >= 0)) { showToast('اكتب الكمية المتاحة (0 أو أكثر)','error'); return; }
   const costS = String(document.getElementById('st-ed-cost').value || '').trim();
   if (costS !== '' && !(Number(costS) >= 0)) { showToast('سعر التكلفة رقم 0 أو أكثر — أو اتركه فارغاً','error'); return; }
-  if (costS !== '' && Number(costS) > price && !confirm('سعر التكلفة (' + costS + ') أكبر من سعر البيع (' + price + ') — البيع بخسارة. متابعة الحفظ؟')) return;
+  if (costS !== '' && Number(costS) > price && !(await window._peConfirm('سعر التكلفة (' + costS + ') أكبر من سعر البيع (' + price + ') — البيع بخسارة. متابعة الحفظ؟', {tone:'warn',title:'تأكيد الإجراء',ok:'تأكيد'}))) return;
   const minS = String(document.getElementById('st-ed-min').value || '').trim();
   if (minS !== '' && !(parseInt(minS) >= 0)) { showToast('حد التنبيه رقم 0 أو أكثر — أو اتركه فارغاً','error'); return; }
   const models = Array.from(document.querySelectorAll('#st-ed-models input:checked')).map(function(x){ return x.value; });
@@ -4982,7 +5003,7 @@ window._stSaveItem = async function(){
 };
 window._stDeleteItem = async function(){
   const id = document.getElementById('st-ed-id').value; if (!id) return;
-  if (!confirm('حذف المنتج نهائياً؟ (الطلبات السابقة لن تتأثر)\nلإخفائه مؤقتاً فقط ألغِ «ظاهر للأعضاء» بدلاً من الحذف.')) return;
+  if (!(await window._peConfirm('حذف المنتج نهائياً؟ (الطلبات السابقة لن تتأثر)\nلإخفائه مؤقتاً فقط ألغِ «ظاهر للأعضاء» بدلاً من الحذف.', {tone:'danger',title:'تأكيد الحذف',ok:'حذف'}))) return;
   showLoading(true);
   try {
     await _fsDelete('store_items', id);
@@ -5018,7 +5039,7 @@ window._peLazy = function(name){
   window.__peLz = window.__peLz || {};
   if (window['__peLazy_' + name]) return Promise.resolve();
   if (window.__peLz[name]) return window.__peLz[name];
-  const VER = 'r71';
+  const VER = 'r72';
   const base = (function(){
     try { if (window.parent && window.parent !== window) { const h = window.parent.location.href; if (/^https?:/.test(h)) return h.split('#')[0].split('?')[0].replace(/[^\/]*$/, ''); } } catch(e) {}
     const h = location.href; return /^https?:/.test(h) ? h.split('#')[0].split('?')[0].replace(/[^\/]*$/, '') : 'https://protonegypt.github.io/Proton-Egypt/';
@@ -5179,7 +5200,7 @@ window._rptClose = async function(rid, action){
   if (r) { r.status = action ? 'actioned' : 'dismissed'; r.action = action || ''; r.closedAt = when.toISOString(); }
 };
 window._rptDismiss = async function(rid){
-  if (!confirm('إغلاق البلاغ بدون إجراء؟')) return;
+  if (!(await window._peConfirm('إغلاق البلاغ بدون إجراء؟', {tone:'warn',title:'تأكيد الإجراء',ok:'تأكيد'}))) return;
   showLoading(true);
   try { await window._rptClose(rid, ''); showToast('✅ تم إغلاق البلاغ', 'success'); } catch(e) { showToast('خطأ: ' + e.message, 'error'); }
   showLoading(false); _renderReports();
@@ -5188,7 +5209,7 @@ window._rptFreeze = async function(rid){
   const r = (window._reports || []).find(function(x){ return x.docId === rid; }); if (!r) return;
   const a = _findAcc(r.targetId || ''); if (!a.x) { showToast('الحساب غير موجود', 'error'); return; }
   if (a.x.status === 'banned') { showToast('الحساب محظور بالفعل', 'info'); return; }
-  if (!confirm('تجميد حساب ' + r.targetId + ' — ' + _accName(a) + '؟\nيمكنك إعادة تفعيله لاحقاً من القائمة.')) return;
+  if (!(await window._peConfirm('تجميد حساب ' + r.targetId + ' — ' + _accName(a) + '؟\nيمكنك إعادة تفعيله لاحقاً من القائمة.', {tone:'info',icon:'snow',title:'تجميد الحساب',ok:'تجميد'}))) return;
   showLoading(true);
   try {
     if (a.x.status !== 'frozen') await _fsPatch(a.col, a.x.docId, { status: 'frozen' });
@@ -5208,8 +5229,8 @@ window.banAccount = async function(pid, reason, rid){
   const a = _findAcc(pid);
   if (!a.x) { showToast('لا يوجد حساب بهذا الرقم', 'error'); return false; }
   if (a.x.status === 'banned') { showToast('الحساب محظور بالفعل', 'info'); return false; }
-  if (!String(reason || '').trim()) { const _r = prompt('اكتب سبب الحظر (سيظهر لصاحب الحساب عند محاولة الدخول):', ''); if (_r === null) return false; reason = String(_r).trim(); }
-  if (!confirm('⛔ حظر نهائي للحساب ' + pid + ' — ' + _accName(a) + '\nالسبب: ' + (reason || '—') + '\n\nسيتم:\n• إيقاف دخوله فوراً وإلغاء عضويته\n• منع رقم هاتفه من التسجيل مرة أخرى\n• ظهور «محظور» في صفحة التحقق\n\nمتابعة؟')) return false;
+  if (!String(reason || '').trim()) { const _r = (await window._pePrompt('اكتب سبب الحظر (سيظهر لصاحب الحساب عند محاولة الدخول):', '', {title:'إدخال',multiline:true,ok:'حفظ'})); if (_r === null) return false; reason = String(_r).trim(); }
+  if (!(await window._peConfirm('⛔ حظر نهائي للحساب ' + pid + ' — ' + _accName(a) + '\nالسبب: ' + (reason || '—') + '\n\nسيتم:\n• إيقاف دخوله فوراً وإلغاء عضويته\n• منع رقم هاتفه من التسجيل مرة أخرى\n• ظهور «محظور» في صفحة التحقق\n\nمتابعة؟', {tone:'danger',icon:'ban',title:'تأكيد الحظر',ok:'حظر'}))) return false;
   showLoading(true);
   try {
     await _fsPatch(a.col, a.x.docId, { status: 'banned', bannedAt: new Date(), banReason: String(reason || '').slice(0, 200) });
@@ -5228,7 +5249,7 @@ window.banAccount = async function(pid, reason, rid){
 window.unbanAccount = async function(pid){
   if (window._currentRole !== 'admin' || !window._adminSecure) { showToast('⛔ للأدمن فقط', 'error'); return; }
   const a = _findAcc(pid); if (!a.x) { showToast('الحساب غير موجود', 'error'); return; }
-  if (!confirm('رفع الحظر عن ' + pid + ' — ' + _accName(a) + '؟\nسيصبح الحساب «مجمّد» ويمكنك تفعيله يدوياً من القائمة، ويُسمح لرقمه بالتسجيل مجدداً.')) return;
+  if (!(await window._peConfirm('رفع الحظر عن ' + pid + ' — ' + _accName(a) + '؟\nسيصبح الحساب «مجمّد» ويمكنك تفعيله يدوياً من القائمة، ويُسمح لرقمه بالتسجيل مجدداً.', {tone:'gold',icon:'ok',title:'تأكيد',ok:'تأكيد'}))) return;
   showLoading(true);
   try {
     await _fsPatch(a.col, a.x.docId, { status: 'frozen' });
@@ -5247,8 +5268,8 @@ window._appealDecide = async function(id, decision){
   if (decision === 'accepted') {
     const a = _findAcc(x.pid || '');
     if (a.x && a.x.status === 'banned') { if (!(await window.unbanAccount(x.pid))) return; }
-    else if (!confirm('الحساب غير محظور حالياً — تسجيل الاعتراض كمقبول فقط؟')) return;
-  } else if (!confirm('رفض الاعتراض وإبقاء الحظر على ' + x.pid + '؟')) return;
+    else if (!(await window._peConfirm('الحساب غير محظور حالياً — تسجيل الاعتراض كمقبول فقط؟', {tone:'gold',icon:'ok',title:'تأكيد',ok:'تأكيد'}))) return;
+  } else if (!(await window._peConfirm('رفض الاعتراض وإبقاء الحظر على ' + x.pid + '؟', {tone:'warn',title:'تأكيد الإجراء',ok:'تأكيد'}))) return;
   showLoading(true);
   try {
     const when = new Date();
@@ -5261,7 +5282,7 @@ window._appealDecide = async function(id, decision){
 };
 window._appealDelete = async function(id){
   if (window._currentRole !== 'admin') return;
-  if (!confirm('حذف الاعتراض؟ سيتمكن صاحب الحساب من تقديم اعتراض جديد.')) return;
+  if (!(await window._peConfirm('حذف الاعتراض؟ سيتمكن صاحب الحساب من تقديم اعتراض جديد.', {tone:'danger',title:'تأكيد الحذف',ok:'حذف'}))) return;
   showLoading(true);
   try { await _fsDelete('ban_appeals', id); window._appeals = (window._appeals || []).filter(function(a){ return a.docId !== id; }); showToast('🗑️ تم الحذف', 'success'); } catch(e) { showToast('خطأ: ' + e.message, 'error'); }
   showLoading(false); _renderReports();
@@ -5803,7 +5824,7 @@ function resetAdminSessionTimer() {
         if (!t) { if (!id || Number(_x0.drawAt)) { showToast('⚠️ حدّد موعد السحب', 'error'); return; } }
         else d.drawAt = t;
       }
-      if (!_drawn && d.drawAt && d.drawAt < Date.now() - 60000 && !confirm('موعد السحب في الماضي — سيُفتح تأكيد الحضور فوراً. متابعة؟')) return;
+      if (!_drawn && d.drawAt && d.drawAt < Date.now() - 60000 && !(await window._peConfirm('موعد السحب في الماضي — سيُفتح تأكيد الحضور فوراً. متابعة؟', {tone:'gold',icon:'ok',title:'تأكيد',ok:'تأكيد'}))) return;
       const ms = document.querySelector('input[name="fn-f-mode"]:checked'); if (ms && !ms.disabled) d.mode = ms.value === 'all' ? 'all' : 'reg';
       const se = document.getElementById('fn-f-sp');
       if (se && !se.disabled) {
@@ -5836,7 +5857,7 @@ function resetAdminSessionTimer() {
   window._fnDel = async function(id){
     if (!_fnRole()) return;
     const x = _FN.items.find(function(y){ return y.docId === id; }); if (!x) return;
-    if (!confirm('حذف «' + (x.title || '') + '» نهائياً مع كل التسجيلات؟')) return;
+    if (!(await window._peConfirm('حذف «' + (x.title || '') + '» نهائياً مع كل التسجيلات؟', {tone:'danger',title:'تأكيد الحذف',ok:'حذف'}))) return;
     showLoading(true);
     try { for (const r of (_FN.regs[id] || [])) { try { await _fsDelete('fun_reg', r.docId); } catch(_r) {} }
       try { await _fsDelete('fun_win', id); } catch(_w) {}
@@ -5925,7 +5946,7 @@ function resetAdminSessionTimer() {
     const min = (x.test || S.rank) ? 1 : 2;
     if (pool.length < min) { showToast('⚠️ ' + (x.test ? 'لا يوجد حساب تجربة مؤهل للسحب' : 'يلزم مشاركان على الأقل للسحب (المتاح: ' + pool.length + ')'), 'error'); return; }
     if (pool.length < ranks.length) {
-      if (!confirm('المتاحون للسحب ' + pool.length + ' فقط والمراكز ' + ranks.length + '.\nالسحب على ' + (pool.length === 1 ? 'المركز الأول فقط' : 'المراكز من الأول حتى ' + P.ord(pool.length)) + '؟\n(يمكنك سحب المراكز المتبقية لاحقاً من «سحب هذا المركز»)')) return;
+      if (!(await window._peConfirm('المتاحون للسحب ' + pool.length + ' فقط والمراكز ' + ranks.length + '.\nالسحب على ' + (pool.length === 1 ? 'المركز الأول فقط' : 'المراكز من الأول حتى ' + P.ord(pool.length)) + '؟\n(يمكنك سحب المراكز المتبقية لاحقاً من «سحب هذا المركز»)', {tone:'warn',title:'تأكيد الإجراء',ok:'تأكيد'}))) return;
       ranks = ranks.slice(0, pool.length);
     }
     const go = document.getElementById('fn-go'); if (go) { go.disabled = true; go.textContent = '⏳ جارٍ السحب…'; }
@@ -5977,7 +5998,7 @@ function resetAdminSessionTimer() {
   window._fnDlv = async function(id, rank){
     rank = Number(rank) || 1;
     const R = (_FN.winR || {})[id] || {}, wn = R[rank] || (rank === 1 ? (_FN.win || {})[id] : null); if (!wn || wn.dlv) return;
-    if (!confirm('تأكيد تسليم الجائزة' + (rank > 1 ? ' (' + window.PEW.rankLbl(rank) + ')' : '') + ' إلى ' + (wn.name || '') + ' (' + (wn.pid || '') + ')؟')) return;
+    if (!(await window._peConfirm('تأكيد تسليم الجائزة' + (rank > 1 ? ' (' + window.PEW.rankLbl(rank) + ')' : '') + ' إلى ' + (wn.name || '') + ' (' + (wn.pid || '') + ')؟', {tone:'gold',icon:'ok',title:'تأكيد',ok:'تأكيد'}))) return;
     showLoading(true);
     try { const p = { dlv: true, dlvAt: new Date(), dlvBy: window._currentRole || 'admin' }; await _fsPatch('fun_win', _fnWinId(id, rank), p); Object.assign(wn, p);
       try { await logActivity('تسليم جائزة مسابقة', wn.pid || '', (wn.title || '') + (rank > 1 ? ' — ' + window.PEW.rankLbl(rank) : '') + ' — ' + (wn.name || '')); } catch(_l) {}
@@ -6047,7 +6068,7 @@ function resetAdminSessionTimer() {
     try {
       if (r) { await _fsPatch('fun_reg', r.docId, { att: true, attAt: new Date(), attBy: window._currentRole || '' }); r.att = true; _fnMsg('ok', '🟢 تم تسجيل حضور: <b>' + _fnE(m.name) + '</b> — <span dir="ltr">' + _fnE(pid) + '</span>'); }
       else {
-        if (!confirm(m.name + ' (' + pid + ') غير مسجّل مسبقاً في الفعالية.\nتسجيل حضوره الآن؟')) { _fnMsg('info', 'لم يتم التسجيل'); return; }
+        if (!(await window._peConfirm(m.name + ' (' + pid + ') غير مسجّل مسبقاً في الفعالية.\nتسجيل حضوره الآن؟', {tone:'gold',icon:'ok',title:'تأكيد',ok:'تأكيد'}))) { _fnMsg('info', 'لم يتم التسجيل'); return; }
         const d = { fun: id, mdoc: m.docId, pid: pid, name: m.name || '', at: new Date(), att: true, attAt: new Date(), attBy: window._currentRole || '', walk: true };
         await _fsSet('fun_reg', rid, d); regs.push(Object.assign({ docId: rid }, d));
         _fnMsg('ok', '🟢 تم تسجيل حضور (بدون تسجيل مسبق): <b>' + _fnE(m.name) + '</b>');
@@ -6889,6 +6910,29 @@ textarea.pl-pay{min-height:90px}
 #fn-modal select{width:100%;padding:12px;border-radius:12px;background:#0b0b0b;border:1px solid rgba(201,168,76,.3);color:#fff;font-family:inherit;font-size:14px}
 </style>
 <style id="pe-r70">
+/* ═══ r72: المرحلة 2 — الجداول تتحول إلى بطاقات على الموبايل + رأس الصفحة لا يتداخل مع زر التحديث ═══ */
+.page-header{padding-left:86px;min-height:76px}
+@media (max-width:720px){
+  .tbl-scroll{overflow:visible!important;margin:0!important;padding:0!important}
+  .tbl-scroll .members-table,.members-table{min-width:0!important;width:100%;border-collapse:separate}
+  .members-table thead{display:none}
+  .members-table,.members-table tbody{display:block}
+  .members-table tr{display:block;position:relative;margin:0 0 10px;padding:12px 14px;border-radius:18px;background:linear-gradient(168deg,rgba(255,255,255,.05),rgba(255,255,255,.018));border:1px solid rgba(201,168,76,.15);box-shadow:0 6px 20px rgba(0,0,0,.2)}
+  .members-table tr:hover td{background:transparent}
+  .members-table td{display:grid;grid-template-columns:minmax(64px,38%) minmax(0,1fr);align-items:center;column-gap:12px;row-gap:2px;padding:7px 0!important;border:0!important;font-size:13.5px;text-align:left;min-height:28px;white-space:normal!important;overflow-wrap:anywhere}
+  .members-table td>*{grid-column:2}
+  .members-table td[data-label]:before{grid-column:1;grid-row:1 / span 4}
+  .members-table td+td{border-top:1px dashed rgba(255,255,255,.06)!important}
+  .members-table td[data-label]:before{content:attr(data-label);flex:0 0 auto;max-width:45%;font-size:11.5px;font-weight:700;color:rgba(237,224,196,.55);text-align:right}
+  .members-table td>*{min-width:0}
+  .members-table td:last-child{display:flex!important;flex-wrap:wrap;justify-content:flex-start;gap:7px;padding-top:10px!important}
+  .members-table td:last-child:before{display:none}
+  .members-table td:last-child .btn{flex:1 1 auto;min-height:42px;border-radius:12px;justify-content:center}
+  .members-table td[colspan]{display:block!important;text-align:center!important;border:0!important}
+  .members-table td[colspan]:before{display:none}
+  .members-table tr:has(td[colspan]){background:transparent;border:1px dashed rgba(201,168,76,.2);box-shadow:none}
+  .members-table .member-name{min-width:0;text-align:left}
+}
 /* ═══ r70: تصميم احترافي موحّد — بطاقات الأعضاء والتجار + نوافذ التطبيق + الإشعارات ═══ */
 .pe-ic{display:inline-block;vertical-align:middle;flex-shrink:0}
 /* ── نوافذ التأكيد والإدخال ── */
@@ -7017,6 +7061,15 @@ textarea.pl-pay{min-height:90px}
 </style>
 <script>
 /* r70: PEUI — طقم واجهة موحّد (أيقونات + نوافذ تأكيد/إدخال/تنبيه بتصميم التطبيق بدل نوافذ المتصفح البيضاء) */
+/* r72: تسمية خلايا الجداول من رؤوس الأعمدة (لعرضها كبطاقات على الموبايل) — تُطبَّق تلقائياً بعد كل رسم */
+(function(){
+  function lab(t){ var h = Array.prototype.map.call(t.querySelectorAll('thead th'), function(th){ return th.textContent.trim(); }); if (!h.length) return;
+    Array.prototype.forEach.call(t.querySelectorAll('tbody tr'), function(tr){ Array.prototype.forEach.call(tr.children, function(td, i){ if (td.tagName === 'TD' && !td.hasAttribute('colspan') && h[i] && td.getAttribute('data-label') !== h[i]) td.setAttribute('data-label', h[i]); }); }); }
+  function all(){ document.querySelectorAll('table.members-table').forEach(lab); }
+  window._tblLabel = all;
+  function start(){ all(); try { new MutationObserver(function(ms){ var hit = false; for (var i = 0; i < ms.length && !hit; i++) { var t = ms[i].target; if (t && t.closest && t.closest('table.members-table')) hit = true; } if (hit) all(); }).observe(document.body, { childList: true, subtree: true }); } catch(e) {} }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+})();
 (function(){
   if (window._ui) return;
   var P = 'stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"';
@@ -7248,7 +7301,7 @@ textarea.pl-pay{min-height:90px}
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r71 · 2026-12-20</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r72 · 2026-12-20</div>
         </div>
 
         <div class="dv-sec">
@@ -9053,6 +9106,19 @@ service cloud.firestore {
       return getAfter(p).data.d == dayNo()
         && getAfter(p).data.c == ((exists(p) && get(p).data.d == dayNo()) ? get(p).data.c + 1 : 1);
     }
+    // r72: معرّف مستند تلقائي (20 حرفاً/رقماً) — يمنع إنشاء مستندات بمعرّفات مصنوعة تحمل رموزاً
+    function autoId(id) {
+      return id.matches('^[A-Za-z0-9]{20}$');
+    }
+    // r72: شكل الإشعار وحجمه
+    function notifShapeOk() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['target', 'title', 'body', 'data', 'read', 'type', 'createdAt'])
+        && d.target is string && d.target.size() <= 60
+        && d.title is string && d.title.size() <= 150
+        && d.body is string && d.body.size() <= 1000
+        && d.get('read', false) == false;
+    }
     function phoneOk(p) {
       return p is string && p.matches('^01[0-9]{9}$');
     }
@@ -9142,7 +9208,7 @@ service cloud.firestore {
         || (isMember() && mSess().docId == id)
         || isStaff();
       allow create: if isAdmin()
-        || (signedIn()
+        || (signedIn() && autoId(id)
             && request.resource.data.status == 'pending'
             && request.resource.data.id == ''
             && !request.resource.data.keys().hasAny(['password', 'licenseData', 'passwordResetRequest',
@@ -9212,7 +9278,7 @@ service cloud.firestore {
     match /vendors/{id} {
       allow read: if signedIn();
       allow create: if isAdmin()
-        || (signedIn()
+        || (signedIn() && autoId(id)
             && request.resource.data.status == 'pending'
             && request.resource.data.id == ''
             && request.resource.data.get('password', '') == ''
@@ -9341,16 +9407,26 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // ── الإشعارات: أي مستخدم ينشئ، والتعديل = "مقروء" فقط ────────
+    // ── الإشعارات ────────────────────────────────────────────────
+    // r72: أي زائر يرسل للإدارة فقط؛ العضو → التاجر أو صاحب الإعلان؛ التاجر → العضو؛ الزائر الموثّق → صاحب الإعلان
+    // (كان أي زائر مجهول يستطيع إرسال إشعار مزيّف لأي عضو أو تاجر)
     match /notifications/{id} {
-      allow create: if signedIn();
+      allow create: if isAdmin() || isStaff()
+        || (signedIn() && autoId(id) && notifShapeOk()
+            && (request.resource.data.target == 'admin'
+                || (isMember() && request.resource.data.target.matches('^(SRV-[0-9]{5,6}|d:[A-Za-z0-9]{10,40})$'))
+                || (isVendor() && request.resource.data.target.matches('^PEG-[0-9]{5,6}$'))
+                || (isVis() && request.resource.data.target.matches('^d:[A-Za-z0-9]{10,40}$'))));
       allow read: if isAdmin()
         || (isMember() && resource.data.target == mSess().pid)
         || (isMember() && resource.data.target == 'd:' + mSess().docId)
         || (isVendor() && resource.data.target == vSess().pid)
         || isStaff();
       allow update: if isAdmin()
-        || (signedIn() && onlyChanged(['read']) && request.resource.data.read == true);
+        || (onlyChanged(['read']) && request.resource.data.read == true
+            && (isStaff()
+                || (isMember() && (resource.data.target == mSess().pid || resource.data.target == 'd:' + mSess().docId))
+                || (isVendor() && resource.data.target == vSess().pid)));
       allow delete: if isAdmin() || isStaff();
     }
 
@@ -9371,7 +9447,7 @@ service cloud.firestore {
     match /reports/{id} {
       allow read: if isAdmin() || isStaff();
       allow update, delete: if isAdmin();
-      allow create: if request.resource.data.keys().hasOnly(['byKind', 'byPid', 'byName', 'targetKind', 'targetId', 'reason', 'details', 'status', 'createdAt'])
+      allow create: if autoId(id) && request.resource.data.keys().hasOnly(['byKind', 'byPid', 'byName', 'targetKind', 'targetId', 'reason', 'details', 'status', 'createdAt'])
         && request.resource.data.status == 'open'
         && request.resource.data.createdAt == request.time
         && request.resource.data.targetKind in ['member', 'vendor', 'ad']
@@ -9787,7 +9863,18 @@ service cloud.firestore {
             && request.resource.data.id == ''
             && request.resource.data.mdoc is string
             && get(/databases/$(database)/documents/members/$(request.resource.data.mdoc)).data.reqRef == ref
-            && get(/databases/$(database)/documents/members/$(request.resource.data.mdoc)).data.status == 'pending');
+            && get(/databases/$(database)/documents/members/$(request.resource.data.mdoc)).data.status == 'pending')
+        // r72: حالة طلب التاجر بمفتاح بصمة (كود الطلب + الموبايل) — بدل حقل qk في دليل التجار العام
+        || (signedIn()
+            && ref.matches('^[0-9a-f]{64}$')
+            && request.resource.data.keys().hasOnly(['kind', 'vdoc', 'name', 'category', 'date', 'status', 'id', 'at'])
+            && request.resource.data.kind == 'vendor'
+            && request.resource.data.status == 'pending'
+            && request.resource.data.id == ''
+            && request.resource.data.vdoc is string
+            && (!('at' in request.resource.data) || request.resource.data.at is int)
+            && get(/databases/$(database)/documents/vendors/$(request.resource.data.vdoc)).data.status == 'pending'
+            && get(/databases/$(database)/documents/vendors/$(request.resource.data.vdoc)).data.get('cuid', '') == request.auth.uid);
     }
 
     // فهرس أرقام الهواتف لمنع التكرار: الإنشاء مرة واحدة فقط لكل رقم، ولا قراءة إلا للأدمن
@@ -9970,8 +10057,17 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // r72: سجل محاولات الدخول من البوابات — شكل وحجم محدودان
     match /activity_log/{id} {
-      allow create: if signedIn();
+      allow create: if isAdmin() || isStaff()
+        || (signedIn() && autoId(id)
+            && request.resource.data.keys().hasOnly(['action', 'target', 'entityId', 'details', 'adminName', 'role', 'timestamp', 'date', 'createdAt'])
+            && request.resource.data.action is string && request.resource.data.action.size() <= 80
+            && request.resource.data.get('details', '') is string && request.resource.data.get('details', '').size() <= 300
+            && request.resource.data.get('target', '') is string && request.resource.data.get('target', '').size() <= 60
+            && request.resource.data.get('entityId', '') is string && request.resource.data.get('entityId', '').size() <= 60
+            && request.resource.data.get('adminName', '') is string && request.resource.data.get('adminName', '').size() <= 40
+            && request.resource.data.get('role', '') is string && request.resource.data.get('role', '').size() <= 20);
       allow read: if isAdmin() || isStaff();
       allow update, delete: if isAdmin();
     }
