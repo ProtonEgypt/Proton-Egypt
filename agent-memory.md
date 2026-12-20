@@ -1256,7 +1256,7 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
 ---
 ## DEFERRED ITEMS (owner decisions — do not implement until asked)
 - **Hide admin/staff emails** (`app_config/adminAuth` publicly readable). Owner deferred on 2026-12-20 after r72. Plan: email typed once per device + password; then drop 'adminAuth' from the public `app_config` read list. Risk now: medium (emails exposed → phishing / password guessing; Firebase Auth rate-limits guessing).
-- **Phase 3** of the design work: member portal (apply.html) and vendor portal (vendor.html) design review — waiting for «ابدأ المرحلة الثالثة».
+- ~~Phase 3~~ done in r73 (see below). Possible follow-up: full visual pass of the logged-in member dashboard tabs (could not be rendered in the stub harness).
 - After ~24 h from r68: compare Firestore Usage screenshot to measure read savings.
 
 ---
