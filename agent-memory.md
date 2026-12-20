@@ -1201,3 +1201,11 @@ Owner decision: all current data is TEST data, so new limits apply strictly (old
 - Not changed: members/vendors/offers full load (needed for the dashboard; 30-min partial-refresh logic from r62 untouched).
 - Versions: admin r68 (stamp, `_peLazy` VER, admin-market.js marker), `_REMOTE.admin` 'r68', app-ver r68. apply r67, vendor r65. No rules change.
 - Tests: /tmp/t65/t_sync.js 12/12 (plate: first read, reopen no read, change → read, cached dups kept, 24 h → read, button → read; public sync: first run stores sig, reopen same members → 0 reads, member change → runs + writes card, forced never skipped, 24 h → runs). Syntax check 0 errors.
+
+---
+## r69 (2026-12-20) — لوحة التحكم: تنسيق الإجراءات الجماعية + ترتيب الأعضاء والتجار
+**Status:** branch `r69-pending` — NOT published until the user says «نشر».
+- Owner (screenshot of the Members page): the bulk buttons were a loose, uneven row (white «مزامنة اللوحات» mixed in). Now `.bk` card (members `#bk-mem`, vendors `#bk-ven`, still `admin-only`): header «الإجراءات الجماعية:» + live selected counter (`#bk-mem-n` / `#bk-ven-n`, `window._bkCount()` on checkbox change, after select-all and after each render), a 3-column grid (`.bk-g`): ☑️ تحديد الكل · ❄️ تجميد / تفعيل · 🗑️ حذف (vendors: حذف نهائي); «🔒 مزامنة اللوحات» moved to its own dashed tool row (`.bk-t .bk-tool`) since it is not a bulk action. Old `.bulk-actions` CSS kept (used elsewhere).
+- Sorting by registration date: `window._fRegMs(x)` (createdAt via `_tsDate`, else `date`), `_fSortDir(k)` (default 'new', saved per list in `localStorage pe_sort_mem` / `pe_sort_ven`), `_fSortList(k, list)` (tie → id), `_fSortToggle(k)`, `_fSortBtn(k)` injects a `.fbar-sort` pill («⬇️ الأحدث أولاً» / «⬆️ الأقدم أولاً») at the start of the filter bar row. Applied in `renderMembersTable` and `renderActiveVendors` before paging (`F.lim`). Before r69 the lists had no explicit order (Firestore doc-id order).
+- Versions: admin r69 (stamp, `_peLazy` VER, admin-market.js marker), `_REMOTE.admin` 'r69', app-ver r69. No rules change.
+- Test: real admin.html in the browser with stubbed Firebase modules (/tmp/t65/t_sort.py): newest first by default, toggle → oldest first + label + saved, vendors independent, select-all counter «محدد: 3», screenshot at 540 px.

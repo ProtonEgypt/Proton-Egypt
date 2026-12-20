@@ -2191,7 +2191,8 @@ function renderMembersTable() {
     if (F.f !== 'all') { const k = _memKind(m); if (F.f === 'exp' ? !k.exp : (F.f === 'req' ? !k.req : m.status !== F.f)) return false; }
     return window._fMatch(F.q, [m.id, m.name, m.model, m.year, m.plate, m.email], [m.phone], !adm);
   });
-  const members = list.slice(0, F.lim);
+  window._fSortBtn('mem');
+  const members = window._fSortList('mem', list).slice(0, F.lim);
   window._fUI('mem', cnt, list.length, all.length);
   document.getElementById('all-members-table').innerHTML = (members.length===0
     ? `<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:20px">${all.length ? 'لا توجد نتائج مطابقة' : 'لا يوجد أعضاء'}</td></tr>`
@@ -2242,7 +2243,8 @@ function renderActiveVendors() {
     if (F.c && String(v.category || '').trim() !== F.c) return false;
     return window._fMatch(F.q, [v.id, v.storeName, v.manager, v.category, v.location], [v.phone], !adm);
   });
-  const allVendors = list.slice(0, F.lim);
+  window._fSortBtn('ven');
+  const allVendors = window._fSortList('ven', list).slice(0, F.lim);
   window._fUI('ven', cnt, list.length, all.length);
   document.getElementById('all-vendors-table').innerHTML = (allVendors.length===0
     ? `<tr><td colspan="8" style="text-align:center;color:var(--text-muted);padding:20px">${all.length ? 'لا توجد نتائج مطابقة' : 'لا يوجد تجار'}</td></tr>`
@@ -4977,7 +4979,7 @@ window._peLazy = function(name){
   window.__peLz = window.__peLz || {};
   if (window['__peLazy_' + name]) return Promise.resolve();
   if (window.__peLz[name]) return window.__peLz[name];
-  const VER = 'r68';
+  const VER = 'r69';
   const base = (function(){
     try { if (window.parent && window.parent !== window) { const h = window.parent.location.href; if (/^https?:/.test(h)) return h.split('#')[0].split('?')[0].replace(/[^\/]*$/, ''); } } catch(e) {}
     const h = location.href; return /^https?:/.test(h) ? h.split('#')[0].split('?')[0].replace(/[^\/]*$/, '') : 'https://protonegypt.github.io/Proton-Egypt/';
@@ -5322,6 +5324,7 @@ window.toggleSelectAllVendors = function() {
   const cbs = document.querySelectorAll('.vendor-cb');
   const all = Array.from(cbs).every(cb=>cb.checked);
   cbs.forEach(cb=>cb.checked=!all);
+  try { window._bkCount(); } catch(_c) {}
 };
 
 // ── تفاصيل تاجر ─────────────────────────────────────────────
@@ -6401,6 +6404,17 @@ nav{position:relative;z-index:100;background:linear-gradient(180deg,rgba(18,16,1
 .section-title::before{content:'';width:3px;height:15px;background:var(--gold);border-radius:2px;}
 .notif-badge{background:var(--gold);color:#111;border-radius:20px;padding:1px 8px;font-size:11px;font-weight:900;margin-right:6px;display:none;}
 .bulk-actions{display:flex;gap:8px;align-items:center;margin-bottom:14px;flex-wrap:wrap;}
+/* r69: شريط الإجراءات الجماعية + زر الترتيب */
+.bk{margin:4px 0 14px;padding:12px;border-radius:16px;background:rgba(255,255,255,.025);border:1px solid rgba(201,168,76,.18)}
+.bk-h{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;font-size:12.5px;font-weight:800;color:var(--text-muted)}
+.bk-n{font-size:11.5px;font-weight:700;color:rgba(255,255,255,.45)}.bk-n.on{color:#E2C472}
+.bk-g{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.bk-g .btn,.bk-t .btn{width:100%;min-height:44px;margin:0;padding:8px 6px;border-radius:12px;font-size:13px;font-weight:800;white-space:nowrap;justify-content:center;text-align:center}
+.bk-sel{background:rgba(201,168,76,.12);color:var(--gold);border:1px solid rgba(201,168,76,.35)}
+.bk-t{margin-top:8px;padding-top:8px;border-top:1px dashed rgba(255,255,255,.08)}
+.bk-tool{background:transparent;color:#cfc3a3;border:1px dashed rgba(201,168,76,.35)}
+@media (max-width:380px){.bk-g .btn{font-size:12px}}
+.fbar-sort{flex:0 0 auto;display:inline-flex;align-items:center;gap:5px;border:1px solid rgba(201,168,76,.45);background:rgba(201,168,76,.08);color:#E2C472;border-radius:20px;padding:6px 12px;font-family:'Cairo',sans-serif;font-weight:800;font-size:12px;cursor:pointer;white-space:nowrap}
 .bulk-label{font-size:12px;color:var(--text-muted);font-weight:600;}
 .members-table{width:100%;border-collapse:collapse;min-width:500px;}
 .members-table th{text-align:right;padding:9px 12px;font-size:11px;letter-spacing:1px;color:var(--text-muted);text-transform:uppercase;border-bottom:1px solid var(--border);font-weight:600;white-space:nowrap;}
@@ -6659,6 +6673,26 @@ textarea.pl-pay{min-height:90px}
     sel.style.display = u.length > 1 ? '' : 'none';
   };
   // صف «عرض المزيد» للجداول الطويلة
+  // r69: ترتيب القوائم حسب تاريخ التسجيل (الأحدث / الأقدم) — يُحفظ الاختيار على الجهاز
+  window._fRegMs = function(x){ var d = window._tsDate ? window._tsDate(x && x.createdAt) : null, t = d && !isNaN(d.getTime()) ? d.getTime() : 0; if (!t && x && x.date) t = Date.parse(x.date) || 0; return t; };
+  window._fSortDir = function(k){ var s = window._fSt(k); if (!s.sort) { try { s.sort = localStorage.getItem('pe_sort_' + k) === 'old' ? 'old' : 'new'; } catch(e) { s.sort = 'new'; } } return s.sort; };
+  window._fSortList = function(k, list){ var d = window._fSortDir(k) === 'old' ? 1 : -1; return list.slice().sort(function(a, b){ return d * (window._fRegMs(a) - window._fRegMs(b)) || d * String((a && a.id) || '').localeCompare(String((b && b.id) || '')); }); };
+  window._fSortToggle = function(k){ var s = window._fSt(k); s.sort = window._fSortDir(k) === 'new' ? 'old' : 'new'; try { localStorage.setItem('pe_sort_' + k, s.sort); } catch(e) {} s.lim = 100; window._fRun(k); };
+  window._fSortBtn = function(k){
+    var b = document.getElementById('fb-' + k); if (!b) return; var row = b.querySelector('.fbar-row');
+    if (!row) { row = document.createElement('div'); row.className = 'fbar-row'; var cn = b.querySelector('.fbar-cnt'); b.insertBefore(row, cn); }
+    var x = row.querySelector('.fbar-sort'); if (!x) { x = document.createElement('button'); x.type = 'button'; x.className = 'fbar-sort'; x.onclick = function(){ window._fSortToggle(k); }; row.insertBefore(x, row.firstChild); }
+    var n = window._fSortDir(k) === 'new'; x.innerHTML = n ? '⬇️ الأحدث أولاً' : '⬆️ الأقدم أولاً'; x.title = 'تغيير الترتيب حسب تاريخ التسجيل'; setTimeout(function(){ try { window._bkCount(); } catch(e) {} }, 0);
+  };
+  // عدد المحدد في الإجراءات الجماعية
+  window._bkCount = function(){
+    [['mem', '.member-cb', 'عضو'], ['ven', '.vendor-cb', 'تاجر']].forEach(function(z){
+      var el = document.getElementById('bk-' + z[0] + '-n'); if (!el) return;
+      var n = document.querySelectorAll(z[1] + ':checked').length;
+      el.textContent = n ? 'محدد: ' + n : 'لم يتم تحديد أي ' + z[2]; el.classList.toggle('on', !!n);
+    });
+  };
+  document.addEventListener('change', function(e){ var t = e.target; if (t && t.classList && (t.classList.contains('member-cb') || t.classList.contains('vendor-cb'))) window._bkCount(); });
   window._fMoreRow = function(k, cols, left){ return left > 0 ? '<tr class="fbar-more"><td colspan="' + cols + '"><button type="button" onclick="window._fMore(\'' + k + '\')">⬇️ عرض المزيد (' + left + ' متبقٍ)</button></td></tr>' : ''; };
   // ── فلتر على القائمة بعد رسمها (للقوائم الأخرى) — يُعاد تطبيقه تلقائياً عند كل تحديث ──
   // العناصر = الأبناء المباشرون للقائمة، أو محدِّد صريح بالصيغة 'id|selector'
@@ -6950,7 +6984,7 @@ textarea.pl-pay{min-height:90px}
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r68 · 2026-12-20</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r69 · 2026-12-20</div>
         </div>
 
         <div class="dv-sec">
@@ -7603,12 +7637,15 @@ select.dv-input{background:#17121f;}
       <div class="page-header"><div class="badge">MEMBERS</div><h1 data-t="members">الأعضاء</h1></div>
       <div class="section">
         <div class="fbar" id="fb-mem"></div>
-        <div class="bulk-actions admin-only">
-          <span class="bulk-label" data-t="bulkActions">الإجراءات الجماعية:</span>
-          <button class="btn btn-freeze" onclick="bulkFreeze()" data-t="freeze">❄️ تجميد/تفعيل</button>
-          <button class="btn btn-delete" onclick="bulkDelete()" data-t="deleteBtn">🗑️ حذف</button>
-          <button class="btn" onclick="window._plateSync(true)" title="تسجيل لوحات الأعضاء الحاليين في الفهرس ورصد المكرر">🔒 مزامنة اللوحات</button>
-          <button class="btn btn-view"   onclick="toggleSelectAll()" data-t="selectAll">☑️ تحديد الكل</button>
+        <!-- r69: الإجراءات الجماعية مرتبة في شبكة واحدة + عدد المحدد — ومزامنة اللوحات أداة منفصلة -->
+        <div class="bk admin-only" id="bk-mem">
+          <div class="bk-h"><span data-t="bulkActions">الإجراءات الجماعية:</span><small class="bk-n" id="bk-mem-n">لم يتم تحديد أي عضو</small></div>
+          <div class="bk-g">
+            <button class="btn bk-sel" onclick="toggleSelectAll()">☑️ تحديد الكل</button>
+            <button class="btn btn-freeze" onclick="bulkFreeze()">❄️ تجميد / تفعيل</button>
+            <button class="btn btn-delete" onclick="bulkDelete()">🗑️ حذف</button>
+          </div>
+          <div class="bk-t"><button class="btn bk-tool" onclick="window._plateSync(true)" title="تسجيل لوحات الأعضاء الحاليين في الفهرس ورصد المكرر">🔒 مزامنة اللوحات</button></div>
         </div>
         <div class="tbl-scroll"><table class="members-table">
           <thead><tr><th></th><th>رقم العضوية</th><th>الاسم</th><th>الموديل</th><th>التاريخ</th><th>الحالة</th><th>إجراءات</th></tr></thead>
@@ -7623,11 +7660,13 @@ select.dv-input{background:#17121f;}
       <div class="section">
         <div class="section-title">جميع التجار ومقدمو الخدمات</div>
         <div class="fbar" id="fb-ven"></div>
-        <div class="bulk-actions admin-only" style="margin-bottom:14px">
-          <span class="bulk-label">الإجراءات الجماعية:</span>
-          <button class="btn btn-freeze" onclick="bulkFreezeVendors()">❄️ تجميد/تفعيل</button>
-          <button class="btn btn-delete" onclick="bulkDeleteVendors()">🗑️ حذف نهائي</button>
-          <button class="btn btn-view"   onclick="toggleSelectAllVendors()">☑️ تحديد الكل</button>
+        <div class="bk admin-only" id="bk-ven">
+          <div class="bk-h"><span>الإجراءات الجماعية:</span><small class="bk-n" id="bk-ven-n">لم يتم تحديد أي تاجر</small></div>
+          <div class="bk-g">
+            <button class="btn bk-sel" onclick="toggleSelectAllVendors()">☑️ تحديد الكل</button>
+            <button class="btn btn-freeze" onclick="bulkFreezeVendors()">❄️ تجميد / تفعيل</button>
+            <button class="btn btn-delete" onclick="bulkDeleteVendors()">🗑️ حذف نهائي</button>
+          </div>
         </div>
         <div class="tbl-scroll"><table class="members-table">
           <thead><tr><th></th><th>رقم التاجر</th><th>المتجر / المسؤول</th><th>الفئة</th><th>الهاتف</th><th>التاريخ</th><th>الحالة</th><th>إجراءات</th></tr></thead>
@@ -8495,6 +8534,7 @@ function toggleSelectAll(){
   const cbs=document.querySelectorAll('.member-cb');
   const all=Array.from(cbs).every(cb=>cb.checked);
   cbs.forEach(cb=>cb.checked=!all);
+  try { window._bkCount(); } catch(_c) {}
 }
 
 // ══════════════════════════════════════════════════════════════
