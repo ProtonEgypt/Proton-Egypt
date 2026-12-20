@@ -1270,3 +1270,18 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
 - Logged-in dashboards could not be rendered in the stub harness (member waits for `_authReady`); visual review limited to the public screens + vendor dashboard header.
 - Versions: apply r73, vendor r73 (build comments), admin r73 (dialog focus change), `_REMOTE.admin/apply/vendor` 'r73', app-ver r73.
 - Tests: t_reg.py updated for styled dialogs 6/6, member contest 27/27, vendor contest 12/12 (stubs now define `_peConfirm/_pePrompt/_peAlert`), admin r70 23/23, r71 11/11, r72 3/3, contest admin 41/41; syntax 0 errors.
+
+---
+## r74 (2026-12-21) — تقسيم لوحة التحكم (المرحلة الأولى من التقسيم)
+**Status:** PENDING on branch r74-pending — waiting for the owner's «نشر». No rules change.
+- Owner: «قم بتقسيم لوحة التحكم، مع مراعاة عدم حدوث أي خطأ يسبب مشاكل تعطل العمل الحالي».
+- Method (no logic changes — code moved verbatim by /home/claude/scripts/r74/split.py, dependencies checked with an acorn scope analysis /home/claude/scripts/r74/scope.js; acorn at /opt/npm-tools/node_modules/acorn):
+  - **admin-store.js** (`PE-LAZY:store build r74`, sets `window.__peLazy_store`): the whole «متجر قطع الغيار» section of the module script (r17/r20, ~99 KB) inside an IIFE + the classic «المستندات المسلسلة» block (`_invOpen`, `_invHtml`, `_retCalc`, `_stockHtml`…, ~42 KB). Module bindings come from `window.__peM` (esc, jsq, logActivity, _fsCreate/_fsDelete/_fsGetCollection/_fsGetDocRaw/_fsPatch/_fsSet, _bumpCounter, _aFit, _IMG_MAX_IN, _stMoney) — all function declarations / consts never reassigned.
+  - In admin.html at the old position: `_stMoney` stays (fun section + `_stMoneyX`), `window.__peM = Object.assign(...)`, and stubs (`__peStub = true`) for every `window._st*` / `_inv*` function: first call loads admin-store.js via `window._peLazy('store')` then calls the real function (errors → console). `loadStorePage` stub shows «تعذّر تحميل قسم المتجر» + toast on failure (same pattern as market). `_stRefreshBadge` (6 s after load) and `_stOnNotif` therefore load the store file in the background.
+  - **admin-rules.js** (`PE-LAZY:rules build r74`): `window.FIRESTORE_RULES_TEMPLATE = \`…\`` (72 KB). Statistics page loads it on demand (`st-rules-display`), `copyFirestoreRules` (now async) loads it before copying. admin.html keeps the text `FIRESTORE_RULES_TEMPLATE` (comment + window refs) because index.html `_REMOTE.admin.mark` checks for it — do not remove.
+  - **Rules source of truth is now admin-rules.js** (not admin.html). Generate rules files from it.
+- Result: admin.html 1,105 KB → 897 KB (−19%); store/rules code only downloaded when used (store also prefetched by the badge 6 s after login).
+- `_peLazy` VER r74; ALL lazy files must carry `PE-LAZY:<name> build <VER> ` and set `window.__peLazy_<name> = VER` — bump them together (market, store, rules).
+- Not split (on purpose): fun/contest section (live contest), reports/bans section (entangled with admin session code — analysis showed 30 module deps), members/vendors core.
+- Versions: admin r74 (stamp, VER), admin-market.js/admin-store.js/admin-rules.js r74, `_REMOTE.admin` 'r74', app-ver r74. apply/vendor stay r73.
+- Tests: /tmp/t70/t74.py 6/6 (store not loaded at start, index marker kept, lazy store installs real functions, serial document renders, rules lazy for copy, market r74), smoke test of all 13 admin pages with no page errors, r70 23/23, r71 11/11, r72 3/3, contest admin 41/41; node --check on all lazy files.
