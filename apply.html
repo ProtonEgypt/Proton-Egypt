@@ -5776,7 +5776,7 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
   window._plateOk = function(id){ var h = document.getElementById(id); var v = h ? h.value : ''; return /[ء-ي]/.test(v) && /[0-9]/.test(v); };
   // r41: مفتاح موحّد للّوحة (يتجاهل الفروق: أ/ا، ى/ي، ة/ه، الأرقام العربية، المسافات، الأصفار في البداية)
   window._plateKey = function(s){
-    var L = '', D = '', M = { 'أ':'ا','إ':'ا','آ':'ا','ٱ':'ا','ى':'ي','ئ':'ي','ة':'ه','ؤ':'و' };
+    var L = '', D = '', M = { 'أ':'ا','إ':'ا','آ':'ا','ٱ':'ا','ى':'ي','ئ':'ي','ة':'ه','ؤ':'و','ی':'ي','ک':'ك' };
     String(s || '').split('').forEach(function(ch){
       var i = '٠١٢٣٤٥٦٧٨٩'.indexOf(ch); if (i < 0) i = '۰۱۲۳۴۵۶۷۸۹'.indexOf(ch);
       if (i >= 0) { D += i; return; } if (/[0-9]/.test(ch)) { D += ch; return; }

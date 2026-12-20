@@ -2821,6 +2821,8 @@ function _approvedBox(m, kind){
   async function approveMember(docId) {
   if(window._currentRole!=='admin' && window._currentRole!=='assistant'){ showToast('⛔ غير مسموح','error'); return; }
   { const _bm=(window._members||[]).find(function(x){return x.docId===docId;}); if(_bm && window._isBannedPhone && window._isBannedPhone(_bm.phone) && !confirm('⛔ رقم هاتف هذا الطلب محظور نهائياً من قبل.\nهل تريد القبول رغم ذلك؟')) return; }
+  // r66: رقم اللوحة لعضو واحد فقط — فحص إلزامي عند القبول (يغطي طلباً سُجّل دون حجز اللوحة بسبب انقطاع الشبكة)
+  { const _pm=(window._members||[]).find(function(x){return x.docId===docId;}); if (_pm && !(await window._plateApproveOk(_pm))) return; }
   showLoading(true);
   try {
     // r62: رقم فريد بدون قراءة كل الأعضاء — نستبعد المعروف محلياً ثم نتأكد باستعلام واحد
@@ -2869,7 +2871,7 @@ window.approveMember = approveMember;
 
 // ── r41: فهرس اللوحات — كل لوحة لحساب واحد فقط ─────────────────────
 window._plateKey = window._plateKey || function(s){
-  var L = '', D = '', M = { 'أ':'ا','إ':'ا','آ':'ا','ٱ':'ا','ى':'ي','ئ':'ي','ة':'ه','ؤ':'و' };
+  var L = '', D = '', M = { 'أ':'ا','إ':'ا','آ':'ا','ٱ':'ا','ى':'ي','ئ':'ي','ة':'ه','ؤ':'و','ی':'ي','ک':'ك' };
   String(s || '').split('').forEach(function(ch){
     var i = '٠١٢٣٤٥٦٧٨٩'.indexOf(ch); if (i < 0) i = '۰۱۲۳۴۵۶۷۸۹'.indexOf(ch);
     if (i >= 0) { D += i; return; } if (/[0-9]/.test(ch)) { D += ch; return; }
@@ -2889,6 +2891,20 @@ async function _plateFree(m){
   const d = await _plateGet(k);
   if (d && (d.mdoc === m.docId || !d.mdoc)) { try { await _plateDrop(k); } catch(e) {} }
 }
+// r66: قبل قبول طلب عضوية: اللوحة غير مسجلة لعضو آخر (فهرس اللوحات + قائمة الأعضاء المحمّلة)، ثم تُحجز لهذا الطلب
+window._plateApproveOk = async function(m){
+  const k = window._plateKey(m.plate || ''); if (!k) return true;
+  const other = (window._members || []).find(function(x){ return x.docId !== m.docId && x.status !== 'pending' && window._plateKey(x.plate || '') === k && !x.plateFree; });
+  let d; try { d = await _plateGet(k); } catch(e) { d = undefined; }
+  const owner = d && d.mdoc && d.mdoc !== m.docId ? ((window._members || []).find(function(x){ return x.docId === d.mdoc; }) || { docId: d.mdoc }) : (other || null);
+  if (owner) {
+    alert('⛔ لا يمكن قبول الطلب: رقم اللوحة «' + (m.plate || '') + '» مسجل لعضو آخر' + (owner.id ? ' (' + owner.id + (owner.name ? ' — ' + owner.name : '') + ')' : '') + '.\n\nإن كانت ملكية السيارة انتقلت فعلاً: افتح تفاصيل العضو الآخر واضغط «🔓 تحرير اللوحة» ثم أعد القبول. وإلا ارفض الطلب بسبب «طلب مكرر».');
+    return false;
+  }
+  if (d === undefined) { showToast('⚠️ تعذّر التحقق من فهرس اللوحات الآن — حاول مرة أخرى', 'error'); return false; }
+  if (!d || !d.mdoc) { try { await _plateHold(k, m.docId); } catch(e) { showToast('⚠️ تعذّر حجز رقم اللوحة — حاول مرة أخرى', 'error'); return false; } }
+  return true;
+};
 // يُرجع رسالة خطأ إن كانت اللوحة مسجلة لعضو آخر
 async function _plateCheckFor(plate, docId){
   const k = window._plateKey(plate || ''); if (!k) return '';
