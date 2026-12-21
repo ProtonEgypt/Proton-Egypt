@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- build r73 · pe-portal -->
+<!-- build r73b · pe-portal -->
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8">
@@ -246,10 +246,10 @@ window.submitApplication=async function(){
   if(document.getElementById('lic-status')&&/wait/.test(document.getElementById('lic-status').className)){showError('⏳ انتظر لحظة حتى يكتمل تجهيز الصورة');return;}
   if(!window._licenseBase64){showError(window._pKind==='front'?'صورة السيارة الأمامية إلزامية — ارفع صورة واضحة يظهر بها رقم اللوحة':'صورة الرخصة إلزامية — يرجى رفع صورة واضحة');document.getElementById('license-required-msg').style.display='block';return;}
   setLoading(true);
-  let _pk = '', _pHeld = false;
+  let _pk = '', _pHeld = false, _step = 'start'; // r73b: تحديد الخطوة التي فشلت لتشخيص الأعطال
   const _plateRelease = async function(){ if (_pHeld && _pk) { _pHeld = false; try { await deleteDoc(doc(db,'plate_index',_pk)); } catch(_pr) {} } };
   try{
-    const _v3 = await _rulesV3();
+    _step = 'check'; const _v3 = await _rulesV3();
     if(!_v3){
       const[mSnap,vSnap]=await Promise.all([getDocs(collection(db,'members')),getDocs(collection(db,'vendors'))]);
       if([...mSnap.docs,...vSnap.docs].some(d=>d.data().phone===phone)){showError('رقم الهاتف مسجل مسبقاً — لا يمكن استخدامه مرتين');setLoading(false);return;}
@@ -271,17 +271,17 @@ window.submitApplication=async function(){
           catch(_pc) { if(_isPermErr(_pc)){ setLoading(false); window._plateTakenBox(plate, { name:name, phone:phone }); return; } }
         }
       }
-      try { await setDoc(doc(db,'phone_index',_phoneKey(phone)),{kind:'member',at:serverTimestamp()}); }
+      _step = 'phone'; try { await setDoc(doc(db,'phone_index',_phoneKey(phone)),{kind:'member',at:serverTimestamp()}); }
       catch(_pi){ await _plateRelease(); if(_isPermErr(_pi)){showError('لا يمكن التسجيل بهذا الرقم — مسجل مسبقاً أو غير مسموح به. للاستفسار تواصل مع الإدارة');setLoading(false);return;} throw _pi; }
     }
-    let licenseData=await window._peFit(window._licenseBase64,[1200,1000,850,700,600],250000); if(!licenseData) licenseData=await compressImage(window._licenseBase64,700);
+    _step = 'image'; let licenseData=await window._peFit(window._licenseBase64,[1200,1000,850,700,600],250000); if(!licenseData) licenseData=await compressImage(window._licenseBase64,700);
     const _rb=crypto.getRandomValues(new Uint8Array(8)), _ra='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     const reqRef='REQ-'+Array.from(_rb).map(function(b){return _ra[b%_ra.length];}).join('');
     const _v2 = await _rulesV2();
     const _mData = {id:'',reqRef,name,phone,model,year,plate,status:'pending',source:'member-form',proofKind:(window._pKind==='front'?'front':'license'),createdAt:serverTimestamp(),date:new Date().toISOString().split('T')[0]};
     if(!_v2) _mData.licenseData = licenseData; // القواعد القديمة فقط
     let _mRef;
-    try { _mRef = await addDoc(collection(db,'members'),_mData); } catch(_ma) { await _plateRelease(); throw _ma; }
+    _step = 'member'; try { _mRef = await addDoc(collection(db,'members'),_mData); } catch(_ma) { await _plateRelease(); throw _ma; }
     if (_pHeld) { for (let _t=0; _t<2; _t++) { try { await updateDoc(doc(db,'plate_index',_pk),{mdoc:_mRef.id}); break; } catch(_pu) {} } }
     if(_v2){
       // صورة الرخصة في مجموعة خاصة لا يقرؤها إلا الأدمن
@@ -292,7 +292,7 @@ window.submitApplication=async function(){
     }
     showSuccess(name,reqRef);
     try{sendNotification("admin","👤 طلب عضوية جديد","الاسم: "+name+" | "+model+" "+year,{type:"member_request",reqRef:reqRef});}catch(ne){}
-  }catch(e){showError('حدث خطأ، يرجى المحاولة مرة أخرى');}
+  }catch(e){ try{ console.error('[submitApplication]', _step, e); }catch(_c){} showError('حدث خطأ، يرجى المحاولة مرة أخرى (رمز: ' + _step + ' · ' + String((e && (e.code || e.message)) || 'unknown').slice(0, 40) + ')'); }
   setLoading(false);
 };
 
@@ -506,7 +506,7 @@ window.cancelOfferRequest=async function(reqDocId,offerId){
     setTimeout(()=>{ if(window._memberSession && window.loadMemberDashOffers) window.loadMemberDashOffers(); },800);
   }catch(e){if(_mPermFail(e))return;showToast('خطأ: '+e.message);}
 };
-function showError(msg){const el=document.getElementById('form-error');el.textContent='⚠️ '+msg;el.style.display='block';setTimeout(()=>el.style.display='none',5000);}
+function showError(msg){const el=document.getElementById('form-error');el.textContent='⚠️ '+msg;el.style.display='block';clearTimeout(el._t);el._t=setTimeout(()=>el.style.display='none',9000);try{el.scrollIntoView({behavior:'smooth',block:'center'});}catch(_s){} /* r73b: الرسالة كانت تظهر أعلى النموذج والمستخدم عند زر الإرسال أسفله فلا يراها */ try{ if(window.showToast) window.showToast('⚠️ '+msg,'error'); }catch(_t){} }
 function showInquiryError(msg){const el=document.getElementById('inquiry-error');el.textContent='⚠️ '+msg;el.style.display='block';setTimeout(()=>el.style.display='none',4000);}
 window.showToast=showToast;
 function showToast(msg,type){const t=document.getElementById('apply-toast');const s=String(msg||'');const bad=type==='error'||/^(⛔|❌|⚠️|🔐|⏳)/.test(s);t.textContent=s;t.className=bad?'t-err':'';t.style.display='block';clearTimeout(window._toastT);window._toastT=setTimeout(()=>t.style.display='none',Math.max(3500,s.length*70));}
