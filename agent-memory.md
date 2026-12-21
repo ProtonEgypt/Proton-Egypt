@@ -1342,7 +1342,7 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
 - Tests: /home/claude/t77/draft_test.py (type title/body/audience + reply draft → reload → all restored, thread re-opened, toast; cleared after send) PASS; admin_test.py PASS; chk.py OK.
 
 ## r77c (2026-12-21) — «فتح تذكرة جديدة» كمعالج من 3 خطوات (بوابة الأعضاء، والمكوّن نفسه في بوابة التجار)
-**Status:** PENDING on branch r77c-pending (waiting for «نشر»). No rules change; admin unchanged (r77b).
+**Status:** PUBLISHED 2026-12-21 (owner said «نشر» at 22:03 Cairo; main fast-forwarded to r77c-pending). No rules change; admin unchanged (r77b).
 - Owner (21:55, screenshot of the member new-ticket page): «قم بتنسيق هذه الصفحة». A first redesign (3 numbered cards on one page) was prepared on this branch but not published; owner then asked «هل يوجد تنسيق أكثر احترافية عالمي» → offered (1) 3-step wizard, (2) one page with world-class touches, + optional «حلول سريعة» per category; owner chose «نفذ رقم 1» (wizard only — quick-solutions NOT implemented).
 - comm_portal.js `renderNew` = wizard (state `S.step` 1..3): header (back = previous step, «تذكرة دعم جديدة», «الخطوة n من 3 · …») + 3-segment progress bar.
   - Step 1 «بماذا نساعدك؟»: full-width option cards (icon, name, one-line description `CAT_D`); tap = select and go to step 2.
