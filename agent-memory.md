@@ -1279,7 +1279,7 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
 - Fix (apply.html): `showError` scrolls the message into view, keeps it 9 s, and also shows the toast. The generic catch now names the failing step and Firestore code: «حدث خطأ… (رمز: <step> · <code>)» with steps start/check/phone/image/member (+ console.error). This tells us immediately if a server rule rejects a write (e.g. `member · permission-denied`).
 - Versions: apply r73b (build comment), `_REMOTE.apply` 'r73b', app-ver r73b. No rules change.
 ## r74 (2026-12-21) — تقسيم لوحة التحكم (المرحلة الأولى من التقسيم)
-**Status:** NOT published on its own — shipped inside r75 (branch r74-pending continued as the r75 release; all versions bumped to r75).
+**Status:** PUBLISHED inside r75 on 2026-12-21 17:48 Cairo (not published on its own).
 - Owner: «قم بتقسيم لوحة التحكم، مع مراعاة عدم حدوث أي خطأ يسبب مشاكل تعطل العمل الحالي».
 - Method (no logic changes — code moved verbatim by /home/claude/scripts/r74/split.py, dependencies checked with an acorn scope analysis /home/claude/scripts/r74/scope.js; acorn at /opt/npm-tools/node_modules/acorn):
   - **admin-store.js** (`PE-LAZY:store build r74`, sets `window.__peLazy_store`): the whole «متجر قطع الغيار» section of the module script (r17/r20, ~99 KB) inside an IIFE + the classic «المستندات المسلسلة» block (`_invOpen`, `_invHtml`, `_retCalc`, `_stockHtml`…, ~42 KB). Module bindings come from `window.__peM` (esc, jsq, logActivity, _fsCreate/_fsDelete/_fsGetCollection/_fsGetDocRaw/_fsPatch/_fsSet, _bumpCounter, _aFit, _IMG_MAX_IN, _stMoney) — all function declarations / consts never reassigned.
@@ -1294,7 +1294,7 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
 
 ---
 ## r75 (2026-12-21) — تعديل بيانات العضو: الهاتف واللوحة فقط (+ يتضمن تقسيم r74)
-**Status:** PENDING on branch r74-pending (r75 release) — waiting for the owner's «نشر». RULES CHANGED (firestore-r75.rules).
+**Status:** PUBLISHED 2026-12-21 (owner said «نشر» at 17:48 Cairo; main fast-forwarded to r74-pending = r75). RULES CHANGED — owner asked to publish firestore-r75.rules.
 - Owner (17:38, screenshot of «تعديل البيانات الشخصية»): «لا يمكن تعديل الإسم المسجل برقم عضويه، نهاية ما يمكن تعديله رقم الهاتف أو رقم اللوحات بعد مراجعة الإدمن أو المساعدين» + «الاسم مربوط برقم العضويه المسجل به».
 - apply.html: edit form now has only new phone (Egyptian 11 digits 010/011/012/015, Arabic digits accepted, stored like registration `20` + number without 0, rejects the current number), new plate, optional new licence photo (proof). Name / model / year fields removed. Notice: «🔒 الاسم وبيانات السيارة مرتبطة برقم عضويتك ولا يمكن تغييرها… الهاتف أو اللوحة فقط… بعد مراجعة الإدارة».
 - admin.html: `window._dcAllowed(k)` (phone, plate, license). Review table + modal show any other requested field struck through «غير مسموح — يُتجاهل». `approveMemberDataChange` applies a WHITELIST only (before: `{...pendingChanges}` was written as-is — a member could put any field such as status/subEnd/plan into pendingChanges and get it applied on approval). Phone: normalized, must be `201[0125]xxxxxxxx`, refused if used by another member/vendor (local lists) or in banned_phones; on success phone_index new key set and old key deleted. Approval notification shows the phone as 0xxxxxxxxxx and no longer lists `plateFree`.
