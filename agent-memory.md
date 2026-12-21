@@ -1304,7 +1304,7 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
 
 ---
 ## r76 (2026-12-21) — تقسيم لوحة التحكم (المرحلة الثانية): البلاغات والحظر + إزالة الشعار المكرر
-**Status:** PENDING on branch r76-pending (from main r75) — waiting for the owner's «نشر». No rules change.
+**Status:** PUBLISHED 2026-12-21 (owner said «نشر» at 18:36 Cairo; main fast-forwarded to r76-pending). No rules change.
 - Owner (18:00): «قم بنقطة التقسيم، مع مراعاة المراجعة والتدقيق حتى لا يتسبب في حدوث أي مشكلة جديدة حيث إنني لن أستطيع اختبارها فعلياً».
 - Script: /home/claude/scripts/r76/split_reports.py (same method as r74: verbatim move + acorn scope check + stubs).
 - **admin-reports.js** (`PE-LAZY:reports build r76`, `window.__peLazy_reports`): the reports/bans UI — `_findAcc`, `_accName`, `_stLbl`, `openReportsAdmin`, `_rptSetTab`, `_renderReports`, `_rptClose/_rptDismiss/_rptFreeze/_rptBan`, `banAccount`, `unbanAccount`, `_appealDecide`, `_appealDelete`, `_manualBan` (~15 KB). Bridge deps via `window.__peM`: _banKeys, _rDate, _setRptBadge, _tsMs, _fsDelete, _fsPatch, _fsSet, esc, jsq, loadAll, logActivity. The file sets `window._renderReportsX = _renderReports` (used by admin-market.js); in admin.html it is a no-op until then (the reports panel can only be open after the file loaded).
