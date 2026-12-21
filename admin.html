@@ -2326,6 +2326,8 @@ function renderMemberResetRequests() {
       </tr>`).join('');
 }
 
+// r75: الحقول المسموح للعضو طلب تغييرها
+window._dcAllowed = function(k){ return k === 'phone' || k === 'plate' || k === 'license'; };
 // ── عرض طلبات تعديل بيانات الأعضاء ─────────────────────
 function renderMemberDataChanges() {
   const changes = window._members.filter(m => m.changeStatus === 'pending');
@@ -2336,7 +2338,7 @@ function renderMemberDataChanges() {
     : changes.map(m => {
         const pc = m.pendingChanges || {};
         const labels2={name:'الاسم',phone:'الهاتف',model:'الموديل',plate:'اللوحة',year:'السنة',license:'الرخصة'};
-        const details = Object.entries(pc).map(([k,v]) => k==='license'
+        const details = Object.entries(pc).map(([k,v]) => !window._dcAllowed(k) ? `<span style="color:var(--text-muted);text-decoration:line-through">${esc(labels2[k]||k)}: ${esc(v)}</span> <small style="color:#ff8a80">(غير مسموح — يُتجاهل)</small>` : k==='license'
           ? `<span style="color:var(--gold)">${labels2[k]}:</span> <button type="button" class="btn" style="padding:3px 9px;font-size:11px" onclick="window._licCompare('${jsq(m.docId)}')">🖼️ صورة جديدة — قارن</button>`
           : `<span style="color:var(--gold)">${labels2[k]||k}:</span> ${esc(v)}`
         ).join(' | ');
@@ -2361,6 +2363,7 @@ function renderMemberDataChanges() {
       if (!Object.keys(pc).length) { showToast('لا توجد تعديلات معلّقة لهذا العضو','info'); return; }
       var labels = {name:'الاسم',phone:'الهاتف',model:'الموديل',plate:'اللوحة',year:'السنة'};
       var rows = Object.entries(pc).map(function(kv){
+        if (!window._dcAllowed(kv[0])) return '<tr><td style="color:rgba(255,255,255,0.35);padding:6px 10px;text-decoration:line-through">'+esc(labels[kv[0]]||kv[0])+'</td><td colspan="2" style="color:#ff8a80;padding:6px 10px;font-size:11px">غير مسموح بتغييره (مرتبط برقم العضوية) — سيتم تجاهله</td></tr>';
         if (kv[0]==='license') return '<tr><td style="color:rgba(201,168,76,0.8);font-weight:700;padding:6px 10px">الرخصة</td>'
           +'<td colspan="2" style="padding:6px 10px"><button type="button" onclick="window._licCompare(\''+jsq(docId)+'\')" style="background:rgba(201,168,76,.15);border:1px solid rgba(201,168,76,.4);color:#C9A84C;border-radius:8px;padding:4px 10px;font-family:inherit;cursor:pointer">🖼️ قارن الرخصة القديمة بالجديدة</button></td></tr>';
         return '<tr>'
@@ -2427,8 +2430,24 @@ window.approveMemberDataChange = async function(docId) {
     try {
       const mData = window._members.find(x => x.docId === docId);
       if (!mData || !mData.pendingChanges) { showToast('لم يتم العثور على الطلب','error'); showLoading(false); return; }
-      const pc = Object.assign({}, mData.pendingChanges || {});
-      const licReq = !!pc.license; delete pc.license;
+      // r75: المسموح تغييره فقط: الهاتف واللوحة (+ صورة الرخصة) — الاسم والموديل والسنة مرتبطة برقم العضوية، وأي حقل آخر يُتجاهل
+      const _raw = mData.pendingChanges || {};
+      const pc = {};
+      if (_raw.phone) pc.phone = String(_raw.phone);
+      if (_raw.plate) pc.plate = String(_raw.plate);
+      const licReq = !!_raw.license;
+      if (!pc.phone && !pc.plate && !licReq) { showToast('لا يوجد في الطلب ما يمكن تطبيقه (الاسم والموديل لا يتغيران) — ارفض الطلب', 'error'); showLoading(false); return; }
+      if (pc.phone) {
+        let _d = String(pc.phone).replace(/[\u0660-\u0669]/g, function(c){ return String(c.charCodeAt(0) - 0x0660); }).replace(/\D/g, '');
+        if (/^01[0125][0-9]{8}$/.test(_d)) _d = '20' + _d.slice(1);
+        if (!/^201[0125][0-9]{8}$/.test(_d)) { showToast('⚠️ رقم الهاتف الجديد غير صحيح — ارفض الطلب', 'error'); showLoading(false); return; }
+        pc.phone = _d;
+        const _t10 = _d.slice(-10), _same = function(p){ return String(p || '').replace(/\D/g, '').slice(-10) === _t10; };
+        const _dupM = (window._members || []).find(function(x){ return x.docId !== docId && _same(x.phone); });
+        const _dupV = (window._vendors || []).find(function(x){ return _same(x.phone); });
+        if (_dupM || _dupV) { showToast('⚠️ رقم الهاتف الجديد مسجل لحساب آخر (' + ((_dupM && _dupM.id) || (_dupV && _dupV.id) || 'طلب معلق') + ') — ارفض الطلب', 'error'); showLoading(false); return; }
+        try { const _bn = await _fsGetDocRaw('banned_phones', _t10); if (_bn) { showToast('⛔ رقم الهاتف الجديد محظور — ارفض الطلب', 'error'); showLoading(false); return; } } catch(_b) {}
+      }
       if (licReq) {
         const lr = await _fsGetDocRaw('member_lic_req', docId);
         if (!lr || !lr.licenseData) { showToast('⚠️ صورة الرخصة الجديدة غير موجودة — ارفض الطلب واطلب من العضو إعادة الرفع','error'); showLoading(false); return; }
@@ -2446,12 +2465,13 @@ window.approveMemberDataChange = async function(docId) {
       }
       const updates = { ...pc, changeStatus: 'approved', pendingChanges: {} };
       await _fsPatch('members',docId, updates);
+      if (pc.phone) { try { await _fsSet('phone_index', pc.phone, { kind:'member', at:new Date() }); } catch(_pi) {} try { const _op = String(mData.phone || '').replace(/\D/g, ''); if (_op && _op !== pc.phone) await _fsDelete('phone_index', _op); } catch(_pd) {} }
       if (_oldPk && _oldPk !== _newPk) { try { const _od = await _plateGet(_oldPk); if (_od && _od.mdoc === docId) await _plateDrop(_oldPk); } catch(_pd) {} }
       await logActivity('قبول تعديل بيانات', mData.id, 'تم قبول التعديل');
       // ── إشعار Firestore للعضو ──
       try {
         const labels = {name:'الاسم',phone:'الهاتف',model:'الموديل',plate:'اللوحة',year:'السنة'};
-        const details = Object.entries(pc).map(([k,v])=>(labels[k]||k)+': '+v).concat(licReq?['صورة الرخصة']:[]).join(' | ');
+        const details = Object.entries(pc).filter(([k])=>k!=='plateFree').map(([k,v])=>(labels[k]||k)+': '+(k==='phone'?'0'+String(v).slice(-10):v)).concat(licReq?['صورة الرخصة']:[]).join(' | ');
         await _fsCreate('notifications',{
           target:mData.id, title:'✅ تم قبول طلب تعديل بياناتك',
           body:'تم تطبيق التغييرات: '+details,
@@ -4051,7 +4071,7 @@ window._peLazy = function(name){
   window.__peLz = window.__peLz || {};
   if (window['__peLazy_' + name]) return Promise.resolve();
   if (window.__peLz[name]) return window.__peLz[name];
-  const VER = 'r74';
+  const VER = 'r75';
   const base = (function(){
     try { if (window.parent && window.parent !== window) { const h = window.parent.location.href; if (/^https?:/.test(h)) return h.split('#')[0].split('?')[0].replace(/[^\/]*$/, ''); } } catch(e) {}
     const h = location.href; return /^https?:/.test(h) ? h.split('#')[0].split('?')[0].replace(/[^\/]*$/, '') : 'https://protonegypt.github.io/Proton-Egypt/';
@@ -6313,7 +6333,7 @@ textarea.pl-pay{min-height:90px}
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r74 · 2026-12-21</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r75 · 2026-12-21</div>
         </div>
 
         <div class="dv-sec">

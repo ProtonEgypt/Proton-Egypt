@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- build r73b · pe-portal -->
+<!-- build r75 · pe-portal -->
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8">
@@ -1498,12 +1498,13 @@ window.updateMemberPassword = async function() {
 window.requestMemberDataChange = async function() {
   await _authReady;
     var m        = window._memberSession;
-    var newName  = document.getElementById('msettings-newname').value.trim();
-    var newPhone = document.getElementById('msettings-newphone').value.trim().replace(/\D/g,'');
-    var newModel = document.getElementById('msettings-newmodel') ? document.getElementById('msettings-newmodel').value.trim() : '';
+    // r75: الاسم والموديل والسنة مرتبطة برقم العضوية — المسموح تغييره: الهاتف واللوحة فقط (+ صورة الرخصة كإثبات)
+    var newName  = '';
+    var newPhone = _arDig(document.getElementById('msettings-newphone').value).replace(/\D/g,'');
+    var newModel = '';
     var newPlate = document.getElementById('msettings-newplate') ? document.getElementById('msettings-newplate').value.trim() : '';
     if (newPlate && !window._plateOk('msettings-newplate')) { var _pe = document.getElementById('msettings-data-error'); if (_pe) { _pe.textContent = '⚠️ اللوحة الجديدة ناقصة: حرف واحد على الأقل ورقم واحد على الأقل'; _pe.classList.add('show'); } return; }
-    var newYear  = document.getElementById('msettings-newyear')  ? document.getElementById('msettings-newyear').value.trim()  : '';
+    var newYear  = '';
     var errEl    = document.getElementById('msettings-data-error');
     var sucEl    = document.getElementById('msettings-data-success');
     var pendEl   = document.getElementById('msettings-pending-notice');
@@ -1515,9 +1516,10 @@ window.requestMemberDataChange = async function() {
       errEl.textContent = '⚠️ يرجى إدخال بيانات للتغيير';
       errEl.classList.add('show'); return;
     }
-    if (newPhone && newPhone.length < 10) {
-      errEl.textContent = '⚠️ رقم الهاتف غير صحيح';
-      errEl.classList.add('show'); return;
+    if (newPhone) {
+      if (newPhone.length !== 11 || !/^01[0125]/.test(newPhone)) { errEl.textContent = '⚠️ رقم الهاتف المصري يجب أن يكون 11 رقماً ويبدأ بـ 010 أو 011 أو 012 أو 015'; errEl.classList.add('show'); return; }
+      newPhone = '20' + newPhone.slice(1); // نفس صيغة التسجيل
+      if (_phoneKey(newPhone).slice(-10) === _phoneKey(m.phone || '').slice(-10)) { errEl.textContent = '⚠️ هذا هو رقم هاتفك الحالي'; errEl.classList.add('show'); return; }
     }
     if (m.changeStatus === 'pending') {
       errEl.textContent = '⚠️ يوجد طلب تعديل قيد المراجعة — انتظر موافقة الأدمن';
@@ -1555,7 +1557,6 @@ window.requestMemberDataChange = async function() {
       sucEl.style.display = 'block';
       if (pendEl) pendEl.style.display = 'block';
       document.getElementById('msettings-data-btn').disabled = true;
-      document.getElementById('msettings-newname').value  = '';
       document.getElementById('msettings-newphone').value = '';
       if(document.getElementById('msettings-newmodel')){document.getElementById('msettings-newmodel').selectedIndex=0;}
     if(document.getElementById('msettings-newyear')){document.getElementById('msettings-newyear').innerHTML='<option value="">— اختر الموديل أولاً —</option>';}
@@ -2781,31 +2782,14 @@ window._peFit = function(src, sides, max){
       <div class="card-box">
         <div class="sec-head">✏️ تعديل البيانات الشخصية</div>
         <div class="err-box" id="msettings-data-error"></div>
-        <div class="notice-box" style="margin-bottom:14px">⚠️ تعديل البيانات يحتاج موافقة الأدمن — سيدخل حسابك قيد المراجعة حتى الموافقة</div>
+        <div class="notice-box" style="margin-bottom:14px">🔒 الاسم وبيانات السيارة مرتبطة برقم عضويتك ولا يمكن تغييرها.<br>يمكنك طلب تغيير <b>رقم الهاتف</b> أو <b>رقم اللوحة</b> فقط — ويُطبَّق التغيير بعد مراجعة الإدارة.</div>
         <div id="msettings-pending-notice" style="display:none;background:rgba(255,165,0,0.1);border:1px solid rgba(255,165,0,0.3);border-radius:10px;padding:12px;margin-bottom:14px;text-align:center;color:#FFA500;font-weight:700">
           ⏳ يوجد طلب تعديل قيد المراجعة — انتظر موافقة الأدمن
         </div>
-        <label class="fl" style="margin-bottom:6px;display:block">الاسم الجديد</label>
-        <input class="fi" id="msettings-newname" type="text" placeholder="اتركه فارغاً إن لم تريد تغييره" style="margin-bottom:10px">
         <label class="fl" style="margin-bottom:6px;display:block">رقم الهاتف الجديد</label>
-        <input class="fi" id="msettings-newphone" type="tel" placeholder="اتركه فارغاً إن لم تريد تغييره" style="margin-bottom:10px">
-                <label class="fl" style="margin-bottom:6px;display:block">موديل السيارة الجديد</label>
-          <select class="fs" id="msettings-newmodel" onchange="window.updateSettingsYears()" style="margin-bottom:10px">
-            <option value="">— اتركه فارغاً إن لم تريد تغييره —</option>
-            <option value="Proton Wira" data-start="1993" data-end="2009">Proton Wira</option>
-            <option value="Proton Waja" data-start="2000" data-end="2011">Proton Waja</option>
-            <option value="Proton Gen-2" data-start="2006" data-end="2016">Proton Gen-2</option>
-            <option value="Proton Persona" data-start="2007" data-end="2023">Proton Persona</option>
-            <option value="Proton SAGA" data-start="1985" data-end="2027">Proton SAGA</option>
-            <option value="Proton Exora" data-start="2009" data-end="2023">Proton Exora</option>
-            <option value="Proton Preve" data-start="2012" data-end="2019">Proton Preve</option>
-          </select>
+        <input class="fi" id="msettings-newphone" type="tel" inputmode="numeric" maxlength="11" placeholder="مثال: 01012345678 — اتركه فارغاً إن لم ترد تغييره" style="margin-bottom:10px">
           <label class="fl" style="margin-bottom:6px;display:block">رقم اللوحة الجديد</label>
           <input class="fi" id="msettings-newplate" type="text" placeholder="اتركه فارغاً إن لم تريد تغييره" style="margin-bottom:10px">
-          <label class="fl" style="margin-bottom:6px;display:block">سنة الصنع الجديدة</label>
-          <select class="fs" id="msettings-newyear" style="margin-bottom:14px">
-            <option value="">— اختر الموديل أولاً —</option>
-          </select>
           <label class="fl" style="margin-bottom:6px;display:block">صورة الرخصة الجديدة <span style="color:var(--text-muted);font-weight:400">(اختياري — عند تجديد الرخصة أو تغييرها)</span></label>
           <div id="ml-prev" style="display:none;margin-bottom:8px;text-align:center">
             <img id="ml-img" src="" alt="" style="width:100%;max-height:200px;object-fit:contain;border-radius:8px;border:1px solid rgba(201,168,76,0.4)">

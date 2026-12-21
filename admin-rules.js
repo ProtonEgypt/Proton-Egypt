@@ -1,4 +1,4 @@
-/* PE-LAZY:rules build r74 — نص قواعد Firestore (المرجع الأساسي) — يُعرض في «الإحصائيات» ويُنسخ للنشر (r74) */
+/* PE-LAZY:rules build r75 — نص قواعد Firestore (المرجع الأساسي) — يُعرض في «الإحصائيات» ويُنسخ للنشر (r74) */
 window.FIRESTORE_RULES_TEMPLATE = `rules_version = '2';
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -282,6 +282,15 @@ service cloud.firestore {
             && onlyChanged(['subStart', 'subEnd', 'plan', 'rem14', 'rem3'])
             && request.resource.data.subEnd is timestamp)
         // r15: المساعد يضيف رمز QR السري مرة واحدة فقط
+        // r75: المساعد يطبّق/يرفض طلب تعديل العضو — الهاتف واللوحة فقط
+        || (isStaff() && resource.data.status == 'active'
+            && resource.data.get('changeStatus', '') == 'pending'
+            && onlyChanged(['phone', 'plate', 'plateFree', 'changeStatus', 'pendingChanges'])
+            && request.resource.data.changeStatus in ['approved', 'rejected']
+            && request.resource.data.pendingChanges == {}
+            && request.resource.data.get('phone', '') is string
+            && (request.resource.data.get('phone', '') == resource.data.get('phone', '')
+                || request.resource.data.phone.matches('^201[0125][0-9]{8}$')))
         || (isStaff() && !('qrToken' in resource.data)
             && onlyChanged(['qrToken'])
             && request.resource.data.qrToken.matches('^[A-Z2-9]{10}$'))
@@ -295,7 +304,10 @@ service cloud.firestore {
             && request.resource.data.get('deletionRequest', false) in [true, resource.data.get('deletionRequest', false)]
             && isMember() && mSess().docId == id
             && (!('password' in request.resource.data) || request.resource.data.password == resource.data.get('password', null))
-            && request.resource.data.get('changeStatus', '') in ['pending', resource.data.get('changeStatus', '')]);
+            && request.resource.data.get('changeStatus', '') in ['pending', resource.data.get('changeStatus', '')]
+            // r75: طلب التعديل يحتوي الهاتف/اللوحة/الرخصة فقط (الاسم والموديل مرتبطان برقم العضوية)
+            && (request.resource.data.get('pendingChanges', {}) == resource.data.get('pendingChanges', {})
+                || request.resource.data.get('pendingChanges', {}).keys().hasOnly(['phone', 'plate', 'license'])));
       allow delete: if isAdmin()
         || (isStaff() && resource.data.status == 'pending');
     }
@@ -324,8 +336,20 @@ service cloud.firestore {
     // صورة الرخصة: يرفعها صاحب الطلب مرة واحدة، ويقرؤها الأدمن فقط
     match /member_private/{id} {
       allow read: if isAdmin() || isStaff();
-      allow update, delete: if isAdmin();
+      allow delete: if isAdmin();
+      // r75: المساعد يعتمد صورة الرخصة الجديدة ضمن طلب تعديل قيد المراجعة
+      allow update: if isAdmin()
+        || (isStaff()
+            && request.resource.data.keys().hasOnly(['licenseData', 'createdAt'])
+            && request.resource.data.licenseData is string
+            && request.resource.data.licenseData.size() < 260000
+            && get(/databases/$(database)/documents/members/$(id)).data.get('changeStatus', '') == 'pending');
       allow create: if isAdmin()
+        || (isStaff()
+            && request.resource.data.keys().hasOnly(['licenseData', 'createdAt'])
+            && request.resource.data.licenseData is string
+            && request.resource.data.licenseData.size() < 260000
+            && get(/databases/$(database)/documents/members/$(id)).data.get('changeStatus', '') == 'pending')
         || (signedIn()
             && request.resource.data.keys().hasOnly(['licenseData', 'createdAt'])
             && request.resource.data.licenseData is string
@@ -382,7 +406,7 @@ service cloud.firestore {
     // r40: طلب تغيير الرخصة — العضو يرفع صورة جديدة، والأدمن يراجعها
     match /member_lic_req/{id} {
       allow read: if isAdmin() || isStaff();
-      allow delete: if isAdmin();
+      allow delete: if isAdmin() || isStaff();
       allow create, update: if isAdmin()
         || (isMember() && mSess().docId == id
             && request.resource.data.keys().hasOnly(['licenseData', 'createdAt'])
@@ -1152,4 +1176,4 @@ service cloud.firestore {
     }
   }
 }`;
-window.__peLazy_rules = 'r74';
+window.__peLazy_rules = 'r75';
