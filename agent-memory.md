@@ -1341,10 +1341,13 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
 - Versions: admin r77b (stamp + lazy VER; all admin-*.js markers r77b, content of market/store/reports/rules unchanged), `_REMOTE.admin` 'r77b', app-ver r77b. apply/vendor stay r77.
 - Tests: /home/claude/t77/draft_test.py (type title/body/audience + reply draft → reload → all restored, thread re-opened, toast; cleared after send) PASS; admin_test.py PASS; chk.py OK.
 
-## r77c (2026-12-21) — تنسيق صفحة «فتح تذكرة جديدة» (بوابة الأعضاء، والمكوّن نفسه في بوابة التجار)
+## r77c (2026-12-21) — «فتح تذكرة جديدة» كمعالج من 3 خطوات (بوابة الأعضاء، والمكوّن نفسه في بوابة التجار)
 **Status:** PENDING on branch r77c-pending (waiting for «نشر»). No rules change; admin unchanged (r77b).
-- Owner (21:55, screenshot of the member new-ticket page): «قم بتنسيق هذه الصفحة».
-- comm_portal.js `renderNew` redesigned: compact header (back + title + subtitle), three numbered cards — ① نوع الطلب as a 2-column grid of icon tiles (🛠️ ⚠️ ❓ 💡 💳; billing spans 2; selected = gold + ✓), ② تفاصيل الطلب (العنوان, الوصف with the x/1500 counter beside the label — `unicode-bidi:isolate` so it reads LTR), ③ صورة توضيحية «اختياري» (dashed drop area; after choosing: thumbnail + «تغيير» / «إزالة»); full-width gold submit + footer hint. `.pcm{padding-bottom:96px}` so the fixed bottom bar (الرئيسية / رجوع) never hides content.
-- Same component re-embedded in apply.html and vendor.html (vendor new-ticket page gets the same look).
+- Owner (21:55, screenshot of the member new-ticket page): «قم بتنسيق هذه الصفحة». A first redesign (3 numbered cards on one page) was prepared on this branch but not published; owner then asked «هل يوجد تنسيق أكثر احترافية عالمي» → offered (1) 3-step wizard, (2) one page with world-class touches, + optional «حلول سريعة» per category; owner chose «نفذ رقم 1» (wizard only — quick-solutions NOT implemented).
+- comm_portal.js `renderNew` = wizard (state `S.step` 1..3): header (back = previous step, «تذكرة دعم جديدة», «الخطوة n من 3 · …») + 3-segment progress bar.
+  - Step 1 «بماذا نساعدك؟»: full-width option cards (icon, name, one-line description `CAT_D`); tap = select and go to step 2.
+  - Step 2 «اكتب تفاصيل طلبك»: chosen-type pill («تغيير» → step 1), العنوان, الوصف (+ x/1500 counter, `unicode-bidi:isolate`), optional image (dashed drop area → thumbnail + تغيير/إزالة); inline field errors (`_fe`, red border + message, focus first bad field); sticky bottom button «التالي: مراجعة الطلب» (`.pcm-bar`, position:sticky inside the iframe — the shell nav bar is outside the iframe).
+  - Step 3 «راجع طلبك قبل الإرسال»: summary rows (type, title, description, image) each with «تعديل»; sticky «إرسال التذكرة». `_create` re-validates and jumps back to the failing step.
+- Same component re-embedded in apply.html and vendor.html.
 - Versions: apply r77c, vendor r77c, `_REMOTE` apply/vendor 'r77c', app-ver r77c; admin stays r77b.
-- Tests: portal_test.py PASS (no page errors), screenshots checked (empty + with image).
+- Tests: portal_test.py (wizard: select → inline errors → fill + image → review → edit keeps data → back to step 1 → send) PASS, no page errors; screenshots of the 3 steps checked.
