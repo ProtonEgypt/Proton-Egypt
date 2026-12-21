@@ -1272,8 +1272,14 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
 - Tests: t_reg.py updated for styled dialogs 6/6, member contest 27/27, vendor contest 12/12 (stubs now define `_peConfirm/_pePrompt/_peAlert`), admin r70 23/23, r71 11/11, r72 3/3, contest admin 41/41; syntax 0 errors.
 
 ---
+## r73b (2026-12-21) — إصلاح عاجل: زر «إرسال طلب العضوية»
+**Status:** PUBLISHED 2026-12-21 (owner said «نشر» at 13:50 Cairo; main fast-forwarded to r73b-hotfix). r74-pending (admin split) is separate and still waiting; it must be rebased/merged on top of this hotfix before publishing.
+- Owner (13:46, screenshot of the bottom of the registration form): «الزرار لا يعمل لإرسال الطلبات».
+- Diagnosis: full simulation of `submitApplication` with stubbed Firestore completes every step (plate_index → phone_index → image fit → members → member_private → request_status → admin notification); the client code did not change in r72/r73 for this flow. Root problem found: every validation/server error is written to `#form-error`, which sits at the TOP of the form, and disappeared after 5 s — the user presses the button at the bottom and sees nothing.
+- Fix (apply.html): `showError` scrolls the message into view, keeps it 9 s, and also shows the toast. The generic catch now names the failing step and Firestore code: «حدث خطأ… (رمز: <step> · <code>)» with steps start/check/phone/image/member (+ console.error). This tells us immediately if a server rule rejects a write (e.g. `member · permission-denied`).
+- Versions: apply r73b (build comment), `_REMOTE.apply` 'r73b', app-ver r73b. No rules change.
 ## r74 (2026-12-21) — تقسيم لوحة التحكم (المرحلة الأولى من التقسيم)
-**Status:** PENDING on branch r74-pending — waiting for the owner's «نشر». No rules change.
+**Status:** PENDING on branch r74-pending — waiting for the owner's «نشر». No rules change. (Contains the published r73b hotfix merged in; apply stays r73b.)
 - Owner: «قم بتقسيم لوحة التحكم، مع مراعاة عدم حدوث أي خطأ يسبب مشاكل تعطل العمل الحالي».
 - Method (no logic changes — code moved verbatim by /home/claude/scripts/r74/split.py, dependencies checked with an acorn scope analysis /home/claude/scripts/r74/scope.js; acorn at /opt/npm-tools/node_modules/acorn):
   - **admin-store.js** (`PE-LAZY:store build r74`, sets `window.__peLazy_store`): the whole «متجر قطع الغيار» section of the module script (r17/r20, ~99 KB) inside an IIFE + the classic «المستندات المسلسلة» block (`_invOpen`, `_invHtml`, `_retCalc`, `_stockHtml`…, ~42 KB). Module bindings come from `window.__peM` (esc, jsq, logActivity, _fsCreate/_fsDelete/_fsGetCollection/_fsGetDocRaw/_fsPatch/_fsSet, _bumpCounter, _aFit, _IMG_MAX_IN, _stMoney) — all function declarations / consts never reassigned.
