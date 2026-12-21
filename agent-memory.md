@@ -1317,7 +1317,7 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
 - Remaining big parts NOT split (by design): fun/contest section (live contest), members/vendors core, notification centre, login/session code.
 
 ## r77 (2026-12-21) — «مركز التواصل»: تذاكر الدعم + الرسائل المباشرة + التعميمات
-**Status:** PENDING on branch r77-pending (waiting for «نشر»). **Rules changed** → owner must publish firestore-r77.rules BEFORE/AT publish.
+**Status:** PUBLISHED 2026-12-21 (owner published firestore-r77.rules, then said «نشر» at 21:16 Cairo; main fast-forwarded to r77-pending).
 - Owner idea (20:30): message box between admin and members/vendors (individual or group instructions; support/complaint/inquiry from members/vendors; individual or group notifications). Discussed names; owner answers: assistants reply to tickets = YES; member can reply to a DM = YES; image attachment = YES (phase 1); groups: pick one or combine several. Design mockup (Design canvas «مركز التواصل — Proton Egypt», 5 phone screens) approved: «مقبول، قم بالتنفيذ دون أي أخطاء».
 - **Data model (Spark-friendly):**
   - `support/{autoId}` — one doc per conversation. `type` 'ticket' (member/vendor opens) | 'dm' (admin starts). Fields: kind 'm'|'v', owner (PEG-/SRV- pid), odoc (account docId), oname, cat (tech|complaint|question|suggestion|billing; 'dm' for DMs), subject, status open|prog|wait|done|closed, msgs[] {f:'u'|'a', n, t, i (support_img id or ''), at}, assignee, uUnread, aUnread, rate (1-5, member after done/closed), createdAt, updatedAt. Ticket no. shown = 'T-' + first 6 chars of id (uppercase). Max 60 msgs, 1500 chars per msg, 3 open tickets per account (client-side limit only — rules cannot count).
