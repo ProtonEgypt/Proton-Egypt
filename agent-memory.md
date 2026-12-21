@@ -1333,7 +1333,8 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
 - Tests: /home/claude/t77/portal_test.py (inbox read/delete, DM reply, ticket thread with image + XSS escape, reopen, rating, new-ticket validation + image) PASS, no page errors; /home/claude/t77/admin_test.py (load, open + XSS escape, reply via commit body check, status, group counts with conditions, announcement fan-out + log + delete, person search with Arabic digits, DM create, delete ticket + images, sweep) PASS; smoke.py (apply/vendor load offline, tabs present, vendor grid 4 cols); /tmp/chk.py all inline scripts OK; node --check all lazy files.
 
 ## r77b (2026-12-21) — مسودات «التواصل» لا تضيع عند إعادة فتح الصفحة
-**Status:** PENDING on branch r77b-pending (waiting for «نشر»). No rules change.
+**Status:** PUBLISHED 2026-12-21 (owner said «نشر» at 21:46 Cairo; main fast-forwarded to r77b-pending). No rules change.
+- Process slip: the r77b branch was pushed BEFORE the files were sent to the owner (told the owner). Always send files first.
 - Owner (21:39): copied the announcement title, went back to the chat to copy the body → mobile reloaded the admin page and wiped what was typed. Owner approved the fix: «نفذ».
 - admin-comm.js: drafts saved to localStorage `pe_comm_draft` (debounced 250 ms): compose state (mode, audience, conditions, model, category, chosen person, search text, title, body), current tab, open thread id, and per-thread reply drafts (`C.reps`). Restored on first `loadCommPage` (re-opens the same thread, toast «📝 تم استرجاع ما كتبته…»). Cleared after a successful send (compose) / reply (that thread) / thread delete. Kept max 7 days.
 - admin.html: `window._commDraftResume()` 1.8 s after login: draft < 30 min old and the user is still on the dashboard → opens «التواصل» automatically; otherwise a toast reminds that a draft exists.
