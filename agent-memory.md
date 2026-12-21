@@ -1273,7 +1273,7 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
 
 ---
 ## r73b (2026-12-21) — إصلاح عاجل: زر «إرسال طلب العضوية»
-**Status:** PENDING on branch r73b-hotfix (from main r73) — waiting for «نشر». r74-pending (admin split) is separate and still waiting; it must be rebased/merged on top of this hotfix before publishing.
+**Status:** PUBLISHED 2026-12-21 (owner said «نشر» at 13:50 Cairo; main fast-forwarded to r73b-hotfix). r74-pending (admin split) is separate and still waiting; it must be rebased/merged on top of this hotfix before publishing.
 - Owner (13:46, screenshot of the bottom of the registration form): «الزرار لا يعمل لإرسال الطلبات».
 - Diagnosis: full simulation of `submitApplication` with stubbed Firestore completes every step (plate_index → phone_index → image fit → members → member_private → request_status → admin notification); the client code did not change in r72/r73 for this flow. Root problem found: every validation/server error is written to `#form-error`, which sits at the TOP of the form, and disappeared after 5 s — the user presses the button at the bottom and sees nothing.
 - Fix (apply.html): `showError` scrolls the message into view, keeps it 9 s, and also shows the toast. The generic catch now names the failing step and Firestore code: «حدث خطأ… (رمز: <step> · <code>)» with steps start/check/phone/image/member (+ console.error). This tells us immediately if a server rule rejects a write (e.g. `member · permission-denied`).
