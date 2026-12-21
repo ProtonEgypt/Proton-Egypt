@@ -1,4 +1,4 @@
-/* PE-LAZY:rules build r75 — نص قواعد Firestore (المرجع الأساسي) — يُعرض في «الإحصائيات» ويُنسخ للنشر (r74) */
+/* PE-LAZY:rules build r76 — نص قواعد Firestore (المرجع الأساسي) — يُعرض في «الإحصائيات» ويُنسخ للنشر (r74) */
 window.FIRESTORE_RULES_TEMPLATE = `rules_version = '2';
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1176,4 +1176,4 @@ service cloud.firestore {
     }
   }
 }`;
-window.__peLazy_rules = 'r75';
+window.__peLazy_rules = 'r76';
