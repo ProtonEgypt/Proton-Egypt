@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- build r77 · pe-portal -->
+<!-- build r77c · pe-portal -->
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8">
@@ -4436,6 +4436,35 @@ window._peDraftV = window.__peDraft({
       + '.pcm-rate{margin-top:10px;padding:12px;border-radius:14px;background:rgba(201,168,76,.07);border:1px solid rgba(201,168,76,.22);text-align:center}'
       + '.pcm-stars{display:flex;justify-content:center;gap:4px;margin-top:6px;direction:ltr}'
       + '.pcm-stars button{width:44px;height:44px;border:0;background:transparent;font-size:26px;cursor:pointer;color:#E2C472}'
+      + '.pcm{padding-bottom:96px}'
+      + '.pcm-nh{display:flex;align-items:center;gap:12px;margin:2px 0 14px}'
+      + '.pcm-nh .pcm-back{width:42px;height:42px;font-size:20px}'
+      + '.pcm-box{background:rgba(255,255,255,.035);border:1px solid rgba(201,168,76,.16);border-radius:18px;padding:14px;margin-bottom:12px}'
+      + '.pcm-bt{display:flex;align-items:center;gap:8px;font-weight:900;font-size:14.5px;margin-bottom:12px}'
+      + '.pcm-bt b{width:24px;height:24px;border-radius:50%;background:linear-gradient(135deg,#B08030,#E2C472);color:#120d03;font-size:12.5px;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}'
+      + '.pcm-bt i,.pcm-fl i{color:#E2C472;font-style:normal}'
+      + '.pcm-opt{margin-inline-start:auto;font-size:11.5px;font-weight:700;color:rgba(255,255,255,.6);background:rgba(255,255,255,.06);padding:2px 10px;border-radius:20px}'
+      + '.pcm-cats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}'
+      + '.pcm-cat{position:relative;min-height:52px;border-radius:14px;border:1.5px solid rgba(201,168,76,.22);background:rgba(0,0,0,.2);color:#fff;font:800 13.5px Cairo,sans-serif;cursor:pointer;display:flex;align-items:center;gap:8px;padding:8px 12px;text-align:right}'
+      + '.pcm-cat .ci{font-size:18px;line-height:1}'
+      + '.pcm-cat.w2{grid-column:span 2}'
+      + '.pcm-cat.on{background:linear-gradient(135deg,rgba(176,128,48,.4),rgba(226,196,114,.25));border-color:#E2C472}'
+      + '.pcm-cat .ck{margin-inline-start:auto;width:20px;height:20px;border-radius:50%;background:#E2C472;color:#120d03;font-size:12px;display:inline-flex;align-items:center;justify-content:center}'
+      + '.pcm-fl{display:block;font-size:13px;font-weight:800;color:rgba(255,255,255,.85);margin:0 2px 6px}'
+      + '.pcm-fl2{display:flex;justify-content:space-between;align-items:baseline;margin-top:12px}'
+      + '.pcm-fl2 .pcm-cnt{margin:0;display:inline-block;unicode-bidi:isolate;direction:ltr}'
+      + '.pcm-new .pcm-in{font-size:14px;min-height:46px}'
+      + '.pcm-new textarea.pcm-in{min-height:110px}'
+      + '.pcm-drop{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:96px;border:1.5px dashed rgba(201,168,76,.4);border-radius:14px;background:rgba(201,168,76,.04);cursor:pointer;text-align:center;padding:10px}'
+      + '.pcm-drop .di{font-size:24px}.pcm-drop .dt{font-weight:800;font-size:13.5px;color:#E2C472}.pcm-drop .ds{font-size:11.5px;color:rgba(255,255,255,.6)}'
+      + '.pcm-drop input,.pcm-lb input{position:absolute;inset:0;opacity:0;cursor:pointer}'
+      + '.pcm-shot{display:flex;gap:12px;align-items:center}'
+      + '.pcm-shot img{width:84px;height:84px;object-fit:cover;border-radius:12px;border:1px solid rgba(201,168,76,.35);flex-shrink:0}'
+      + '.pcm-shot-b{display:flex;flex-direction:column;gap:8px;font-size:12.5px;color:rgba(255,255,255,.8)}'
+      + '.pcm-lb{position:relative;display:inline-flex;align-items:center;min-height:40px}'
+      + '.pcm-rm{min-height:40px;color:#ff9e9b;border-color:rgba(229,57,53,.35)}'
+      + '.pcm-go{margin-top:4px;min-height:52px;font-size:16px;box-shadow:0 8px 20px rgba(201,168,76,.22)}'
+      + '.pcm-foot{text-align:center;font-size:12px;color:rgba(255,255,255,.6);margin-top:10px;line-height:1.7}'
       + '.pcm-x{position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.88);display:flex;align-items:center;justify-content:center;padding:16px}'
       + '.pcm-x img{max-width:100%;max-height:90vh;border-radius:12px}';
     document.head.appendChild(st);
@@ -4522,19 +4551,26 @@ window._peDraftV = window.__peDraft({
         + '<div class="pcm-m"><span>' + esc(CAT_L[t.cat] || '') + ' · ' + when(t.updatedAt) + '</span><span>' + nMsg(n) + (t.rate ? ' · ' + '★'.repeat(t.rate) : '') + '</span></div></button>';
     }).join('');
   }
+  var CAT_IC = { tech:'🛠️', complaint:'⚠️', question:'❓', suggestion:'💡', billing:'💳' };
   function renderNew(){
-    var h = '<div class="pcm"><div class="pcm-head"><button class="pcm-back" aria-label="رجوع" onclick="PEComm._back()">›</button><div class="pcm-h1">فتح تذكرة جديدة</div></div>'
-      + '<span class="pcm-lbl" id="pcm-cat-l">نوع الطلب *</span><div class="pcm-chips" role="radiogroup" aria-labelledby="pcm-cat-l">'
-      + CATS.map(function(c){ return '<button class="pcm-chip' + (S.cat === c[0] ? ' on' : '') + '" role="radio" aria-checked="' + (S.cat === c[0]) + '" onclick="PEComm._cat(\'' + c[0] + '\')">' + c[1] + '</button>'; }).join('') + '</div>'
-      + '<label class="pcm-lbl" for="pcm-subj">عنوان مختصر *</label><input id="pcm-subj" class="pcm-in" maxlength="120" placeholder="مثال: الاشتراك لم يتفعّل بعد التحويل" value="' + esc(S.dSubj || '') + '" oninput="PEComm._d(\'dSubj\',this.value)">'
-      + '<label class="pcm-lbl" for="pcm-body">التفاصيل *</label><textarea id="pcm-body" class="pcm-in" maxlength="' + MAX_TXT + '" placeholder="اكتب المشكلة بالتفصيل…" oninput="PEComm._d(\'dBody\',this.value);document.getElementById(\'pcm-bc\').textContent=this.value.length+\' / ' + MAX_TXT + '\'">' + esc(S.dBody || '') + '</textarea>'
-      + '<div class="pcm-cnt" id="pcm-bc">' + String(S.dBody || '').length + ' / ' + MAX_TXT + '</div>'
-      + '<span class="pcm-lbl">صورة توضيحية <span style="font-weight:600;color:rgba(255,255,255,.55);font-size:12px">(اختياري — صورة واحدة)</span></span>'
-      + '<div class="pcm-pick">' + (S.img ? '<img src="' + S.img + '" alt="الصورة المختارة"><button class="pcm-btn2" onclick="PEComm._img(\'\')">إزالة</button>' : '')
-      + '<label class="pcm-file">📷 ' + (S.img ? 'تغيير الصورة' : 'إضافة صورة') + '<input type="file" accept="image/*" aria-label="اختيار صورة" onchange="PEComm._pick(this)"></label></div>'
+    var bl = String(S.dBody || '').length;
+    var h = '<div class="pcm pcm-new">'
+      + '<div class="pcm-nh"><button class="pcm-back" aria-label="رجوع" onclick="PEComm._back()">›</button><div><div class="pcm-h1">فتح تذكرة جديدة</div><div class="pcm-h2">اكتب طلبك وسيرد عليك فريق الدعم داخل التطبيق</div></div></div>'
+      + '<section class="pcm-box" aria-labelledby="pcm-cat-l"><div class="pcm-bt" id="pcm-cat-l"><b>1</b>نوع الطلب <i>*</i></div>'
+      + '<div class="pcm-cats" role="radiogroup" aria-labelledby="pcm-cat-l">'
+      + CATS.map(function(c){ var on = S.cat === c[0]; return '<button class="pcm-cat' + (on ? ' on' : '') + (c[0] === 'billing' ? ' w2' : '') + '" role="radio" aria-checked="' + on + '" onclick="PEComm._cat(\'' + c[0] + '\')"><span class="ci" aria-hidden="true">' + CAT_IC[c[0]] + '</span><span>' + c[1] + '</span>' + (on ? '<span class="ck" aria-hidden="true">✓</span>' : '') + '</button>'; }).join('') + '</div></section>'
+      + '<section class="pcm-box"><div class="pcm-bt"><b>2</b>تفاصيل الطلب</div>'
+      + '<label class="pcm-fl" for="pcm-subj">العنوان <i>*</i></label><input id="pcm-subj" class="pcm-in" maxlength="120" placeholder="مثال: الاشتراك لم يتفعّل بعد التحويل" value="' + esc(S.dSubj || '') + '" oninput="PEComm._d(\'dSubj\',this.value)">'
+      + '<div class="pcm-fl2"><label class="pcm-fl" for="pcm-body">الوصف <i>*</i></label><span class="pcm-cnt" id="pcm-bc">' + bl + ' / ' + MAX_TXT + '</span></div>'
+      + '<textarea id="pcm-body" class="pcm-in" maxlength="' + MAX_TXT + '" placeholder="اشرح المشكلة: ماذا حدث؟ ومتى؟ وما الذي جربته؟" oninput="PEComm._d(\'dBody\',this.value);document.getElementById(\'pcm-bc\').textContent=this.value.length+\' / ' + MAX_TXT + '\'">' + esc(S.dBody || '') + '</textarea></section>'
+      + '<section class="pcm-box"><div class="pcm-bt"><b>3</b>صورة توضيحية <span class="pcm-opt">اختياري</span></div>'
+      + (S.img
+          ? '<div class="pcm-shot"><img src="' + S.img + '" alt="الصورة المختارة"><div class="pcm-shot-b"><span>✅ تم إرفاق الصورة</span><div style="display:flex;gap:8px;flex-wrap:wrap"><label class="pcm-btn2 pcm-lb">تغيير<input type="file" accept="image/*" aria-label="تغيير الصورة" onchange="PEComm._pick(this)"></label><button class="pcm-btn2 pcm-rm" onclick="PEComm._img(\'\')">إزالة</button></div></div></div>'
+          : '<label class="pcm-drop"><span class="di" aria-hidden="true">📷</span><span class="dt">اضغط لإرفاق صورة</span><span class="ds">مثل صورة الخطأ أو إيصال التحويل</span><input type="file" accept="image/*" aria-label="إرفاق صورة" onchange="PEComm._pick(this)"></label>')
+      + '</section>'
       + '<div class="pcm-err" id="pcm-err" role="alert"></div>'
-      + '<div class="pcm-note">سيتم الرد عليك هنا داخل التطبيق، ويصلك إشعار عند كل رد من الإدارة.</div>'
-      + '<button class="pcm-btn" id="pcm-send" style="margin-top:14px" onclick="PEComm._create()">إرسال التذكرة</button></div>';
+      + '<button class="pcm-btn pcm-go" id="pcm-send" onclick="PEComm._create()">إرسال التذكرة</button>'
+      + '<div class="pcm-foot">🔔 يصلك إشعار عند كل رد من الإدارة، وتتابع طلبك من «تذاكري»</div></div>';
     EL.innerHTML = h;
   }
   function msgHtml(m){

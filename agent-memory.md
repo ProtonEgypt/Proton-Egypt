@@ -1340,3 +1340,11 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
 - admin.html: `window._commDraftResume()` 1.8 s after login: draft < 30 min old and the user is still on the dashboard → opens «التواصل» automatically; otherwise a toast reminds that a draft exists.
 - Versions: admin r77b (stamp + lazy VER; all admin-*.js markers r77b, content of market/store/reports/rules unchanged), `_REMOTE.admin` 'r77b', app-ver r77b. apply/vendor stay r77.
 - Tests: /home/claude/t77/draft_test.py (type title/body/audience + reply draft → reload → all restored, thread re-opened, toast; cleared after send) PASS; admin_test.py PASS; chk.py OK.
+
+## r77c (2026-12-21) — تنسيق صفحة «فتح تذكرة جديدة» (بوابة الأعضاء، والمكوّن نفسه في بوابة التجار)
+**Status:** PENDING on branch r77c-pending (waiting for «نشر»). No rules change; admin unchanged (r77b).
+- Owner (21:55, screenshot of the member new-ticket page): «قم بتنسيق هذه الصفحة».
+- comm_portal.js `renderNew` redesigned: compact header (back + title + subtitle), three numbered cards — ① نوع الطلب as a 2-column grid of icon tiles (🛠️ ⚠️ ❓ 💡 💳; billing spans 2; selected = gold + ✓), ② تفاصيل الطلب (العنوان, الوصف with the x/1500 counter beside the label — `unicode-bidi:isolate` so it reads LTR), ③ صورة توضيحية «اختياري» (dashed drop area; after choosing: thumbnail + «تغيير» / «إزالة»); full-width gold submit + footer hint. `.pcm{padding-bottom:96px}` so the fixed bottom bar (الرئيسية / رجوع) never hides content.
+- Same component re-embedded in apply.html and vendor.html (vendor new-ticket page gets the same look).
+- Versions: apply r77c, vendor r77c, `_REMOTE` apply/vendor 'r77c', app-ver r77c; admin stays r77b.
+- Tests: portal_test.py PASS (no page errors), screenshots checked (empty + with image).
