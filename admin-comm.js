@@ -1,4 +1,4 @@
-/* PE-LAZY:comm build r77 — «مركز التواصل» في لوحة التحكم: تذاكر الدعم + الرسائل المباشرة + التعميمات، يُحمَّل عند أول فتح (r77) */
+/* PE-LAZY:comm build r77b — «مركز التواصل» في لوحة التحكم: تذاكر الدعم + الرسائل المباشرة + التعميمات، يُحمَّل عند أول فتح (r77) */
 (function(){
 'use strict';
 const __M = window.__peM;
@@ -8,8 +8,35 @@ const _fsCreate = __M._fsCreate, _fsDelete = __M._fsDelete, _fsPatch = __M._fsPa
 const CAT_L = { tech:'مشكلة تقنية', complaint:'شكوى', question:'استفسار', suggestion:'اقتراح', billing:'الاشتراك أو الدفع' };
 const ST = { open:['مفتوحة','o'], prog:['قيد المعالجة','p'], wait:['بانتظار العضو','w'], done:['تم الحل','d'], closed:['مغلقة','c'] };
 const MAX_TXT = 1500;
-const C = { tab:'tickets', f:'active', th:[], ann:null, at:0, cur:null, imgs:{}, busy:false,
+const C = { tab:'tickets', f:'active', th:[], ann:null, at:0, cur:null, imgs:{}, busy:false, reps:{}, dLoaded:false,
   comp:{ mode:'group', aud:'m', conds:{}, model:'', cat:'', person:null, q:'', title:'', body:'' } };
+// r77b: حفظ المسودات على الجهاز — الموبايل قد يعيد فتح اللوحة عند الخروج منها (للنسخ مثلاً) فيضيع ما كُتب
+const DKEY = 'pe_comm_draft';
+let _dT = null;
+function saveDraft(){
+  clearTimeout(_dT);
+  _dT = setTimeout(function(){
+    try {
+      const c = C.comp, reps = {};
+      Object.keys(C.reps || {}).forEach(function(k){ if (String(C.reps[k] || '').trim()) reps[k] = C.reps[k]; });
+      const has = String(c.title || '').trim() || String(c.body || '').trim() || Object.keys(reps).length;
+      if (!has && !C.cur) { localStorage.removeItem(DKEY); return; }
+      localStorage.setItem(DKEY, JSON.stringify({ at: Date.now(), tab: C.tab, cur: C.cur || null, reps: reps,
+        comp: { mode: c.mode, aud: c.aud, conds: c.conds, model: c.model, cat: c.cat, person: c.person, q: c.q, title: c.title, body: c.body } }));
+    } catch(e) {}
+  }, 250);
+}
+function loadDraft(){
+  try {
+    const d = JSON.parse(localStorage.getItem(DKEY) || 'null');
+    if (!d || !d.at || Date.now() - d.at > 7 * 86400000) return null;
+    if (d.comp) Object.assign(C.comp, d.comp, { conds: d.comp.conds || {} });
+    C.reps = d.reps || {};
+    if (d.tab) C.tab = d.tab;
+    return d;
+  } catch(e) { return null; }
+}
+window._cmHasDraft = function(){ try { const d = JSON.parse(localStorage.getItem(DKEY) || 'null'); return !!(d && d.at && Date.now() - d.at < 7 * 86400000 && ((d.comp && (String(d.comp.title || '').trim() || String(d.comp.body || '').trim())) || (d.reps && Object.keys(d.reps).length))); } catch(e) { return false; } };
 const tno = function(id){ return 'T-' + String(id || '').slice(0, 6).toUpperCase(); };
 const stB = function(s){ const x = ST[s] || ST.open; return '<span class="cm-st cm-st-' + x[1] + '">' + x[0] + '</span>'; };
 const when = function(v){ const t = _tsMs(v); if (!t) return '—'; const d = new Date(t), m = (Date.now() - t) / 60000;
@@ -106,6 +133,7 @@ async function notify(pid, title, body, type){
 window.loadCommPage = async function(force){
   css();
   const R = document.getElementById('cm-root'); if (!R) return;
+  let _d = null; if (!C.dLoaded) { C.dLoaded = true; _d = loadDraft(); }
   if (!C.at) R.innerHTML = '<div class="cm-empty">⏳ جارٍ التحميل…</div>';
   try { await load(!!force); }
   catch(e) {
@@ -113,6 +141,11 @@ window.loadCommPage = async function(force){
     showToast('⚠️ تعذّر التحديث — ' + (e.message || ''), 'error');
   }
   render();
+  if (_d) {
+    if (C.tab === 'compose' && C.ann === null) loadAnn();
+    if (_d.cur && C.th.some(function(x){ return x.id === _d.cur; })) window._cmOpen(_d.cur);
+    if (window._cmHasDraft()) showToast('📝 تم استرجاع ما كتبته قبل إعادة فتح الصفحة', 'info');
+  }
   setTimeout(function(){ sweep().catch(function(){}); }, 4000);
 };
 // تنظيف أسبوعي: إشعارات مركز التواصل المقروءة الأقدم من 14 يوماً (المحتوى نفسه باقٍ في الصندوق والمحادثات) — حتى لا تكبر قراءات دخول الأعضاء
@@ -128,7 +161,7 @@ async function sweep(){
   return n;
 }
 window._cmReload = function(){ if (document.getElementById('page-comm') && document.getElementById('page-comm').classList.contains('active')) window.loadCommPage(true); else load(true).catch(function(){}); };
-window._cmTab = function(t){ C.tab = t; render(); if (t === 'compose' && C.ann === null) loadAnn(); };
+window._cmTab = function(t){ C.tab = t; saveDraft(); render(); if (t === 'compose' && C.ann === null) loadAnn(); };
 window._cmFlt = function(f){ C.f = f; render(); };
 function render(){
   const R = document.getElementById('cm-root'); if (!R) return;
@@ -181,11 +214,11 @@ function dmsHtml(dm){
 // ── المحادثة ─────────────────────────────────────────────────
 window._cmOpen = function(id){
   const t = C.th.find(function(x){ return x.id === id; }); if (!t) return;
-  C.cur = id; C.draft = '';
+  C.cur = id; C.draft = C.reps[id] || ''; saveDraft();
   if (t.aUnread) { t.aUnread = false; badge(); _fsPatch('support', id, { aUnread: false }).catch(function(){}); }
   drawThread(); render();
 };
-window._cmClose = function(){ const o = document.getElementById('cm-ov'); if (o) o.remove(); C.cur = null; };
+window._cmClose = function(){ const o = document.getElementById('cm-ov'); if (o) o.remove(); C.cur = null; saveDraft(); };
 function drawThread(){
   const t = C.th.find(function(x){ return x.id === C.cur; }); if (!t) return window._cmClose();
   let o = document.getElementById('cm-ov');
@@ -219,7 +252,7 @@ function drawThread(){
   msgs.forEach(function(m){ if (m.i && !C.imgs[m.i]) loadImg(m.i); });
   const b = document.getElementById('cm-body'); if (b) b.scrollTop = b.scrollHeight;
 }
-window._cmDraft = function(v){ C.draft = v; };
+window._cmDraft = function(v){ C.draft = v; if (C.cur) C.reps[C.cur] = v; saveDraft(); };
 async function loadImg(id){
   if (C.imgs[id] === 0) return; C.imgs[id] = 0;
   try { const d = await _fsGetDocRaw('support_img', id, true); if (d && d.img) { C.imgs[id] = d.img; const b = document.querySelector('#cm-ov [data-img="' + id + '"]'); if (b) b.innerHTML = '<img src="' + d.img + '" alt="صورة مرفقة" style="width:100%;border-radius:10px;display:block">'; } else { delete C.imgs[id]; const b0 = document.querySelector('#cm-ov [data-img="' + id + '"]'); if (b0) b0.textContent = 'الصورة غير متاحة'; } }
@@ -239,7 +272,7 @@ window._cmReply = async function(st){
   try {
     await _append(t.id, msg, set);
     Object.assign(t, set); t.msgs = (t.msgs || []).concat([msg]); t.updatedAt = new Date();
-    C.draft = '';
+    C.draft = ''; delete C.reps[t.id]; saveDraft();
     const head = t.type === 'dm' ? '💬 رد من الإدارة: ' + String(t.subject || '').slice(0, 60) : (st === 'done' ? '✅ تم حل تذكرتك ' : '💬 رد على تذكرتك ') + tno(t.id);
     notify(t.owner, head, txt.slice(0, 200), 'comm_reply');
     try { logActivity('رد على ' + (t.type === 'dm' ? 'رسالة' : 'تذكرة دعم'), t.owner, (t.type === 'dm' ? '' : tno(t.id) + ' — ') + String(t.subject || '').slice(0, 60)); } catch(_l) {}
@@ -267,7 +300,7 @@ window._cmDelete = async function(){
     const imgs = (t.msgs || []).map(function(m){ return m.i; }).filter(Boolean);
     for (const i of imgs) { try { await _fsDelete('support_img', i); } catch(_i) {} }
     await _fsDelete('support', t.id);
-    C.th = C.th.filter(function(x){ return x.id !== t.id; });
+    C.th = C.th.filter(function(x){ return x.id !== t.id; }); delete C.reps[t.id];
     try { logActivity('حذف محادثة دعم', t.owner, (t.type === 'dm' ? '' : tno(t.id) + ' — ') + String(t.subject || '').slice(0, 60)); } catch(_l) {}
     window._cmClose(); badge(); render(); showToast('تم الحذف', 'success');
   } catch(e) { showToast('❌ ' + (e.message || ''), 'error'); }
@@ -275,10 +308,10 @@ window._cmDelete = async function(){
 };
 // ── الإرسال: شخص محدد أو مجموعة ───────────────────────────────
 const P = function(){ return C.comp; };
-window._cmC = function(k, v){ P()[k] = v; if (k === 'q') { drawRes(); return; } if (k === 'title' || k === 'body') return; render(); };
-window._cmAud = function(a){ P().aud = a; render(); };
-window._cmCond = function(k){ const c = P().conds; c[k] = !c[k]; if (k === 'exp14' && c.exp14) c.expired = false; if (k === 'expired' && c.expired) c.exp14 = false; render(); };
-window._cmPick = function(kind, pid){ P().person = { kind: kind, pid: pid }; P().q = ''; render(); };
+window._cmC = function(k, v){ P()[k] = v; saveDraft(); if (k === 'q') { drawRes(); return; } if (k === 'title' || k === 'body') return; render(); };
+window._cmAud = function(a){ P().aud = a; saveDraft(); render(); };
+window._cmCond = function(k){ const c = P().conds; c[k] = !c[k]; if (k === 'exp14' && c.exp14) c.expired = false; if (k === 'expired' && c.expired) c.exp14 = false; saveDraft(); render(); };
+window._cmPick = function(kind, pid){ P().person = { kind: kind, pid: pid }; P().q = ''; saveDraft(); render(); };
 const active = function(x){ return x && x.status === 'active' && x.id; };
 function people(){
   const out = [];
@@ -385,7 +418,7 @@ window._cmSend = async function(){
       try { logActivity('رسالة مباشرة', p.pid, title.slice(0, 80)); } catch(_l) {}
       const id = r && r.name ? String(r.name).split('/').pop() : '';
       if (id) C.th.unshift({ id: id, docId: id, type: 'dm', kind: p.kind, owner: p.pid, odoc: p.doc, oname: p.name, cat: 'dm', subject: title, status: 'open', msgs: [{ f: 'a', n: myName(), t: body, i: '', at: now }], assignee: myLabel(), uUnread: true, aUnread: false, createdAt: now, updatedAt: now });
-      c.title = ''; c.body = ''; c.person = null;
+      c.title = ''; c.body = ''; c.person = null; saveDraft();
       showToast('✅ تم إرسال الرسالة إلى ' + p.name, 'success');
       C.tab = 'dms'; render();
     } catch(e) { showToast('❌ لم تُرسل: ' + (e.message || ''), 'error'); }
@@ -408,7 +441,7 @@ window._cmSend = async function(){
     try { logActivity('إرسال تعميم', 'inbox', title.slice(0, 60) + ' — ' + res.ok + '/' + list.length); } catch(_l) {}
     if (res.fail) showToast('⚠️ وصل التعميم إلى ' + res.ok + ' وتعذّر ' + res.fail + ' — تحقق من الاتصال', 'error');
     else showToast('✅ تم إرسال التعميم إلى ' + res.ok + ' مستلم', 'success');
-    c.title = ''; c.body = ''; C.ann = null; render(); loadAnn();
+    c.title = ''; c.body = ''; saveDraft(); C.ann = null; render(); loadAnn();
   } catch(e) { showToast('❌ لم يُرسل التعميم: ' + (e.message || ''), 'error'); }
   C.busy = false; const b2 = document.getElementById('cm-go'); if (b2) { b2.disabled = false; b2.textContent = 'إرسال التعميم'; }
 };
@@ -428,5 +461,5 @@ window._cmAnnDel = async function(id){
   } catch(e) { showToast('❌ ' + (e.message || ''), 'error'); }
   showLoading(false);
 };
-window.__peLazy_comm = 'r77';
+window.__peLazy_comm = 'r77b';
 })();

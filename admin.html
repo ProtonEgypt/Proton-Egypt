@@ -1777,6 +1777,7 @@ function updateStats() {
   try { setTimeout(function(){ window._sendExpiryReminders && window._sendExpiryReminders(); }, 4000); } catch(_r) {}
   try { setTimeout(function(){ window._loadReportsMeta && window._loadReportsMeta(); }, 5000); } catch(_rp) {}
   try { setTimeout(function(){ window._commBadge && window._commBadge().catch(function(){}); }, 6500); } catch(_cb) {}
+  try { setTimeout(function(){ window._commDraftResume && window._commDraftResume(); }, 1800); } catch(_cd) {}
   try { setTimeout(function(){ window._stRefreshBadge && window._stRefreshBadge(); }, 6000); } catch(_sb) {}
 }
 
@@ -4075,7 +4076,7 @@ window._peLazy = function(name){
   window.__peLz = window.__peLz || {};
   if (window['__peLazy_' + name]) return Promise.resolve();
   if (window.__peLz[name]) return window.__peLz[name];
-  const VER = 'r77';
+  const VER = 'r77b';
   const base = (function(){
     try { if (window.parent && window.parent !== window) { const h = window.parent.location.href; if (/^https?:/.test(h)) return h.split('#')[0].split('?')[0].replace(/[^\/]*$/, ''); } } catch(e) {}
     const h = location.href; return /^https?:/.test(h) ? h.split('#')[0].split('?')[0].replace(/[^\/]*$/, '') : 'https://protonegypt.github.io/Proton-Egypt/';
@@ -4165,6 +4166,17 @@ window._commBadge = async function(){
   if (!window._adminSecure) return;
   const n = await _fsCount('support', [['aUnread', true]]);
   if (n !== null) window._setNavBadge('comm-badge', n);
+};
+// r77b: مسودة محفوظة من «التواصل» (أُعيد فتح الصفحة أثناء الكتابة) → نرجع لنفس المكان تلقائياً إن كانت حديثة
+window._commDraftResume = function(){
+  try {
+    const d = JSON.parse(localStorage.getItem('pe_comm_draft') || 'null'); if (!d || !d.at) return;
+    const has = (d.comp && (String(d.comp.title || '').trim() || String(d.comp.body || '').trim())) || (d.reps && Object.keys(d.reps).length);
+    if (!has) return;
+    const cur = document.querySelector('.page.active');
+    if (Date.now() - d.at < 30 * 60000 && (!cur || cur.id === 'page-dashboard')) showPage('comm', document.querySelector('.nav-tab[data-page="comm"]'));
+    else showToast('📝 لديك مسودة محفوظة في «التواصل» — افتحه لإكمالها', 'info');
+  } catch(e) {}
 };
 window._commOnNotif = function(){ try { if (window._cmReload) window._cmReload(); else window._commBadge(); } catch(e) {} };
 
@@ -6174,7 +6186,7 @@ textarea.pl-pay{min-height:90px}
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r77 · 2026-12-21</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r77b · 2026-12-21</div>
         </div>
 
         <div class="dv-sec">
