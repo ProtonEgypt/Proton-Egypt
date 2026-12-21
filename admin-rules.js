@@ -1,4 +1,4 @@
-/* PE-LAZY:rules build r76 — نص قواعد Firestore (المرجع الأساسي) — يُعرض في «الإحصائيات» ويُنسخ للنشر (r74) */
+/* PE-LAZY:rules build r77 — نص قواعد Firestore (المرجع الأساسي) — يُعرض في «الإحصائيات» ويُنسخ للنشر (r74) */
 window.FIRESTORE_RULES_TEMPLATE = `rules_version = '2';
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1161,6 +1161,94 @@ service cloud.firestore {
       allow read, delete: if isAdmin();
     }
 
+    // ── r77: مركز التواصل ──────────────────────────────────────────
+    // support: تذكرة دعم (type ticket يفتحها العضو/التاجر) أو رسالة مباشرة (type dm تبدأها الإدارة) — المحادثة كلها في مستند واحد (msgs)
+    // صاحب المحادثة يقرأ محادثاته فقط، ويضيف رداً واحداً في كل كتابة دون تعديل الرسائل السابقة؛ الإدارة والمساعدون لهم كل الصلاحيات
+    function supMsgOk(x, who) {
+      return x is map
+        && x.keys().hasOnly(['f', 'n', 't', 'i', 'at'])
+        && x.f == who
+        && x.n is string && x.n.size() <= 60
+        && x.t is string && x.t.size() >= 1 && x.t.size() <= 1500
+        && x.i is string && x.i.size() <= 24
+        && x.at is timestamp;
+    }
+    function supOwnerOk(d) {
+      return (d.kind == 'm' && isMember() && d.owner == mSess().pid && d.odoc == mSess().docId)
+        || (d.kind == 'v' && isVendor() && d.owner == vSess().pid && d.odoc == vSess().docId);
+    }
+    function supMine() {
+      return (isMember() && resource.data.owner == mSess().pid)
+        || (isVendor() && resource.data.owner == vSess().pid);
+    }
+    function supCreateOk() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['type', 'kind', 'owner', 'odoc', 'oname', 'cat', 'subject', 'status', 'msgs', 'assignee', 'uUnread', 'aUnread', 'createdAt', 'updatedAt'])
+        && d.type == 'ticket' && d.status == 'open'
+        && supOwnerOk(d)
+        && d.oname is string && d.oname.size() <= 80
+        && d.cat in ['tech', 'complaint', 'question', 'suggestion', 'billing']
+        && d.subject is string && d.subject.size() >= 3 && d.subject.size() <= 120
+        && d.msgs is list && d.msgs.size() == 1 && supMsgOk(d.msgs[0], 'u')
+        && d.assignee == '' && d.uUnread == false && d.aUnread == true
+        && d.createdAt == request.time && d.updatedAt == request.time;
+    }
+    function supReplyOk() {
+      let d = request.resource.data;
+      let prev = resource.data.msgs;
+      let n = prev.size();
+      return onlyChanged(['msgs', 'status', 'uUnread', 'aUnread', 'updatedAt'])
+        && resource.data.status != 'closed'
+        && n < 60
+        && d.msgs is list && d.msgs.size() == n + 1
+        && d.msgs.hasAll(prev)
+        && !(d.msgs[n] in prev)
+        && supMsgOk(d.msgs[n], 'u')
+        && (d.status == resource.data.status || (d.status == 'open' && resource.data.status in ['wait', 'done']))
+        && d.uUnread == false && d.aUnread == true
+        && d.updatedAt == request.time;
+    }
+    match /support/{id} {
+      allow read: if isAdmin() || isStaff() || supMine();
+      allow create: if autoId(id) && supCreateOk();
+      allow update: if isAdmin() || isStaff()
+        || (supMine()
+            && (supReplyOk()
+                || (onlyChanged(['uUnread']) && request.resource.data.uUnread == false)
+                || (onlyChanged(['rate']) && rateOk(request.resource.data.rate) && !('rate' in resource.data)
+                    && resource.data.type == 'ticket' && resource.data.status in ['done', 'closed'])));
+      allow delete: if isAdmin() || isStaff();
+    }
+    // صورة مرفقة بالمحادثة (مستند منفصل حتى لا يكبر مستند المحادثة) — يقرؤها صاحبها والإدارة فقط
+    match /support_img/{id} {
+      allow get: if isAdmin() || isStaff()
+        || (isMember() && resource.data.owner == mSess().pid)
+        || (isVendor() && resource.data.owner == vSess().pid);
+      allow create: if autoId(id)
+        && request.resource.data.keys().hasOnly(['owner', 'img'])
+        && request.resource.data.owner is string && request.resource.data.owner.size() <= 20
+        && request.resource.data.img is string && request.resource.data.img.size() < 210000
+        && (isAdmin() || isStaff()
+            || (isMember() && request.resource.data.owner == mSess().pid)
+            || (isVendor() && request.resource.data.owner == vSess().pid));
+      allow delete: if isAdmin() || isStaff();
+    }
+    // صندوق الوارد: تعميمات الإدارة (نسخة لكل مستلم) — المستلم يقرأ ويعلّم كمقروء ويحذف نسخته فقط
+    match /inbox/{id} {
+      allow read, delete: if isAdmin() || isStaff()
+        || (isMember() && resource.data.target == mSess().pid)
+        || (isVendor() && resource.data.target == vSess().pid);
+      allow create: if isAdmin() || isStaff();
+      allow update: if isAdmin() || isStaff()
+        || (onlyChanged(['read']) && request.resource.data.read == true
+            && ((isMember() && resource.data.target == mSess().pid)
+                || (isVendor() && resource.data.target == vSess().pid)));
+    }
+    // سجل التعميمات المرسلة (للإدارة فقط)
+    match /announcements/{id} {
+      allow read, write: if isAdmin() || isStaff();
+    }
+
     // أي مجموعة غير مذكورة ممنوعة (users و backup_metadata القديمتان غير مستخدمتين)
     // r30.4: استعادة النسخة الاحتياطية — الأدمن يُنشئ أي مستند محذوف بنفس معرّفه في مجموعات التطبيق فقط (لا يستبدل الموجود؛ الإنشاء فقط)
     match /{coll}/{docId} {
@@ -1169,11 +1257,12 @@ service cloud.firestore {
         'phone_index', 'plate_index', 'req_creds', 'vendor_req', 'reports', 'banned_phones', 'ban_appeals', 'payment_proofs', 'payment_proof_images', 'activity_log',
         'store_items', 'store_item_images', 'store_item_costs', 'store_orders', 'store_stock_moves',
         'market_ads', 'market_details', 'market_photos', 'market_private', 'market_negs', 'market_trust', 'market_daily',
-        'market_pay', 'market_pay_img', 'market_visitors', 'market_vlink', 'fun', 'fun_reg', 'fun_win', 'fun_att', 'fun_cnt'];
+        'market_pay', 'market_pay_img', 'market_visitors', 'market_vlink', 'fun', 'fun_reg', 'fun_win', 'fun_att', 'fun_cnt',
+        'support', 'support_img', 'inbox', 'announcements'];
     }
     match /{document=**} {
       allow read, write: if false;
     }
   }
 }`;
-window.__peLazy_rules = 'r76';
+window.__peLazy_rules = 'r77';

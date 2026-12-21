@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- build r73 · pe-portal -->
+<!-- build r77 · pe-portal -->
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8">
@@ -153,7 +153,7 @@ body::before{content:'';position:fixed;inset:0;background-image:linear-gradient(
 .vsub-test{background:rgba(100,180,255,.1);color:#64B4FF;border:1px solid rgba(100,180,255,.3)}
 .vsub-h{font-size:12px;color:var(--text-muted);padding:8px 10px;border-radius:10px;background:rgba(255,255,255,.03);margin-bottom:6px;line-height:1.7}
 /* r11: تبويبات شبكية (أيقونة فوق العنوان) */
-.dash-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;}
+.dash-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;}
 .dash-tab,.nav-tab-btn{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:60px;padding:9px 4px;line-height:1.25;text-align:center;white-space:normal;border-radius:14px;}
 .dash-tab{border-color:rgba(201,168,76,0.14);background:rgba(201,168,76,0.04);box-shadow:0 2px 10px rgba(0,0,0,0.18);}
 .dash-tab.active{box-shadow:0 4px 16px rgba(201,168,76,0.28);}
@@ -829,6 +829,7 @@ body .nav-tabs .tb-tx{font-size:11px;line-height:1.25;white-space:normal;text-al
     <button class="dash-tab active" id="dtab-offers" onclick="switchDashTab('offers', this)"><span class="tb-ic">📋</span><span class="tb-tx">عروضي</span></button>
     <button class="dash-tab" id="dtab-orders"  onclick="switchDashTab('orders', this)"><span class="tb-ic">🔔</span><span class="tb-tx">الطلبات</span><span class="notif-badge" id="orders-badge" style="display:none">0</span></button>
     <button class="dash-tab" id="dtab-add"    onclick="switchDashTab('add', this)"><span class="tb-ic">➕</span><span class="tb-tx">إضافة عرض</span></button>
+    <button class="dash-tab" id="dtab-comm"   onclick="switchDashTab('comm', this)"><span class="tb-ic">💬</span><span class="tb-tx">الدعم</span><span class="notif-badge" id="comm-badge" style="display:none">0</span></button>
   </div>
 
   <!-- عروضي -->
@@ -846,6 +847,9 @@ body .nav-tabs .tb-tx{font-size:11px;line-height:1.25;white-space:normal;text-al
   </div>
 
   <!-- إضافة عرض -->
+  <!-- r77: الدعم والرسائل -->
+  <div class="dash-content" id="dc-comm"><div id="vcomm-root"></div></div>
+
   <div class="dash-content" id="dc-add">
     <div class="card-box">
       <div class="sec-head">إضافة عرض جديد</div>
@@ -1076,7 +1080,7 @@ let _fbAuth = null, _fbGetDoc = null, _fbDeleteField = null;
 // تهيئة Firebase بعد تحميل SDK
 async function initFirebase() {
   const { initializeApp } = await import("https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js");
-  const { getFirestore, collection, addDoc, setDoc, getDocs, doc, updateDoc, deleteDoc, query, orderBy, serverTimestamp, onSnapshot, limit, where, getDoc, deleteField, writeBatch }
+  const { getFirestore, collection, addDoc, setDoc, getDocs, doc, updateDoc, deleteDoc, query, orderBy, serverTimestamp, onSnapshot, limit, where, getDoc, deleteField, writeBatch, arrayUnion, getCountFromServer }
     = await import("https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js");
   const { getAuth, signInAnonymously } = await import("https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js");
   const { initializeAppCheck, ReCaptchaV3Provider } = await import("https://www.gstatic.com/firebasejs/10.12.0/firebase-app-check.js");
@@ -1092,6 +1096,7 @@ async function initFirebase() {
   _fbDoc = doc; _fbUpdateDoc = updateDoc; _fbDeleteDoc = deleteDoc; _fbOrderBy = orderBy;
   _fbQuery = query; _fbServerTimestamp = serverTimestamp;
   _fbOnSnapshot = onSnapshot; _fbWhere = where; _fbLimit = limit; window._fbWriteBatch = writeBatch;
+  window._fbArrayUnion = arrayUnion; window._fbCountQ = getCountFromServer;
 }
 
 // ══════════════════════════════════════════════════════
@@ -1220,11 +1225,52 @@ function clearVAttempts(uid) { delete _vLoginAttempts[uid]; _bfSaveV(); }
 // ══════════════════════════════════════════════════════
 
 // ── Realtime notification listener للتاجر ───────────────────
+// ══ r77: «الدعم والرسائل» — واجهة مركز التواصل للتاجر (المكوّن PEComm مشترك مع بوابة الأعضاء) ══
+window._vCommApi = (function(){
+  const ready = async function(){ if (!db) await initFirebase(); };
+  const me = function(){ return _vendor && _vendor.id && _vendor.docId ? { pid:String(_vendor.id), docId:String(_vendor.docId), name:String(_vendor.storeName || _vendor.manager || ''), kind:'v' } : null; };
+  const rows = function(s){ const a = []; s.forEach(function(d){ a.push(Object.assign({ id:d.id }, d.data())); }); return a; };
+  return {
+    me: me,
+    listThreads: async function(){ await ready(); const u = me(); if (!u) return []; return rows(await _fbGetDocs(_fbQuery(_fbCollection(db,'support'), _fbWhere('owner','==',u.pid)))); },
+    listInbox: async function(){ await ready(); const u = me(); if (!u) return []; return rows(await _fbGetDocs(_fbQuery(_fbCollection(db,'inbox'), _fbWhere('target','==',u.pid)))); },
+    putImg: async function(img){ await ready(); const u = me(); const r = _fbDoc(_fbCollection(db,'support_img')); await _fbSetDoc(r, { owner:u.pid, img:img }); return r.id; },
+    getImg: async function(id){ await ready(); const d = await _fbGetDoc(_fbDoc(db,'support_img',id)); return d.exists() ? String(d.data().img || '') : ''; },
+    createTicket: async function(o){
+      await ready(); const u = me(); const r = _fbDoc(_fbCollection(db,'support'));
+      await _fbSetDoc(r, { type:'ticket', kind:'v', owner:u.pid, odoc:u.docId, oname:o.oname, cat:o.cat, subject:o.subject, status:'open', msgs:[o.msg], assignee:'', uUnread:false, aUnread:true, createdAt:_fbServerTimestamp(), updatedAt:_fbServerTimestamp() });
+      return r.id;
+    },
+    reply: async function(id, msg, status){
+      await ready(); const d = { msgs:window._fbArrayUnion(msg), uUnread:false, aUnread:true, updatedAt:_fbServerTimestamp() };
+      if (status) d.status = status;
+      await _fbUpdateDoc(_fbDoc(db,'support',id), d);
+    },
+    seen: async function(id){ await ready(); await _fbUpdateDoc(_fbDoc(db,'support',id), { uUnread:false }); },
+    rate: async function(id, n){ await ready(); await _fbUpdateDoc(_fbDoc(db,'support',id), { rate:n }); },
+    inboxRead: async function(id){ await ready(); await _fbUpdateDoc(_fbDoc(db,'inbox',id), { read:true }); },
+    inboxDel: async function(id){ await ready(); await _fbDeleteDoc(_fbDoc(db,'inbox',id)); },
+    notifyAdmin: function(title, body){ try { sendNotificationVendor('admin', title, body, { type:'support' }); } catch(e) {} },
+    toast: function(m, t){ try { showToast(m, t === 'error' ? 'error' : 'success'); } catch(e) {} },
+    confirm: function(m, o){ return window._peConfirm ? window._peConfirm(m, o) : Promise.resolve(confirm(m)); },
+    badge: function(n){ const b = document.getElementById('comm-badge'); if (b) { b.textContent = n; b.style.display = n > 0 ? 'inline-flex' : 'none'; } }
+  };
+})();
+window._vCommBadge = async function(){
+  try {
+    const u = window._vCommApi.me(); if (!u || !window._fbCountQ) return;
+    const a = await window._fbCountQ(_fbQuery(_fbCollection(db,'support'), _fbWhere('owner','==',u.pid), _fbWhere('uUnread','==',true)));
+    const b = await window._fbCountQ(_fbQuery(_fbCollection(db,'inbox'), _fbWhere('target','==',u.pid), _fbWhere('read','==',false)));
+    window._vCommApi.badge((a.data().count || 0) + (b.data().count || 0));
+  } catch(e) {}
+};
+
 let _vendorNotifUnsubscribe = null;
 let _vendorUnreadCount = 0;
 
 async function startVendorNotificationListener(vendorId) {
   if (_vendorNotifUnsubscribe) _vendorNotifUnsubscribe();
+  try { setTimeout(function(){ window._vCommBadge && window._vCommBadge(); }, 2500); } catch(_cb) {}
   // جلب فوري لتعيين badge قبل onSnapshot
   try {
     const snap0 = await _fbGetDocs(_fbQuery(
@@ -1275,6 +1321,7 @@ async function startVendorNotificationListener(vendorId) {
         if (change.type === 'added') {
           const d = change.doc.data();
           showToast('🔔 ' + d.title + ' — ' + d.body, 'info');
+          if (/^comm/.test(String(d.type || (d.data && d.data.type) || ''))) { try { const _cb = document.getElementById('comm-badge'); if (_cb) { _cb.textContent = '•'; _cb.style.display = 'inline-flex'; } const _dc = document.getElementById('dc-comm'); if (_dc && _dc.style.display === 'block') setTimeout(function(){ window.PEComm && window.PEComm.refresh(true); }, 600); } catch(_c) {} }
         }
       });
     }
@@ -1389,6 +1436,7 @@ function switchDashTab(tab, el) {
   document.querySelectorAll('.dash-tab').forEach(b => b.classList.remove('active'));
   if (el) el.classList.add('active');
   if (tab === 'orders') loadVendorOrders();
+  if (tab === 'comm') { try { window.PEComm && window.PEComm.mount(document.getElementById('vcomm-root'), window._vCommApi); } catch(_cm) {} }
 }
 
 async function submitVendorReg() {
@@ -2314,6 +2362,7 @@ function doVendorLogout() {
   window._vTermsOkFor = null;
   window._vUnbindP = _unbindVendorSession();
   _vendor = null;
+  try { window.PEComm && window.PEComm.reset(); const _vr = document.getElementById('vcomm-root'); if (_vr) _vr.innerHTML = ''; const _vb = document.getElementById('comm-badge'); if (_vb) _vb.style.display = 'none'; } catch(_pc) {}
   clearTimeout(_vendorInactivityTimer);
   _vendorInactivityTimer = null;
   if (_vendorNotifUnsubscribe) { _vendorNotifUnsubscribe(); _vendorNotifUnsubscribe = null; }
@@ -4305,6 +4354,322 @@ window._peDraftV = window.__peDraft({
     + '.pew-cdw .dot{width:9px;height:9px;border-radius:50%;background:#64B4FF;box-shadow:0 0 8px #64B4FF;animation:pewBl 1s steps(2) infinite}';
   try { var st = document.createElement('style'); st.id = 'pew-css'; st.textContent = css; (document.head || document.documentElement).appendChild(st); } catch(e) {}
   window.PEW = P;
+})();
+</script>
+<script>
+/* r77: «الدعم والرسائل» — مكوّن مشترك بين بوابة الأعضاء والتجار (نفس الكود في الملفين، والفرق في api فقط) */
+(function(){
+  if (window.PEComm) return;
+  var CATS = [['tech','مشكلة تقنية'],['complaint','شكوى'],['question','استفسار'],['suggestion','اقتراح'],['billing','الاشتراك أو الدفع']];
+  var CAT_L = {}; CATS.forEach(function(c){ CAT_L[c[0]] = c[1]; });
+  var ST = { open:['مفتوحة','o'], prog:['قيد المعالجة','p'], wait:['بانتظار ردك','w'], done:['تم الحل','d'], closed:['مغلقة','c'] };
+  var MAX_OPEN = 3, MAX_MSGS = 60, MAX_TXT = 1500;
+  var A = null, EL = null, S = { tab:'inbox', view:'list', th:[], ib:[], at:0, cur:null, img:'', cat:'', busy:false, imgs:{} };
+  function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]; }); }
+  function ms(v){ if (!v) return 0; if (typeof v.toMillis === 'function') return v.toMillis(); if (v.seconds != null) return v.seconds * 1000; var t = new Date(v).getTime(); return isNaN(t) ? 0 : t; }
+  function when(v){ var t = ms(v); if (!t) return ''; var d = new Date(t), now = Date.now(), diff = (now - t) / 60000;
+    if (diff < 1) return 'الآن'; if (diff < 60) return 'منذ ' + Math.floor(diff) + ' د';
+    if (diff < 1440 && d.getDate() === new Date().getDate()) return d.toLocaleTimeString('ar-EG', { hour:'numeric', minute:'2-digit' });
+    return d.toLocaleDateString('ar-EG', { day:'numeric', month:'short' }) + ' · ' + d.toLocaleTimeString('ar-EG', { hour:'numeric', minute:'2-digit' }); }
+  function nMsg(n){ return n === 1 ? 'رسالة واحدة' : n === 2 ? 'رسالتان' : n <= 10 ? n + ' رسائل' : n + ' رسالة'; }
+  function tno(id){ return 'T-' + String(id || '').slice(0, 6).toUpperCase(); }
+  function stB(s){ var x = ST[s] || ST.open; return '<span class="pcm-st pcm-st-' + x[1] + '">' + x[0] + '</span>'; }
+  function css(){
+    if (document.getElementById('pcm-css')) return;
+    var st = document.createElement('style'); st.id = 'pcm-css';
+    st.textContent = '.pcm{font-family:Cairo,sans-serif;color:#fff;direction:rtl}'
+      + '.pcm-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:14px;background:rgba(255,255,255,.04);border:1px solid rgba(201,168,76,.18);margin-bottom:12px}'
+      + '.pcm-tab{min-height:44px;border:0;border-radius:11px;background:transparent;color:rgba(255,255,255,.7);font:800 13.5px Cairo,sans-serif;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px}'
+      + '.pcm-tab.on{background:linear-gradient(135deg,#B08030,#E2C472);color:#120d03}'
+      + '.pcm-n{min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:#e53935;color:#fff;font-size:11px;display:inline-flex;align-items:center;justify-content:center}'
+      + '.pcm-tab.on .pcm-n{background:#120d03;color:#E2C472}'
+      + '.pcm-card{background:rgba(255,255,255,.04);border:1px solid rgba(201,168,76,.16);border-radius:16px;padding:12px 14px;margin-bottom:10px;cursor:pointer;display:flex;gap:12px;align-items:flex-start;text-align:right;width:100%;color:inherit;font-family:inherit}'
+      + '.pcm-card.un{border-color:rgba(226,196,114,.55);background:rgba(201,168,76,.08)}'
+      + '.pcm-ic{width:42px;height:42px;border-radius:12px;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:19px;background:rgba(201,168,76,.12)}'
+      + '.pcm-ic.dm{background:rgba(90,140,255,.16)}'
+      + '.pcm-b{flex:1;min-width:0}'
+      + '.pcm-t{font-weight:800;font-size:14.5px;line-height:1.5;display:flex;justify-content:space-between;gap:8px}'
+      + '.pcm-dot{width:9px;height:9px;border-radius:50%;background:#E2C472;flex-shrink:0;margin-top:7px}'
+      + '.pcm-s{font-size:12.5px;color:rgba(255,255,255,.72);line-height:1.7;margin-top:2px;word-break:break-word}'
+      + '.pcm-m{font-size:11.5px;color:rgba(255,255,255,.55);margin-top:4px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}'
+      + '.pcm-full{white-space:pre-wrap;font-size:13.5px;color:rgba(255,255,255,.88);line-height:1.8;margin-top:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,.08)}'
+      + '.pcm-sec{font-size:12px;font-weight:800;color:rgba(255,255,255,.55);margin:6px 2px 8px}'
+      + '.pcm-empty{text-align:center;color:rgba(255,255,255,.55);font-size:13px;padding:28px 10px;line-height:1.9}'
+      + '.pcm-btn{min-height:48px;border:0;border-radius:14px;background:linear-gradient(135deg,#B08030,#E2C472);color:#120d03;font:900 15px Cairo,sans-serif;cursor:pointer;width:100%;display:flex;align-items:center;justify-content:center;gap:8px}'
+      + '.pcm-btn:disabled{opacity:.55;cursor:default}'
+      + '.pcm-btn2{min-height:44px;border:1px solid rgba(201,168,76,.35);border-radius:12px;background:transparent;color:#E2C472;font:800 13px Cairo,sans-serif;cursor:pointer;padding:0 14px}'
+      + '.pcm-hint{font-size:12px;color:rgba(255,255,255,.55);text-align:center;margin:8px 0 12px}'
+      + '.pcm-st{font-size:11.5px;font-weight:800;padding:2px 10px;border-radius:20px;white-space:nowrap}'
+      + '.pcm-st-o{background:rgba(255,200,60,.16);color:#ffd36b}.pcm-st-p{background:rgba(90,140,255,.18);color:#9fbaff}.pcm-st-w{background:rgba(255,140,60,.18);color:#ffb27a}.pcm-st-d{background:rgba(60,200,120,.16);color:#7fe0a6}.pcm-st-c{background:rgba(255,255,255,.1);color:rgba(255,255,255,.7)}'
+      + '.pcm-head{display:flex;align-items:center;gap:10px;margin-bottom:12px}'
+      + '.pcm-back{width:44px;height:44px;border-radius:12px;border:1px solid rgba(201,168,76,.25);background:rgba(255,255,255,.04);color:#E2C472;font-size:18px;cursor:pointer;flex-shrink:0}'
+      + '.pcm-h1{font-weight:900;font-size:15.5px;line-height:1.5;word-break:break-word}'
+      + '.pcm-h2{font-size:12px;color:rgba(255,255,255,.6);margin-top:2px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}'
+      + '.pcm-lbl{display:block;font-size:13px;font-weight:800;margin:12px 2px 6px}'
+      + '.pcm-chips{display:flex;flex-wrap:wrap;gap:8px}'
+      + '.pcm-chip{min-height:42px;padding:0 14px;border-radius:21px;border:1.5px solid rgba(201,168,76,.28);background:transparent;color:#fff;font:700 13px Cairo,sans-serif;cursor:pointer}'
+      + '.pcm-chip.on{background:linear-gradient(135deg,#B08030,#E2C472);color:#120d03;border-color:transparent}'
+      + '.pcm-in{width:100%;box-sizing:border-box;min-height:48px;border-radius:12px;border:1.5px solid rgba(201,168,76,.25);background:rgba(0,0,0,.25);color:#fff;padding:10px 14px;font:600 14.5px Cairo,sans-serif;line-height:1.7}'
+      + 'textarea.pcm-in{min-height:120px;resize:vertical}'
+      + '.pcm-cnt{font-size:11px;color:rgba(255,255,255,.5);text-align:left;direction:ltr;margin-top:4px}'
+      + '.pcm-pick{display:flex;gap:10px;align-items:center;margin-top:2px}'
+      + '.pcm-pick img{width:74px;height:74px;object-fit:cover;border-radius:12px;border:1px solid rgba(201,168,76,.3)}'
+      + '.pcm-file{flex:1;min-height:74px;border:1.5px dashed rgba(201,168,76,.35);border-radius:12px;display:flex;align-items:center;justify-content:center;gap:8px;color:rgba(255,255,255,.75);font-size:13px;font-weight:700;cursor:pointer;position:relative}'
+      + '.pcm-file input{position:absolute;inset:0;opacity:0;cursor:pointer}'
+      + '.pcm-err{display:none;margin-top:10px;padding:10px 12px;border-radius:12px;background:rgba(229,57,53,.14);border:1px solid rgba(229,57,53,.35);color:#ff9e9b;font-size:13px;line-height:1.7}'
+      + '.pcm-note{margin-top:12px;padding:10px 12px;border-radius:12px;background:rgba(201,168,76,.08);border:1px solid rgba(201,168,76,.22);color:rgba(255,255,255,.8);font-size:12.5px;line-height:1.7}'
+      + '.pcm-chat{display:flex;flex-direction:column;gap:10px;padding:4px 0 8px}'
+      + '.pcm-msg{max-width:84%;padding:9px 13px;border-radius:16px;font-size:13.5px;line-height:1.75;white-space:pre-wrap;word-break:break-word}'
+      + '.pcm-msg.u{align-self:flex-start;background:linear-gradient(135deg,rgba(176,128,48,.35),rgba(226,196,114,.22));border:1px solid rgba(226,196,114,.35);border-bottom-right-radius:4px}'
+      + '.pcm-msg.a{align-self:flex-end;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);border-bottom-left-radius:4px}'
+      + '.pcm-who{font-size:11.5px;font-weight:800;color:#E2C472;margin-bottom:2px}'
+      + '.pcm-tm{font-size:10.5px;color:rgba(255,255,255,.5);margin-top:3px}'
+      + '.pcm-mimg{display:block;margin-top:6px;width:170px;max-width:100%;min-height:60px;border-radius:10px;background:rgba(0,0,0,.25);cursor:pointer;object-fit:cover;border:0;padding:0;color:rgba(255,255,255,.6);font:600 12px Cairo,sans-serif}'
+      + '.pcm-sys{align-self:center;font-size:11.5px;color:rgba(255,255,255,.6);background:rgba(255,255,255,.05);padding:4px 12px;border-radius:10px}'
+      + '.pcm-reply{display:flex;gap:8px;align-items:flex-end;margin-top:8px;padding-top:10px;border-top:1px solid rgba(255,255,255,.08)}'
+      + '.pcm-reply textarea{flex:1;min-height:46px;max-height:140px;resize:none}'
+      + '.pcm-ib{width:46px;height:46px;border-radius:12px;flex-shrink:0;border:1px solid rgba(201,168,76,.3);background:rgba(255,255,255,.04);color:#E2C472;font-size:18px;display:flex;align-items:center;justify-content:center;cursor:pointer;position:relative}'
+      + '.pcm-ib input{position:absolute;inset:0;opacity:0;cursor:pointer}'
+      + '.pcm-ib.send{background:linear-gradient(135deg,#B08030,#E2C472);color:#120d03;border:0}'
+      + '.pcm-prev{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12px;color:rgba(255,255,255,.7)}'
+      + '.pcm-prev img{width:48px;height:48px;object-fit:cover;border-radius:8px}'
+      + '.pcm-rate{margin-top:10px;padding:12px;border-radius:14px;background:rgba(201,168,76,.07);border:1px solid rgba(201,168,76,.22);text-align:center}'
+      + '.pcm-stars{display:flex;justify-content:center;gap:4px;margin-top:6px;direction:ltr}'
+      + '.pcm-stars button{width:44px;height:44px;border:0;background:transparent;font-size:26px;cursor:pointer;color:#E2C472}'
+      + '.pcm-x{position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.88);display:flex;align-items:center;justify-content:center;padding:16px}'
+      + '.pcm-x img{max-width:100%;max-height:90vh;border-radius:12px}';
+    document.head.appendChild(st);
+  }
+  function compress(file){
+    return new Promise(function(res, rej){
+      if (!file || !/^image\//.test(file.type || '')) return rej(new Error('اختر ملف صورة'));
+      if (file.size > 15 * 1024 * 1024) return rej(new Error('الصورة أكبر من 15MB — اختر صورة أصغر'));
+      var fr = new FileReader();
+      fr.onerror = function(){ rej(new Error('تعذّر قراءة الصورة')); };
+      fr.onload = function(){
+        var im = new Image();
+        im.onerror = function(){ rej(new Error('تعذّر فتح الصورة — جرّب صورة أخرى (JPG أو PNG)')); };
+        im.onload = function(){
+          var sizes = [1100, 900, 720, 560], qs = [0.8, 0.7, 0.6, 0.5];
+          for (var i = 0; i < sizes.length; i++) {
+            var sc = Math.min(1, sizes[i] / Math.max(im.width, im.height)), c = document.createElement('canvas');
+            c.width = Math.max(1, Math.round(im.width * sc)); c.height = Math.max(1, Math.round(im.height * sc));
+            var cx = c.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, c.width, c.height); cx.drawImage(im, 0, 0, c.width, c.height);
+            for (var j = 0; j < qs.length; j++) { var o = c.toDataURL('image/jpeg', qs[j]); if (o.length < 200000) return res(o); }
+          }
+          rej(new Error('الصورة كبيرة جداً — التقط صورة أصغر'));
+        };
+        im.src = fr.result;
+      };
+      fr.readAsDataURL(file);
+    });
+  }
+  function me(){ return A && A.me(); }
+  function unreadInbox(){ return S.ib.filter(function(x){ return !x.read; }).length + S.th.filter(function(t){ return t.type === 'dm' && t.uUnread; }).length; }
+  function unreadTickets(){ return S.th.filter(function(t){ return t.type === 'ticket' && t.uUnread; }).length; }
+  function setBadge(){ try { A.badge && A.badge(unreadInbox() + unreadTickets()); } catch(e) {} }
+  async function load(force){
+    if (!force && S.at && Date.now() - S.at < 90000) return;
+    var r = await Promise.all([A.listThreads(), A.listInbox()]);
+    S.th = r[0].sort(function(a, b){ return ms(b.updatedAt) - ms(a.updatedAt); });
+    S.ib = r[1].sort(function(a, b){ return ms(b.createdAt) - ms(a.createdAt); });
+    S.at = Date.now(); setBadge();
+  }
+  function render(){
+    if (!EL) return;
+    if (S.view === 'new') return renderNew();
+    if (S.view === 'thread') return renderThread();
+    var ui = unreadInbox(), ut = unreadTickets();
+    var h = '<div class="pcm"><div class="pcm-tabs" role="tablist">'
+      + '<button class="pcm-tab' + (S.tab === 'inbox' ? ' on' : '') + '" role="tab" aria-selected="' + (S.tab === 'inbox') + '" onclick="PEComm._tab(\'inbox\')">صندوق الوارد' + (ui ? ' <span class="pcm-n">' + ui + '</span>' : '') + '</button>'
+      + '<button class="pcm-tab' + (S.tab === 'tickets' ? ' on' : '') + '" role="tab" aria-selected="' + (S.tab === 'tickets') + '" onclick="PEComm._tab(\'tickets\')">تذاكري' + (ut ? ' <span class="pcm-n">' + ut + '</span>' : '') + '</button></div>';
+    h += S.tab === 'inbox' ? inboxHtml() : ticketsHtml();
+    h += '<div style="text-align:center;margin-top:6px"><button class="pcm-btn2" onclick="PEComm.refresh(true)">🔄 تحديث</button></div></div>';
+    EL.innerHTML = h;
+  }
+  function inboxHtml(){
+    var items = [];
+    S.ib.forEach(function(x){ items.push({ k:'a', t:ms(x.createdAt), x:x }); });
+    S.th.filter(function(t){ return t.type === 'dm'; }).forEach(function(t){ items.push({ k:'d', t:ms(t.updatedAt), x:t }); });
+    items.sort(function(a, b){ return b.t - a.t; });
+    if (!items.length) return '<div class="pcm-empty">📭 لا توجد رسائل بعد<br>ستظهر هنا تعميمات الإدارة والرسائل الموجهة لك</div>';
+    return items.map(function(it){
+      var x = it.x;
+      if (it.k === 'a') {
+        var open = S.openAnn === x.id;
+        return '<button class="pcm-card' + (x.read ? '' : ' un') + '" onclick="PEComm._ann(\'' + esc(x.id) + '\')" aria-expanded="' + open + '"><div class="pcm-ic">📢</div><div class="pcm-b">'
+          + '<div class="pcm-t"><span>' + esc(x.title) + '</span>' + (x.read ? '' : '<i class="pcm-dot"></i>') + '</div>'
+          + (open ? '<div class="pcm-full">' + esc(x.body) + '</div>' : '<div class="pcm-s">تعميم · ' + esc(String(x.body || '').slice(0, 90)) + (String(x.body || '').length > 90 ? '…' : '') + '</div>')
+          + '<div class="pcm-m"><span>' + esc(x.by || 'الإدارة') + ' · ' + when(x.createdAt) + '</span>' + (open ? '<span role="button" tabindex="0" onclick="event.stopPropagation();PEComm._annDel(\'' + esc(x.id) + '\')" style="color:#ff9e9b;font-weight:700">حذف</span>' : '') + '</div></div></button>';
+      }
+      var last = (x.msgs || [])[(x.msgs || []).length - 1] || {};
+      return '<button class="pcm-card' + (x.uUnread ? ' un' : '') + '" onclick="PEComm._open(\'' + esc(x.id) + '\')"><div class="pcm-ic dm">💬</div><div class="pcm-b">'
+        + '<div class="pcm-t"><span>رسالة خاصة: ' + esc(x.subject) + '</span>' + (x.uUnread ? '<i class="pcm-dot"></i>' : '') + '</div>'
+        + '<div class="pcm-s">' + esc(String(last.t || '').slice(0, 90)) + '</div>'
+        + '<div class="pcm-m"><span>' + esc(last.n || 'الإدارة') + ' · ' + when(x.updatedAt) + '</span><span>' + (x.status === 'closed' ? 'مغلقة' : 'يمكنك الرد') + '</span></div></div></button>';
+    }).join('');
+  }
+  function openCount(){ return S.th.filter(function(t){ return t.type === 'ticket' && t.status !== 'done' && t.status !== 'closed'; }).length; }
+  function ticketsHtml(){
+    var oc = openCount(), list = S.th.filter(function(t){ return t.type === 'ticket'; });
+    var h = '<button class="pcm-btn" onclick="PEComm._new()"' + (oc >= MAX_OPEN ? ' disabled' : '') + '>＋ فتح تذكرة جديدة</button>'
+      + '<div class="pcm-hint">' + (oc >= MAX_OPEN ? 'لديك ' + oc + ' تذاكر مفتوحة — يمكنك فتح تذكرة جديدة بعد حل إحداها' : 'التذاكر المفتوحة: ' + oc + ' من ' + MAX_OPEN + ' مسموح بها') + '</div>';
+    if (!list.length) return h + '<div class="pcm-empty">🎫 لم تفتح أي تذكرة بعد<br>لمشكلة أو شكوى أو استفسار افتح تذكرة وتابع الرد هنا</div>';
+    return h + list.map(function(t){
+      var n = (t.msgs || []).length;
+      return '<button class="pcm-card' + (t.uUnread ? ' un' : '') + '" onclick="PEComm._open(\'' + esc(t.id) + '\')" style="display:block"><div class="pcm-m" style="margin:0 0 4px"><span style="direction:ltr">' + tno(t.id) + '</span>' + stB(t.status) + '</div>'
+        + '<div class="pcm-t"><span>' + esc(t.subject) + '</span>' + (t.uUnread ? '<i class="pcm-dot"></i>' : '') + '</div>'
+        + '<div class="pcm-m"><span>' + esc(CAT_L[t.cat] || '') + ' · ' + when(t.updatedAt) + '</span><span>' + nMsg(n) + (t.rate ? ' · ' + '★'.repeat(t.rate) : '') + '</span></div></button>';
+    }).join('');
+  }
+  function renderNew(){
+    var h = '<div class="pcm"><div class="pcm-head"><button class="pcm-back" aria-label="رجوع" onclick="PEComm._back()">›</button><div class="pcm-h1">فتح تذكرة جديدة</div></div>'
+      + '<span class="pcm-lbl" id="pcm-cat-l">نوع الطلب *</span><div class="pcm-chips" role="radiogroup" aria-labelledby="pcm-cat-l">'
+      + CATS.map(function(c){ return '<button class="pcm-chip' + (S.cat === c[0] ? ' on' : '') + '" role="radio" aria-checked="' + (S.cat === c[0]) + '" onclick="PEComm._cat(\'' + c[0] + '\')">' + c[1] + '</button>'; }).join('') + '</div>'
+      + '<label class="pcm-lbl" for="pcm-subj">عنوان مختصر *</label><input id="pcm-subj" class="pcm-in" maxlength="120" placeholder="مثال: الاشتراك لم يتفعّل بعد التحويل" value="' + esc(S.dSubj || '') + '" oninput="PEComm._d(\'dSubj\',this.value)">'
+      + '<label class="pcm-lbl" for="pcm-body">التفاصيل *</label><textarea id="pcm-body" class="pcm-in" maxlength="' + MAX_TXT + '" placeholder="اكتب المشكلة بالتفصيل…" oninput="PEComm._d(\'dBody\',this.value);document.getElementById(\'pcm-bc\').textContent=this.value.length+\' / ' + MAX_TXT + '\'">' + esc(S.dBody || '') + '</textarea>'
+      + '<div class="pcm-cnt" id="pcm-bc">' + String(S.dBody || '').length + ' / ' + MAX_TXT + '</div>'
+      + '<span class="pcm-lbl">صورة توضيحية <span style="font-weight:600;color:rgba(255,255,255,.55);font-size:12px">(اختياري — صورة واحدة)</span></span>'
+      + '<div class="pcm-pick">' + (S.img ? '<img src="' + S.img + '" alt="الصورة المختارة"><button class="pcm-btn2" onclick="PEComm._img(\'\')">إزالة</button>' : '')
+      + '<label class="pcm-file">📷 ' + (S.img ? 'تغيير الصورة' : 'إضافة صورة') + '<input type="file" accept="image/*" aria-label="اختيار صورة" onchange="PEComm._pick(this)"></label></div>'
+      + '<div class="pcm-err" id="pcm-err" role="alert"></div>'
+      + '<div class="pcm-note">سيتم الرد عليك هنا داخل التطبيق، ويصلك إشعار عند كل رد من الإدارة.</div>'
+      + '<button class="pcm-btn" id="pcm-send" style="margin-top:14px" onclick="PEComm._create()">إرسال التذكرة</button></div>';
+    EL.innerHTML = h;
+  }
+  function msgHtml(m){
+    var mine = m.f === 'u';
+    return '<div class="pcm-msg ' + (mine ? 'u' : 'a') + '">' + (mine ? '' : '<div class="pcm-who">' + esc(m.n || 'الإدارة') + '</div>')
+      + esc(m.t) + (m.i ? '<button class="pcm-mimg" data-img="' + esc(m.i) + '" onclick="PEComm._zoom(\'' + esc(m.i) + '\')">' + (S.imgs[m.i] ? '<img src="' + S.imgs[m.i] + '" alt="صورة مرفقة" style="width:100%;border-radius:10px;display:block">' : '⏳ صورة مرفقة') + '</button>' : '')
+      + '<div class="pcm-tm">' + (mine ? 'أنت · ' : '') + when(m.at) + '</div></div>';
+  }
+  function renderThread(){
+    var t = S.th.find(function(x){ return x.id === S.cur; });
+    if (!t) { S.view = 'list'; return render(); }
+    var dm = t.type === 'dm', closed = t.status === 'closed', msgs = t.msgs || [];
+    var h = '<div class="pcm"><div class="pcm-head"><button class="pcm-back" aria-label="رجوع" onclick="PEComm._back()">›</button><div style="flex:1;min-width:0">'
+      + '<div class="pcm-h1">' + (dm ? 'رسالة خاصة: ' : '') + esc(t.subject) + '</div>'
+      + '<div class="pcm-h2">' + (dm ? '<span>من ' + esc(t.assignee || 'الإدارة') + '</span>' : '<span style="direction:ltr">' + tno(t.id) + '</span><span>' + esc(CAT_L[t.cat] || '') + '</span>' + stB(t.status)) + '</div></div></div>'
+      + '<div class="pcm-chat">' + msgs.map(msgHtml).join('');
+    if (!dm && t.status === 'wait') h += '<div class="pcm-sys">الإدارة بانتظار ردك</div>';
+    if (closed) h += '<div class="pcm-sys">تم إغلاق هذه المحادثة</div>';
+    h += '</div>';
+    if (!dm && (t.status === 'done' || closed) && !t.rate) {
+      h += '<div class="pcm-rate"><div style="font-weight:800;font-size:13.5px">كيف تقيّم خدمة الدعم في هذه التذكرة؟</div><div class="pcm-stars">'
+        + [1,2,3,4,5].map(function(n){ return '<button aria-label="' + n + ' من 5" onclick="PEComm._rate(' + n + ')">☆</button>'; }).join('') + '</div></div>';
+    } else if (t.rate) h += '<div class="pcm-hint">تقييمك: ' + '★'.repeat(t.rate) + '☆'.repeat(5 - t.rate) + ' — شكراً لك</div>';
+    if (!closed && msgs.length < MAX_MSGS) {
+      h += (t.status === 'done' && !dm ? '<div class="pcm-hint">المشكلة لم تُحل؟ اكتب رداً وستُعاد فتح التذكرة</div>' : '')
+        + '<div class="pcm-reply"><label class="pcm-ib" aria-label="إرفاق صورة">📷<input type="file" accept="image/*" aria-label="إرفاق صورة" onchange="PEComm._pick(this,1)"></label>'
+        + '<textarea id="pcm-rep" class="pcm-in" maxlength="' + MAX_TXT + '" placeholder="اكتب ردك…" aria-label="ردك" oninput="PEComm._d(\'dRep\',this.value)">' + esc(S.dRep || '') + '</textarea>'
+        + '<button class="pcm-ib send" id="pcm-rsend" aria-label="إرسال" onclick="PEComm._reply()">➤</button></div>'
+        + (S.img ? '<div class="pcm-prev"><img src="' + S.img + '" alt="الصورة المختارة"><span>صورة مرفقة</span><button class="pcm-btn2" style="min-height:34px" onclick="PEComm._img(\'\')">إزالة</button></div>' : '')
+        + '<div class="pcm-err" id="pcm-err" role="alert"></div>';
+    } else if (!closed) h += '<div class="pcm-hint">وصلت المحادثة للحد الأقصى من الرسائل — افتح تذكرة جديدة للمتابعة</div>';
+    h += '</div>';
+    EL.innerHTML = h;
+    msgs.forEach(function(m){ if (m.i && !S.imgs[m.i]) loadImg(m.i); });
+    try { var ch = EL.querySelector('.pcm-reply') || EL.querySelector('.pcm-chat'); ch && ch.scrollIntoView({ block:'nearest' }); } catch(e) {}
+  }
+  async function loadImg(id){
+    if (S.imgs[id] === 0) return; S.imgs[id] = 0;
+    try { var d = await A.getImg(id); if (d) { S.imgs[id] = d; var b = EL && EL.querySelector('[data-img="' + id + '"]'); if (b) b.innerHTML = '<img src="' + d + '" alt="صورة مرفقة" style="width:100%;border-radius:10px;display:block">'; } else delete S.imgs[id]; }
+    catch(e) { delete S.imgs[id]; var b2 = EL && EL.querySelector('[data-img="' + id + '"]'); if (b2) b2.textContent = '⚠️ تعذّر تحميل الصورة'; }
+  }
+  function err(msg){ var e = document.getElementById('pcm-err'); if (e) { e.textContent = msg; e.style.display = 'block'; try { e.scrollIntoView({ block:'nearest', behavior:'smooth' }); } catch(_s) {} } else A.toast(msg, 'error'); }
+  function errTxt(e){ var c = e && e.code ? String(e.code) : ''; if (/permission/.test(c)) return 'رُفض الحفظ — سجّل الخروج ثم الدخول مرة أخرى وأعد المحاولة'; if (/unavailable|network/.test(c + ' ' + (e && e.message))) return 'تعذّر الاتصال — تحقق من الإنترنت وأعد المحاولة'; return (e && e.message) || 'حدث خطأ غير متوقع'; }
+  var P = {
+    mount: async function(el, api){
+      A = api; EL = el; css();
+      if (!me()) { el.innerHTML = '<div class="pcm-empty">سجّل الدخول أولاً</div>'; return; }
+      if (S.pid !== me().pid) { S = { tab:'inbox', view:'list', th:[], ib:[], at:0, cur:null, img:'', cat:'', busy:false, imgs:{}, pid:me().pid }; }
+      if (!S.at) el.innerHTML = '<div class="pcm-empty">⏳ جارٍ التحميل…</div>';
+      try { await load(false); } catch(e) { if (!S.at) { el.innerHTML = '<div class="pcm-empty">⚠️ تعذّر التحميل — ' + esc(errTxt(e)) + '<br><button class="pcm-btn2" style="margin-top:10px" onclick="PEComm.refresh(true)">إعادة المحاولة</button></div>'; return; } }
+      render();
+    },
+    refresh: async function(force){
+      if (!A || !EL) return;
+      try { await load(force !== false); } catch(e) { A.toast('⚠️ تعذّر التحديث — ' + errTxt(e), 'error'); return; }
+      if (S.view === 'thread') { var t = S.th.find(function(x){ return x.id === S.cur; }); if (t && t.uUnread) P._seen(t); }
+      if (S.view !== 'new') render();
+    },
+    reset: function(){ S = { tab:'inbox', view:'list', th:[], ib:[], at:0, cur:null, img:'', cat:'', busy:false, imgs:{} }; },
+    _tab: function(t){ S.tab = t; S.view = 'list'; render(); },
+    _back: function(){ S.view = 'list'; S.img = ''; render(); },
+    _d: function(k, v){ S[k] = v; },
+    _cat: function(c){ S.cat = c; renderNew(); },
+    _img: function(v){ S.img = v; render(); },
+    _new: function(){ if (openCount() >= MAX_OPEN) return; S.view = 'new'; S.img = ''; render(); },
+    _pick: async function(inp){
+      var f = inp && inp.files && inp.files[0]; if (!f) return;
+      try { S.img = await compress(f); render(); }
+      catch(e) { err('⚠️ ' + e.message); }
+      try { inp.value = ''; } catch(_v) {}
+    },
+    _zoom: function(id){ var d = S.imgs[id]; if (!d) return; var x = document.createElement('div'); x.className = 'pcm-x'; x.setAttribute('role', 'dialog'); x.setAttribute('aria-label', 'الصورة'); x.innerHTML = '<img src="' + d + '" alt="صورة مرفقة">'; x.onclick = function(){ x.remove(); }; document.body.appendChild(x); },
+    _ann: function(id){
+      S.openAnn = S.openAnn === id ? null : id;
+      var x = S.ib.find(function(a){ return a.id === id; });
+      if (x && !x.read) { x.read = true; setBadge(); A.inboxRead(id).catch(function(){}); }
+      render();
+    },
+    _annDel: async function(id){
+      if (!(await A.confirm('حذف هذا التعميم من صندوق الوارد؟', { title:'حذف التعميم', ok:'حذف', tone:'danger' }))) return;
+      try { await A.inboxDel(id); S.ib = S.ib.filter(function(a){ return a.id !== id; }); S.openAnn = null; setBadge(); render(); A.toast('تم الحذف'); }
+      catch(e) { A.toast('⚠️ ' + errTxt(e), 'error'); }
+    },
+    _seen: function(t){ t.uUnread = false; setBadge(); A.seen(t.id).catch(function(){}); },
+    _open: function(id){
+      S.cur = id; S.view = 'thread'; S.img = ''; S.dRep = '';
+      var t = S.th.find(function(x){ return x.id === id; }); if (t && t.uUnread) P._seen(t);
+      render();
+    },
+    _create: async function(){
+      if (S.busy) return;
+      var subj = String(S.dSubj || '').trim(), body = String(S.dBody || '').trim(), u = me();
+      if (!S.cat) return err('⚠️ اختر نوع الطلب');
+      if (subj.length < 3) return err('⚠️ اكتب عنواناً مختصراً للطلب (3 أحرف على الأقل)');
+      if (body.length < 5) return err('⚠️ اكتب تفاصيل الطلب');
+      if (openCount() >= MAX_OPEN) return err('⚠️ لديك ' + MAX_OPEN + ' تذاكر مفتوحة بالفعل');
+      S.busy = true; var b = document.getElementById('pcm-send'); if (b) { b.disabled = true; b.textContent = '⏳ جارٍ الإرسال…'; }
+      try {
+        var imgId = '';
+        if (S.img) { try { imgId = await A.putImg(S.img); } catch(e1) { e1.message = 'الصورة: ' + errTxt(e1); throw e1; } }
+        var id = await A.createTicket({ cat:S.cat, subject:subj.slice(0, 120), oname:String(u.name || '').slice(0, 80),
+          msg:{ f:'u', n:String(u.name || '').slice(0, 60), t:body.slice(0, MAX_TXT), i:imgId, at:new Date() } });
+        A.notifyAdmin('🎫 تذكرة دعم جديدة ' + tno(id), (CAT_L[S.cat] || '') + ' — ' + subj.slice(0, 80) + ' (من ' + u.pid + ')');
+        S.dSubj = ''; S.dBody = ''; S.img = ''; S.cat = ''; S.busy = false;
+        A.toast('✅ تم إرسال التذكرة ' + tno(id) + ' — سنرد عليك قريباً');
+        S.tab = 'tickets'; S.view = 'list'; S.at = 0;
+        try { await load(true); } catch(_l) {}
+        render();
+      } catch(e) { S.busy = false; if (b) { b.disabled = false; b.textContent = 'إرسال التذكرة'; } err('❌ لم يتم الإرسال: ' + errTxt(e)); }
+    },
+    _reply: async function(){
+      if (S.busy) return;
+      var t = S.th.find(function(x){ return x.id === S.cur; }); if (!t) return;
+      var txt = String(S.dRep || '').trim(), u = me();
+      if (!txt && !S.img) return err('⚠️ اكتب ردك أولاً');
+      if (!txt) txt = '📷 صورة';
+      S.busy = true; var b = document.getElementById('pcm-rsend'); if (b) b.disabled = true;
+      try {
+        var imgId = '';
+        if (S.img) { try { imgId = await A.putImg(S.img); } catch(e1) { e1.message = 'الصورة: ' + errTxt(e1); throw e1; } S.imgs[imgId] = S.img; }
+        var msg = { f:'u', n:String(u.name || '').slice(0, 60), t:txt.slice(0, MAX_TXT), i:imgId, at:new Date() };
+        var reopen = t.type === 'ticket' && (t.status === 'wait' || t.status === 'done');
+        await A.reply(t.id, msg, reopen ? 'open' : null);
+        t.msgs = (t.msgs || []).concat([msg]); if (reopen) t.status = 'open'; t.updatedAt = new Date(); t.uUnread = false;
+        A.notifyAdmin((t.type === 'dm' ? '💬 رد على رسالة: ' : '💬 رد على التذكرة ' + tno(t.id) + ': ') + String(t.subject || '').slice(0, 60), txt.slice(0, 120) + ' (من ' + u.pid + ')');
+        S.dRep = ''; S.img = ''; S.busy = false; render();
+      } catch(e) { S.busy = false; if (b) b.disabled = false; err('❌ لم يُرسل الرد: ' + errTxt(e)); }
+    },
+    _rate: async function(n){
+      var t = S.th.find(function(x){ return x.id === S.cur; }); if (!t) return;
+      try { await A.rate(t.id, n); t.rate = n; render(); A.toast('شكراً لتقييمك'); } catch(e) { A.toast('⚠️ ' + errTxt(e), 'error'); }
+    },
+    _state: function(){ return S; }
+  };
+  window.PEComm = P;
 })();
 </script>
 </body>

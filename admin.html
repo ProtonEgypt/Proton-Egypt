@@ -234,11 +234,11 @@ function _startAdminNotifPolling() {
       _nLastCnt = _cnt === null ? -1 : _cnt;
       const adm = await _fsQuery('notifications', [['target','admin'], ['read', false]]);
       updateNotifBadge(adm.length);
-      var _newN = false, _newStore = false;
+      var _newN = false, _newStore = false, _newSup = false;
       if (_notifSeen) adm.forEach(function(d){
         if (!_notifSeen.has(d.docId)) {
           const ty = String(d.type || (d.data && d.data.type) || '');
-          if (ty === 'store_order') _newStore = true; else _newN = true;
+          if (ty === 'store_order') _newStore = true; else if (ty === 'support') _newSup = true; else _newN = true;
           showToast('🔔 ' + d.title + ' — ' + d.body, 'info');
           try { if (window.Notification && Notification.permission === 'granted') new Notification('🔔 Proton Egypt — ' + d.title, { body: d.body || '', tag: d.docId }); } catch(_bn) {}
         }
@@ -250,6 +250,7 @@ function _startAdminNotifPolling() {
       _nTypes = {}; adm.forEach(function(d){ _nTypes[d.docId] = String(d.type || (d.data && d.data.type) || ''); });
       if (_newN || _handledElsewhere) { try { loadAll(); } catch(_la) {} }
       if (_newStore) { try { window._stOnNotif && window._stOnNotif(); } catch(_so) {} }
+      if (_newSup) { try { window._commOnNotif && window._commOnNotif(); } catch(_sp) {} }
       _notifSeen = new Set(adm.map(function(d){ return d.docId; }));
     } catch(e) {}
   };
@@ -1169,7 +1170,8 @@ async function executeFactoryReset() {
   const collections = ['notifications','sessions','offer_requests','offers','ratings','payment_proof_images','payment_proofs',
     'store_orders','reports','ban_appeals','banned_phones','card_tokens','public_cards','request_status','phone_index',
     'member_private','member_secrets','vendor_secrets','members','vendors','counters','fcm_tokens','activity_log','store_stock_moves',
-    'market_photos','market_details','market_private','market_negs','market_daily','market_trust','market_pay_img','market_pay','market_vlink','market_visitors','market_ads','member_maint','member_lic_req','offer_images','plate_index']
+    'market_photos','market_details','market_private','market_negs','market_daily','market_trust','market_pay_img','market_pay','market_vlink','market_visitors','market_ads','member_maint','member_lic_req','offer_images','plate_index',
+    'support','support_img','inbox','announcements']
     .concat(keepStore ? [] : ['store_item_images','store_item_costs','store_items']);
   const log = []; let total = 0, failed = 0;
   for(const col of collections) {
@@ -1208,7 +1210,8 @@ window._BK_COLS = ['app_config','settings','counters','members','member_secrets'
   'offers','offer_images','offer_requests','ratings','notifications','public_cards','card_tokens','request_status','phone_index','reports','banned_phones','ban_appeals',
   'payment_proofs','payment_proof_images','activity_log',
   'store_items','store_item_images','store_item_costs','store_orders','store_stock_moves',
-  'market_ads','market_details','market_photos','market_private','market_negs','market_trust','market_daily','market_pay','market_pay_img','market_visitors','market_vlink'];
+  'market_ads','market_details','market_photos','market_private','market_negs','market_trust','market_daily','market_pay','market_pay_img','market_visitors','market_vlink',
+  'support','support_img','inbox','announcements'];
 async function _bkFetchAll(col){
   const out = []; let pt = null; const h = await _fsAuthHeaders();
   do { let url = _FS_BASE + '/' + col + '?key=' + _FS_KEY + '&pageSize=300'; if (pt) url += '&pageToken=' + encodeURIComponent(pt);
@@ -1773,6 +1776,7 @@ function updateStats() {
   try { window._refreshSubsBadge(); } catch(_s) {}
   try { setTimeout(function(){ window._sendExpiryReminders && window._sendExpiryReminders(); }, 4000); } catch(_r) {}
   try { setTimeout(function(){ window._loadReportsMeta && window._loadReportsMeta(); }, 5000); } catch(_rp) {}
+  try { setTimeout(function(){ window._commBadge && window._commBadge().catch(function(){}); }, 6500); } catch(_cb) {}
   try { setTimeout(function(){ window._stRefreshBadge && window._stRefreshBadge(); }, 6000); } catch(_sb) {}
 }
 
@@ -4071,7 +4075,7 @@ window._peLazy = function(name){
   window.__peLz = window.__peLz || {};
   if (window['__peLazy_' + name]) return Promise.resolve();
   if (window.__peLz[name]) return window.__peLz[name];
-  const VER = 'r76';
+  const VER = 'r77';
   const base = (function(){
     try { if (window.parent && window.parent !== window) { const h = window.parent.location.href; if (/^https?:/.test(h)) return h.split('#')[0].split('?')[0].replace(/[^\/]*$/, ''); } } catch(e) {}
     const h = location.href; return /^https?:/.test(h) ? h.split('#')[0].split('?')[0].replace(/[^\/]*$/, '') : 'https://protonegypt.github.io/Proton-Egypt/';
@@ -4143,6 +4147,26 @@ window.__peM = Object.assign(window.__peM || {}, { _banKeys: _banKeys, _fsDelete
   const lz = function(n){ const f = async function(){ try { await window._peLazy('reports'); } catch(e) { showToast('⚠️ تعذّر تحميل قسم البلاغات — تحقق من الاتصال', 'error'); throw e; } const g = window[n]; if (typeof g === 'function' && !g.__peStub) return g.apply(this, arguments); }; f.__peStub = true; return f; };
   ["_appealDecide", "_appealDelete", "_manualBan", "_rptBan", "_rptClose", "_rptDismiss", "_rptFreeze", "_rptSetTab", "banAccount", "openReportsAdmin", "unbanAccount"].forEach(function(n){ if (!window[n]) window[n] = lz(n); });
 })();
+
+// ══ r77: «مركز التواصل» (تذاكر الدعم + الرسائل + التعميمات) في admin-comm.js ويُحمَّل عند أول فتح ══
+window.__peM = Object.assign(window.__peM || {}, { _FS_BASE: _FS_BASE, _FS_KEY: _FS_KEY, _fsCreate: _fsCreate, _fsDelete: _fsDelete, _fsFields: _fsFields, _fsGetCollection: _fsGetCollection, _fsGetDocRaw: _fsGetDocRaw, _fsPatch: _fsPatch, _fsQuery: _fsQuery, _fsVal: _fsVal, _tsMs: _tsMs, esc: esc, logActivity: logActivity });
+window.loadCommPage = async function(){
+  const R = document.getElementById('cm-root');
+  try { await window._peLazy('comm'); }
+  catch(e) {
+    if (R) R.innerHTML = '<div class="st-empty">⚠️ تعذّر تحميل مركز التواصل (' + esc(e && e.message || '') + ') — تحقق من الاتصال ثم افتح الصفحة مرة أخرى</div>';
+    showToast('⚠️ تعذّر تحميل مركز التواصل — تحقق من الاتصال', 'error'); return;
+  }
+  if (window.loadCommPage && !window.loadCommPage.__peStub) return window.loadCommPage.apply(this, arguments);
+};
+window.loadCommPage.__peStub = true;
+// عدد المحادثات التي فيها ردود جديدة لم تُقرأ (قراءة واحدة بالتجميع)
+window._commBadge = async function(){
+  if (!window._adminSecure) return;
+  const n = await _fsCount('support', [['aUnread', true]]);
+  if (n !== null) window._setNavBadge('comm-badge', n);
+};
+window._commOnNotif = function(){ try { if (window._cmReload) window._cmReload(); else window._commBadge(); } catch(e) {} };
 
 // ── r11: تنفيذ طلب العضو بحذف بياناته ─────────────────────
 window.deleteMemberOnRequest = async function(docId) {
@@ -6150,7 +6174,7 @@ textarea.pl-pay{min-height:90px}
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r76 · 2026-12-21</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r77 · 2026-12-21</div>
         </div>
 
         <div class="dv-sec">
@@ -6753,6 +6777,7 @@ select.dv-input{background:#17121f;}
       <button class="nav-tab" data-page="members" onclick="showPage('members',this)"><span class="nt-ic">👥</span><span class="nt-tx" data-t="members">الأعضاء</span><span class="notif-badge" id="members-badge" style="display:none">0</span></button>
       <button class="nav-tab" data-page="vendors" onclick="showPage('vendors',this)"><span class="nt-ic">🏪</span><span class="nt-tx">التجار</span><span class="notif-badge" id="reset-badge">0</span></button>
       <button class="nav-tab" data-page="offers-admin" onclick="showPage('offers-admin',this)"><span class="nt-ic">🎁</span><span class="nt-tx">العروض</span><span class="notif-badge" id="offers-badge">0</span></button>
+      <button class="nav-tab" data-page="comm" onclick="showPage('comm',this)"><span class="nt-ic">💬</span><span class="nt-tx">التواصل</span><span class="notif-badge" id="comm-badge" style="display:none">0</span></button>
       <button class="nav-tab" data-page="subscriptions" onclick="showPage('subscriptions',this)"><span class="nt-ic">💳</span><span class="nt-tx">الاشتراكات</span><span class="notif-badge" id="subs-badge" style="display:none">0</span></button>
       <button class="nav-tab" data-page="store" onclick="showPage('store',this)"><span class="nt-ic">🛒</span><span class="nt-tx">المتجر</span><span class="notif-badge" id="store-badge" style="display:none">0</span></button>
       <button class="nav-tab" data-page="market" onclick="showPage('market',this)"><span class="nt-ic">🚗</span><span class="nt-tx">السوق</span><span class="notif-badge" id="market-badge" style="display:none">0</span></button>
@@ -6867,6 +6892,11 @@ select.dv-input{background:#17121f;}
 
     <!-- r17: متجر قطع الغيار -->
     <!-- r21: سوق سيارات بروتون -->
+    <!-- r77: مركز التواصل -->
+    <div class="page" id="page-comm">
+      <div class="page-header"><div class="badge">SUPPORT</div><h1>💬 مركز التواصل</h1><p class="sx-sys">تذاكر الدعم من الأعضاء والتجار، والرسائل المباشرة، والتعميمات — للأدمن والمساعدين</p></div>
+      <div id="cm-root"></div>
+    </div>
     <div class="page" id="page-fun">
       <div class="page-header"><div class="badge">FUN</div><h1>🎉 القسم الترفيهي</h1><p class="sx-sys">فعاليات ومسابقات الأعضاء — يتحكم فيه الأدمن والمساعدون · الأخضر نشط والأحمر متوقف</p></div>
       <div id="fn-admin"></div>
@@ -7622,6 +7652,7 @@ function showPage(name,btn){
   if(name==='store' && !_pgFresh(name)) window.loadStorePage && window.loadStorePage();
   if(name==='market' && !_pgFresh(name)) window.loadMarketPage && window.loadMarketPage();
   if(name==='fun') window.loadFunPage && window.loadFunPage();
+  if(name==='comm') window.loadCommPage && window.loadCommPage();
   if(name==='offers-admin') renderPendingOffers();
   if(name==='ratings-admin' && !_pgFresh(name)){ loadRatingsSettings(); window.loadRatingsReport(); }
 }
