@@ -1,4 +1,4 @@
-/* PE-LAZY:comm build r77b — «مركز التواصل» في لوحة التحكم: تذاكر الدعم + الرسائل المباشرة + التعميمات، يُحمَّل عند أول فتح (r77) */
+/* PE-LAZY:comm build r79 — «مركز التواصل» في لوحة التحكم: تذاكر الدعم + الرسائل المباشرة + التعميمات، يُحمَّل عند أول فتح (r77) */
 (function(){
 'use strict';
 const __M = window.__peM;
@@ -461,5 +461,5 @@ window._cmAnnDel = async function(id){
   } catch(e) { showToast('❌ ' + (e.message || ''), 'error'); }
   showLoading(false);
 };
-window.__peLazy_comm = 'r77b';
+window.__peLazy_comm = 'r79';
 })();

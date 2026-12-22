@@ -1171,7 +1171,7 @@ async function executeFactoryReset() {
     'store_orders','reports','ban_appeals','banned_phones','card_tokens','public_cards','request_status','phone_index',
     'member_private','member_secrets','vendor_secrets','members','vendors','counters','fcm_tokens','activity_log','store_stock_moves',
     'market_photos','market_details','market_private','market_negs','market_daily','market_trust','market_pay_img','market_pay','market_vlink','market_visitors','market_ads','member_maint','member_lic_req','offer_images','plate_index',
-    'support','support_img','inbox','announcements']
+    'support','support_img','inbox','announcements','recovery_pub']
     .concat(keepStore ? [] : ['store_item_images','store_item_costs','store_items']);
   const log = []; let total = 0, failed = 0;
   for(const col of collections) {
@@ -3165,6 +3165,15 @@ window.bulkDelete = async function() {
 
 function getSelected() { return window._selIds('mem'); }
 
+// r79: حالة «حماية الحساب» فقط — السؤال والإجابة والكود لا تُعرض للإدارة
+window._recStatus = async function(elId, key){
+  const el = document.getElementById(elId); if (!el) return;
+  el.textContent = '⏳'; el.dataset.k = key; el.style.color = '';
+  let txt = '⚠️ تعذّر التحقق', col = '';
+  try { const p = await window._fsGetDocRaw('recovery_pub', key, true); txt = p ? '✅ مفعّلة' : '⚪ غير مفعّلة بعد'; col = p ? '#66bb6a' : '#9e9e9e'; } catch(e) {}
+  if (el.dataset.k !== key) return;
+  el.textContent = txt; el.style.color = col;
+};
 // ── تفاصيل عضو ──────────────────────────────────────────────
 window.viewMemberDetails = function(docId) {
   const m = window._members.find(x=>x.docId===docId); if(!m) return;
@@ -3182,6 +3191,7 @@ window.viewMemberDetails = function(docId) {
   document.getElementById('detail-status').textContent = sm[m.status]||m.status;
   window._licShow('detail-license', m); window._proofLbl('detail-license', m);
   document.getElementById('detail-card-btn').onclick = ()=>{ closeModal('detail-modal'); viewCard(docId); };
+  try { window._recStatus('detail-rec', 'm_' + docId); } catch(_rs) {}
   openModal('detail-modal');
 };
 
@@ -4076,7 +4086,7 @@ window._peLazy = function(name){
   window.__peLz = window.__peLz || {};
   if (window['__peLazy_' + name]) return Promise.resolve();
   if (window.__peLz[name]) return window.__peLz[name];
-  const VER = 'r77b';
+  const VER = 'r79';
   const base = (function(){
     try { if (window.parent && window.parent !== window) { const h = window.parent.location.href; if (/^https?:/.test(h)) return h.split('#')[0].split('?')[0].replace(/[^\/]*$/, ''); } } catch(e) {}
     const h = location.href; return /^https?:/.test(h) ? h.split('#')[0].split('?')[0].replace(/[^\/]*$/, '') : 'https://protonegypt.github.io/Proton-Egypt/';
@@ -4283,6 +4293,7 @@ window.viewVendorDetails = function(docId) {
     mapBtn.style.display='inline-flex';
     mapBtn.onclick=()=>window.open(`https://www.google.com/maps?q=${encodeURIComponent(v.lat)},${encodeURIComponent(v.lng)}`,'_blank');
   } else mapBtn.style.display='none';
+  try { window._recStatus('vdetail-rec', 'v_' + docId); } catch(_rs) {}
   openModal('vdetail-modal');
 };
 
@@ -6186,7 +6197,7 @@ textarea.pl-pay{min-height:90px}
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r77b · 2026-12-21</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r79 · 2026-12-22</div>
         </div>
 
         <div class="dv-sec">
@@ -7480,6 +7491,7 @@ select.dv-input{background:#17121f;}
         <div class="detail-item"><label>البريد</label><span id="detail-email"></span></div>
         <div class="detail-item"><label>التاريخ</label><span id="detail-date"></span></div>
         <div class="detail-item full"><label>الحالة</label><span id="detail-status"></span></div>
+        <div class="detail-item"><label>حماية الحساب</label><span id="detail-rec">—</span></div>
         <div class="detail-item full"><label>صورة الرخصة</label><img id="detail-license" class="license-preview" src="" alt=""></div>
       </div>
       <div class="modal-actions">
@@ -7542,6 +7554,7 @@ select.dv-input{background:#17121f;}
         <div class="detail-item"><label>الفئة</label><span id="vdetail-category"></span></div>
         <div class="detail-item"><label>التاريخ</label><span id="vdetail-date"></span></div>
         <div class="detail-item"><label>الحالة</label><span id="vdetail-status"></span></div>
+        <div class="detail-item"><label>حماية الحساب</label><span id="vdetail-rec">—</span></div>
         <div class="detail-item full"><label>الموقع</label><span id="vdetail-location"></span><br><button class="btn btn-view" id="vdetail-map-btn" style="margin-top:8px;display:none">📍 فتح في Google Maps</button></div>
       </div>
     </div>

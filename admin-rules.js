@@ -1,4 +1,4 @@
-/* PE-LAZY:rules build r77b — نص قواعد Firestore (المرجع الأساسي) — يُعرض في «الإحصائيات» ويُنسخ للنشر (r74) */
+/* PE-LAZY:rules build r79 — نص قواعد Firestore (المرجع الأساسي) — يُعرض في «الإحصائيات» ويُنسخ للنشر (r74) */
 window.FIRESTORE_RULES_TEMPLATE = `rules_version = '2';
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -324,13 +324,15 @@ service cloud.firestore {
             && request.resource.data.keys().hasOnly(['hash', 'updatedAt'])
             && request.resource.data.hash is string
             && request.resource.data.hash.size() == 32
-            && get(/databases/$(database)/documents/members/$(id)).data.get('password', '') == request.resource.data.hash);
+            && get(/databases/$(database)/documents/members/$(id)).data.get('password', '') == request.resource.data.hash)
+        || recReset('m', id);
       // تغيير كلمة المرور: العضو بجلسة صحيحة (أثبت كلمة المرور الحالية)
       allow update: if isAdmin()
         || (isMember() && mSess().docId == id
             && request.resource.data.keys().hasOnly(['hash', 'updatedAt'])
             && request.resource.data.hash is string
-            && request.resource.data.hash.matches('^[0-9a-f]{32}$'));
+            && request.resource.data.hash.matches('^[0-9a-f]{32}$'))
+        || recReset('m', id);
     }
 
     // صورة الرخصة: يرفعها صاحب الطلب مرة واحدة، ويقرؤها الأدمن فقط
@@ -395,12 +397,14 @@ service cloud.firestore {
             && request.resource.data.keys().hasOnly(['hash', 'updatedAt'])
             && request.resource.data.hash is string
             && request.resource.data.hash.size() == 32
-            && get(/databases/$(database)/documents/vendors/$(id)).data.get('password', '') == request.resource.data.hash);
+            && get(/databases/$(database)/documents/vendors/$(id)).data.get('password', '') == request.resource.data.hash)
+        || recReset('v', id);
       allow update: if isAdmin()
         || (isVendor() && vSess().docId == id
             && request.resource.data.keys().hasOnly(['hash', 'updatedAt'])
             && request.resource.data.hash is string
-            && request.resource.data.hash.matches('^[0-9a-f]{32}$'));
+            && request.resource.data.hash.matches('^[0-9a-f]{32}$'))
+        || recReset('v', id);
     }
 
     // r40: طلب تغيير الرخصة — العضو يرفع صورة جديدة، والأدمن يراجعها
@@ -1249,6 +1253,126 @@ service cloud.firestore {
       allow read, write: if isAdmin() || isStaff();
     }
 
+    // ── r79: حماية الحساب واستعادته (سؤال أمان + كود استرداد) — بدون خادم وبدون تدخل الإدارة ──
+    // recovery/{m_doc|v_doc}: هاش الإجابة (ah) وهاش الكود (ch) فقط — لا يقرؤه أحد من التطبيق (ولا الإدارة)
+    // recovery_pub/{key}: نص السؤال وتاريخ الكود (غير سري) — يُقرأ قبل الدخول، والإدارة ترى منه «مفعّلة أم لا»
+    // recovery_cnt/{key}: عدّاد المحاولات اليومي (5) · recovery_att/{key}: آخر تخمين (هاش) — لا يُقرأ
+    // كل تخمين يُسجَّل أولاً مع العدّاد في دفعة واحدة، ثم يُقارن المسجّل بالهاش — فلا تخمين بلا عدّ
+    function recKey(d) {
+      return d.kind + '_' + d.doc;
+    }
+    function recOwner(d) {
+      return (d.kind == 'm' && isMember() && d.doc == mSess().docId && d.pid == mSess().pid)
+        || (d.kind == 'v' && isVendor() && d.doc == vSess().docId && d.pid == vSess().pid);
+    }
+    function recPath(k) {
+      return /databases/$(database)/documents/recovery/$(k);
+    }
+    function recAttPath(k) {
+      return /databases/$(database)/documents/recovery_att/$(k);
+    }
+    function recCntPath(k) {
+      return /databases/$(database)/documents/recovery_cnt/$(k);
+    }
+    // كلمة المرور الجديدة كُتبت في نفس الدفعة
+    function recSecNow(kind, d) {
+      return (kind == 'm' && getAfter(/databases/$(database)/documents/member_secrets/$(d)).data.updatedAt == request.time)
+        || (kind == 'v' && getAfter(/databases/$(database)/documents/vendor_secrets/$(d)).data.updatedAt == request.time);
+    }
+    function recHex(x) {
+      return x is string && x.matches('^[0-9a-f]{64}$');
+    }
+    function recQOk(q) {
+      return q is string && q.size() >= 5 && q.size() <= 120;
+    }
+    // آخر 7–9 أرقام من هاتف الحساب المسجّل
+    function recPhoneOk(kind, d, ph) {
+      return ph is string && ph.matches('^[0-9]{7,9}$')
+        && ((kind == 'm' && string(get(/databases/$(database)/documents/members/$(d)).data.get('phone', '')).matches('^.*' + ph + '$'))
+          || (kind == 'v' && string(get(/databases/$(database)/documents/vendors/$(d)).data.get('phone', '')).matches('^.*' + ph + '$')));
+    }
+    // التخمين المسجّل حديث (10 دقائق) ويطابق الإجابة أو الكود
+    function recGuessOk(k) {
+      let a = get(recAttPath(k)).data;
+      let r = get(recPath(k)).data;
+      return a.at > request.time - duration.value(10, 'm')
+        && a.g != ''
+        && ((a.m == 'a' && a.g == r.ah) || (a.m == 'c' && a.g == r.ch));
+    }
+    // كلمة مرور جديدة بالاستعادة: تخمين صحيح يُمسح في نفس الدفعة + الكود يُستبدل إذا استُخدم
+    function recReset(kind, sid) {
+      let k = kind + '_' + sid;
+      return recGuessOk(k)
+        && getAfter(recAttPath(k)).data.g == ''
+        && (get(recAttPath(k)).data.m == 'a' || getAfter(recPath(k)).data.ch != get(recPath(k)).data.ch)
+        && request.resource.data.keys().hasOnly(['hash', 'updatedAt'])
+        && request.resource.data.hash is string
+        && request.resource.data.hash.matches('^[0-9a-f]{32}$')
+        && request.resource.data.updatedAt == request.time;
+    }
+    match /recovery/{k} {
+      allow read: if false;
+      allow create: if recOwner(request.resource.data) && k == recKey(request.resource.data)
+        && request.resource.data.keys().hasOnly(['kind', 'doc', 'pid', 'ah', 'ch', 'at'])
+        && recHex(request.resource.data.ah) && recHex(request.resource.data.ch)
+        && request.resource.data.at == request.time;
+      allow update: if (recOwner(resource.data) && onlyChanged(['ah', 'ch', 'at'])
+            && recHex(request.resource.data.ah) && recHex(request.resource.data.ch)
+            && request.resource.data.at == request.time)
+        || (signedIn() && onlyChanged(['ch', 'at'])
+            && get(recAttPath(k)).data.m == 'c' && recGuessOk(k)
+            && getAfter(recAttPath(k)).data.g == ''
+            && recHex(request.resource.data.ch) && request.resource.data.ch != resource.data.ch
+            && request.resource.data.at == request.time);
+      allow delete: if isAdmin() || isStaff();
+    }
+    match /recovery_pub/{k} {
+      allow get: if signedIn();
+      allow list, delete: if isAdmin() || isStaff();
+      allow create: if recOwner(request.resource.data) && k == recKey(request.resource.data)
+        && request.resource.data.keys().hasOnly(['kind', 'doc', 'pid', 'q', 'cat', 'at'])
+        && recQOk(request.resource.data.q)
+        && request.resource.data.cat == request.time && request.resource.data.at == request.time;
+      allow update: if (recOwner(resource.data) && onlyChanged(['q', 'cat', 'at'])
+            && recQOk(request.resource.data.q)
+            && (request.resource.data.cat == resource.data.cat || request.resource.data.cat == request.time)
+            && request.resource.data.at == request.time)
+        || (signedIn() && onlyChanged(['cat']) && request.resource.data.cat == request.time
+            && get(recAttPath(k)).data.m == 'c' && recGuessOk(k)
+            && getAfter(recAttPath(k)).data.g == '');
+    }
+    match /recovery_cnt/{k} {
+      allow get: if signedIn();
+      allow create, update: if signedIn()
+        && request.resource.data.keys().hasOnly(['n', 'd'])
+        && request.resource.data.d == dayNo()
+        && request.resource.data.n == ((resource == null || resource.data.d != dayNo()) ? 1 : resource.data.n + 1)
+        && request.resource.data.n <= 5
+        && getAfter(recAttPath(k)).data.at == request.time;
+      allow delete: if isAdmin() || isStaff();
+    }
+    match /recovery_att/{k} {
+      allow read: if false;
+      // تسجيل تخمين جديد (مع زيادة العدّاد في نفس الدفعة) — يشترط تطابق آخر أرقام الهاتف
+      allow create, update: if signedIn()
+        && request.resource.data.keys().hasOnly(['kind', 'doc', 'pid', 'ph', 'g', 'm', 'v', 'at'])
+        && k == recKey(request.resource.data)
+        && get(recPath(k)).data.pid == request.resource.data.pid
+        && recPhoneOk(request.resource.data.kind, request.resource.data.doc, request.resource.data.ph)
+        && recHex(request.resource.data.g) && request.resource.data.m in ['a', 'c']
+        && request.resource.data.v == false
+        && request.resource.data.at == request.time
+        && getAfter(recCntPath(k)).data.d == dayNo()
+        && getAfter(recCntPath(k)).data.n == ((exists(recCntPath(k)) && get(recCntPath(k)).data.d == dayNo()) ? get(recCntPath(k)).data.n + 1 : 1)
+        && getAfter(recCntPath(k)).data.n <= 5;
+      // تأكيد صحة التخمين قبل شاشة كلمة المرور الجديدة
+      allow update: if signedIn() && onlyChanged(['v']) && request.resource.data.v == true && recGuessOk(k);
+      // مسح التخمين بعد الاستخدام: فقط مع تعيين كلمة المرور الجديدة في نفس الدفعة
+      allow update: if signedIn() && onlyChanged(['g']) && request.resource.data.g == '' && recGuessOk(k)
+        && recSecNow(resource.data.kind, resource.data.doc);
+      allow delete: if isAdmin() || isStaff();
+    }
+
     // أي مجموعة غير مذكورة ممنوعة (users و backup_metadata القديمتان غير مستخدمتين)
     // r30.4: استعادة النسخة الاحتياطية — الأدمن يُنشئ أي مستند محذوف بنفس معرّفه في مجموعات التطبيق فقط (لا يستبدل الموجود؛ الإنشاء فقط)
     match /{coll}/{docId} {
@@ -1265,4 +1389,4 @@ service cloud.firestore {
     }
   }
 }`;
-window.__peLazy_rules = 'r77b';
+window.__peLazy_rules = 'r79';
