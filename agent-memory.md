@@ -1389,3 +1389,13 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
   - Regression: t78 reg_test/vreg_test PASS on 4 profiles, t77 smoke + admin_test PASS.
   - Not testable here: real Firestore rules engine (logic mirrored by hand), real Safari clipboard. Known limits: successful verifications also count toward the 5/day; the shell's bottom nav (parent frame) stays visible above the overlay.
 - Versions: apply r79, vendor r79, admin r79 (VER + build-stamp + all 5 lazy files), `_REMOTE` all 'r79', app-ver r79.
+
+## r79b (2026-12-22) — إصلاح عاجل: إشعار «طلب استعادة كلمة المرور» عند الأدمن
+**Status:** PENDING on branch r79b-pending — waiting for owner «نشر». No rules change; admin-only fix (apply/vendor stay r79).
+- Owner (21:06, screenshot): tapped «فتح الطلب» on «🔑 طلب Reset كلمة المرور» (محمود PEG-334664, 18:49) → no confirm/credentials appeared; tapping again → «ℹ️ تم تنفيذ هذا الطلب بالفعل» → dead end while the member waits for a temp password. Exact cause not reproducible here (no access to live data); the old path relied on the cached member list and could end with only a toast and no way to issue a password.
+- Fix (admin.html):
+  1. `notifNavigate` member_reset_request: reads the member doc fresh from the server (`_fsGetDocRaw`); if the request is pending → confirm «تنفيذ وإرسال»; if not → confirm «لا يوجد طلب معلّق… هل تريد إنشاء كلمة مرور مؤقتة جديدة؟». Never a dead end.
+  2. `resetMemberPassword`: refreshes data and deletes the notification FIRST, hides the loading overlay, THEN shows the credentials window (`window._lastCreds` kept); if the window can't open → `_peAlert` with the password (last resort `alert`).
+  3. Member details modal: new admin-only button «🔑 كلمة مرور جديدة» (`#detail-reset-btn`, active members) → confirm → resetMemberPassword — issue a temp password any time without a request.
+- Versions: admin r79b (VER + build-stamp + 5 lazy files), `_REMOTE` admin 'r79b', app-ver r79b; apply/vendor r79.
+- Owner told to check «سجل النشاط» for «Reset باسورد» on PEG-334664 (if present, the first tap did change the password but the window was lost → just issue a new one).

@@ -628,15 +628,20 @@ window.notifNavigate = async function(notifId, data) {
     window._rptTab = type === "ban_appeal" ? "appeals" : "open";
     if (typeof window.openReportsAdmin === 'function') window.openReportsAdmin();
   } else if (type === "member_reset_request") {
-    // r12.2: نبحث عن العضو صاحب الطلب (مع إعادة التحميل إن لزم) وننفذ مباشرة بعد التأكيد
-    var _rm = (window._members || []).find(function(m){ return m.id === data.pegId && m.passwordResetRequest; });
-    if (!_rm) { try { await loadAll(); } catch(_l) {} _rm = (window._members || []).find(function(m){ return m.id === data.pegId; }); }
+    // r79b: نقرأ العضو من الخادم مباشرة (لا نعتمد على النسخة المحمّلة) — ولا نتوقف أبداً بدون خيار للأدمن
     showPage("members");
-    if (!_rm) { showToast('ℹ️ العضو غير موجود', 'info'); return; }
-    if (!_rm.passwordResetRequest) { showToast('ℹ️ تم تنفيذ هذا الطلب بالفعل', 'info'); return; }
     if (window._currentRole !== 'admin') { showToast('⛔ إعادة تعيين كلمة المرور للأدمن فقط', 'error'); return; }
+    var _rm = (window._members || []).find(function(m){ return m.id === data.pegId; }) || null;
+    if (!_rm) { try { await loadAll(); } catch(_l) {} _rm = (window._members || []).find(function(m){ return m.id === data.pegId; }) || null; }
+    if (!_rm) { showToast('ℹ️ العضو ' + (data.pegId || '') + ' غير موجود', 'info'); return; }
+    var _fresh = null;
+    try { _fresh = await window._fsGetDocRaw('members', _rm.docId, true); } catch(_fr) {}
+    var _pending = _fresh ? !!_fresh.passwordResetRequest : !!_rm.passwordResetRequest;
+    var _msg = _pending
+      ? 'تنفيذ طلب استعادة كلمة المرور للعضو ' + (_rm.name || '') + ' (' + (_rm.id || '') + ')؟\nسيتم إنشاء كلمة مرور جديدة وتظهر لك لإرسالها على واتساب.'
+      : 'لا يوجد طلب معلّق الآن للعضو ' + (_rm.name || '') + ' (' + (_rm.id || '') + ') — ربما نُفّذ من قبل.\nهل تريد إنشاء كلمة مرور مؤقتة جديدة له الآن وإرسالها؟';
     setTimeout(async function(){
-      if ((await window._peConfirm('تنفيذ طلب استعادة كلمة المرور للعضو ' + (_rm.name || '') + ' (' + (_rm.id || '') + ')؟\nسيتم إنشاء كلمة مرور جديدة وإرسالها على واتساب.', {tone:'gold',icon:'info',title:'استعادة كلمة المرور',ok:'تنفيذ وإرسال'}))) window.resetMemberPassword(_rm.docId);
+      if ((await window._peConfirm(_msg, {tone:'gold',icon:'info',title:'استعادة كلمة المرور',ok: _pending ? 'تنفيذ وإرسال' : 'إنشاء كلمة مرور جديدة'}))) window.resetMemberPassword(_rm.docId);
     }, 150);
   }
 };
@@ -3192,6 +3197,11 @@ window.viewMemberDetails = function(docId) {
   window._licShow('detail-license', m); window._proofLbl('detail-license', m);
   document.getElementById('detail-card-btn').onclick = ()=>{ closeModal('detail-modal'); viewCard(docId); };
   try { window._recStatus('detail-rec', 'm_' + docId); } catch(_rs) {}
+  try { // r79b: إنشاء كلمة مرور مؤقتة للعضو في أي وقت (الأدمن فقط)
+    const _rb = document.getElementById('detail-reset-btn');
+    if (_rb) { _rb.style.display = (window._currentRole === 'admin' && m.status === 'active') ? '' : 'none';
+      _rb.onclick = async function(){ if (await window._peConfirm('إنشاء كلمة مرور مؤقتة جديدة للعضو ' + (m.name || '') + ' (' + (m.id || '') + ')؟\nكلمة المرور الحالية ستتوقف عن العمل.', {tone:'gold',icon:'info',title:'كلمة مرور جديدة',ok:'إنشاء وإرسال'})) { closeModal('detail-modal'); window.resetMemberPassword(docId); } }; }
+  } catch(_rb2) {}
   openModal('detail-modal');
 };
 
@@ -4086,7 +4096,7 @@ window._peLazy = function(name){
   window.__peLz = window.__peLz || {};
   if (window['__peLazy_' + name]) return Promise.resolve();
   if (window.__peLz[name]) return window.__peLz[name];
-  const VER = 'r79';
+  const VER = 'r79b';
   const base = (function(){
     try { if (window.parent && window.parent !== window) { const h = window.parent.location.href; if (/^https?:/.test(h)) return h.split('#')[0].split('?')[0].replace(/[^\/]*$/, ''); } } catch(e) {}
     const h = location.href; return /^https?:/.test(h) ? h.split('#')[0].split('?')[0].replace(/[^\/]*$/, '') : 'https://protonegypt.github.io/Proton-Egypt/';
@@ -4231,14 +4241,19 @@ window.resetMemberPassword = async function(docId) {
           type: 'password_reset', read: false, createdAt: new Date()
         });
       } catch(_ne){}
-      try {
+      const _creds = (function(){ try {
         const phone = normalizePhone(mData.phone);
         const _txt = 'مرحباً '+mData.name+' 👋\n\nتم إعادة تعيين كلمة مرورك في Proton Egypt Official Group.\n\n🪪 رقم العضوية: '+(mData.id||'')+'\n🔑 كلمة المرور الجديدة: '+newPass+'\n🌐 رابط الدخول: https://protonegypt.github.io/Proton-Egypt/\n\nاحتفظ بها في مكان آمن 🔒 ويمكنك تغييرها من «الإعدادات» بعد الدخول.';
-        window._showCredsModal({ title:'🔑 كلمة المرور الجديدة للعضو', name:mData.name, phone:phone, id:mData.id, pass:newPass, text:_txt });
-      } catch(_we){}
-      showToast('✅ تم إنشاء كلمة مرور جديدة — أرسلها للعضو من النافذة','success');
-      await loadAll();
+        return { title:'🔑 كلمة المرور الجديدة للعضو', name:mData.name, phone:phone, id:mData.id, pass:newPass, text:_txt };
+      } catch(_we){ return { title:'🔑 كلمة المرور الجديدة للعضو', name:mData.name, phone:'', id:mData.id, pass:newPass, text:'' }; } })();
+      // r79b: نُحدّث البيانات أولاً ثم نعرض النافذة (حتى لا تختفي خلف التحميل) — ومعها بديل إن تعذّر عرضها
+      try { await loadAll(); } catch(_la) {}
       try { await window.deleteNotifByRef('member_reset_request', mData.id); } catch(e) {}
+      showLoading(false);
+      window._lastCreds = _creds;
+      try { window._showCredsModal(_creds); }
+      catch(_sc) { try { await window._peAlert('رقم العضوية: ' + (_creds.id || '') + '\nكلمة المرور الجديدة: ' + _creds.pass, { title:'🔑 كلمة المرور الجديدة للعضو' }); } catch(_al) { alert('كلمة المرور الجديدة: ' + _creds.pass); } }
+      showToast('✅ تم إنشاء كلمة مرور جديدة — أرسلها للعضو من النافذة','success');
     } catch(e) { showToast('خطأ: '+e.message,'error'); }
     showLoading(false);
   };
@@ -6197,7 +6212,7 @@ textarea.pl-pay{min-height:90px}
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r79 · 2026-12-22</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r79b · 2026-12-22</div>
         </div>
 
         <div class="dv-sec">
@@ -7496,6 +7511,7 @@ select.dv-input{background:#17121f;}
       </div>
       <div class="modal-actions">
         <button class="btn btn-view" id="detail-card-btn" style="flex:1;padding:11px">🪪 عرض البطاقة</button>
+        <button class="btn btn-approve" id="detail-reset-btn" style="flex:1;padding:11px;display:none">🔑 كلمة مرور جديدة</button>
       </div>
     </div>
   </div>
