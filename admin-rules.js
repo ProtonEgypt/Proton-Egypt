@@ -226,6 +226,59 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/vendors/$(request.resource.data.docId)).data.id == request.resource.data.pid;
     }
 
+    // r79: دوال «حماية الحساب واستعادته» (معرّفة قبل أول استخدام في member_secrets / vendor_secrets)
+    function recKey(d) {
+      return d.kind + '_' + d.doc;
+    }
+    function recOwner(d) {
+      return (d.kind == 'm' && isMember() && d.doc == mSess().docId && d.pid == mSess().pid)
+        || (d.kind == 'v' && isVendor() && d.doc == vSess().docId && d.pid == vSess().pid);
+    }
+    function recPath(k) {
+      return /databases/$(database)/documents/recovery/$(k);
+    }
+    function recAttPath(k) {
+      return /databases/$(database)/documents/recovery_att/$(k);
+    }
+    function recCntPath(k) {
+      return /databases/$(database)/documents/recovery_cnt/$(k);
+    }
+    // كلمة المرور الجديدة كُتبت في نفس الدفعة
+    function recSecNow(kind, d) {
+      return (kind == 'm' && getAfter(/databases/$(database)/documents/member_secrets/$(d)).data.updatedAt == request.time)
+        || (kind == 'v' && getAfter(/databases/$(database)/documents/vendor_secrets/$(d)).data.updatedAt == request.time);
+    }
+    function recHex(x) {
+      return x is string && x.matches('^[0-9a-f]{64}$');
+    }
+    function recQOk(q) {
+      return q is string && q.size() >= 5 && q.size() <= 120;
+    }
+    // آخر 7–9 أرقام من هاتف الحساب المسجّل
+    function recPhoneOk(kind, d, ph) {
+      return ph is string && ph.matches('^[0-9]{7,9}$')
+        && ((kind == 'm' && string(get(/databases/$(database)/documents/members/$(d)).data.get('phone', '')).matches('^.*' + ph + '$'))
+          || (kind == 'v' && string(get(/databases/$(database)/documents/vendors/$(d)).data.get('phone', '')).matches('^.*' + ph + '$')));
+    }
+    // التخمين المسجّل حديث (10 دقائق) ويطابق الإجابة أو الكود
+    function recGuessOk(k) {
+      let a = get(recAttPath(k)).data;
+      let r = get(recPath(k)).data;
+      return a.at > request.time - duration.value(10, 'm')
+        && a.g != ''
+        && ((a.m == 'a' && a.g == r.ah) || (a.m == 'c' && a.g == r.ch));
+    }
+    // كلمة مرور جديدة بالاستعادة: تخمين صحيح يُمسح في نفس الدفعة + الكود يُستبدل إذا استُخدم
+    function recReset(kind, sid) {
+      let k = kind + '_' + sid;
+      return recGuessOk(k)
+        && getAfter(recAttPath(k)).data.g == ''
+        && (get(recAttPath(k)).data.m == 'a' || getAfter(recPath(k)).data.ch != get(recPath(k)).data.ch)
+        && request.resource.data.keys().hasOnly(['hash', 'updatedAt'])
+        && request.resource.data.hash is string
+        && request.resource.data.hash.matches('^[0-9a-f]{32}$')
+        && request.resource.data.updatedAt == request.time;
+    }
     match /sessions/{sid} {
       allow read, delete: if isAdmin()
         || (signedIn() && (sid == request.auth.uid + '_m' || sid == request.auth.uid + '_v'));
@@ -1258,58 +1311,6 @@ service cloud.firestore {
     // recovery_pub/{key}: نص السؤال وتاريخ الكود (غير سري) — يُقرأ قبل الدخول، والإدارة ترى منه «مفعّلة أم لا»
     // recovery_cnt/{key}: عدّاد المحاولات اليومي (5) · recovery_att/{key}: آخر تخمين (هاش) — لا يُقرأ
     // كل تخمين يُسجَّل أولاً مع العدّاد في دفعة واحدة، ثم يُقارن المسجّل بالهاش — فلا تخمين بلا عدّ
-    function recKey(d) {
-      return d.kind + '_' + d.doc;
-    }
-    function recOwner(d) {
-      return (d.kind == 'm' && isMember() && d.doc == mSess().docId && d.pid == mSess().pid)
-        || (d.kind == 'v' && isVendor() && d.doc == vSess().docId && d.pid == vSess().pid);
-    }
-    function recPath(k) {
-      return /databases/$(database)/documents/recovery/$(k);
-    }
-    function recAttPath(k) {
-      return /databases/$(database)/documents/recovery_att/$(k);
-    }
-    function recCntPath(k) {
-      return /databases/$(database)/documents/recovery_cnt/$(k);
-    }
-    // كلمة المرور الجديدة كُتبت في نفس الدفعة
-    function recSecNow(kind, d) {
-      return (kind == 'm' && getAfter(/databases/$(database)/documents/member_secrets/$(d)).data.updatedAt == request.time)
-        || (kind == 'v' && getAfter(/databases/$(database)/documents/vendor_secrets/$(d)).data.updatedAt == request.time);
-    }
-    function recHex(x) {
-      return x is string && x.matches('^[0-9a-f]{64}$');
-    }
-    function recQOk(q) {
-      return q is string && q.size() >= 5 && q.size() <= 120;
-    }
-    // آخر 7–9 أرقام من هاتف الحساب المسجّل
-    function recPhoneOk(kind, d, ph) {
-      return ph is string && ph.matches('^[0-9]{7,9}$')
-        && ((kind == 'm' && string(get(/databases/$(database)/documents/members/$(d)).data.get('phone', '')).matches('^.*' + ph + '$'))
-          || (kind == 'v' && string(get(/databases/$(database)/documents/vendors/$(d)).data.get('phone', '')).matches('^.*' + ph + '$')));
-    }
-    // التخمين المسجّل حديث (10 دقائق) ويطابق الإجابة أو الكود
-    function recGuessOk(k) {
-      let a = get(recAttPath(k)).data;
-      let r = get(recPath(k)).data;
-      return a.at > request.time - duration.value(10, 'm')
-        && a.g != ''
-        && ((a.m == 'a' && a.g == r.ah) || (a.m == 'c' && a.g == r.ch));
-    }
-    // كلمة مرور جديدة بالاستعادة: تخمين صحيح يُمسح في نفس الدفعة + الكود يُستبدل إذا استُخدم
-    function recReset(kind, sid) {
-      let k = kind + '_' + sid;
-      return recGuessOk(k)
-        && getAfter(recAttPath(k)).data.g == ''
-        && (get(recAttPath(k)).data.m == 'a' || getAfter(recPath(k)).data.ch != get(recPath(k)).data.ch)
-        && request.resource.data.keys().hasOnly(['hash', 'updatedAt'])
-        && request.resource.data.hash is string
-        && request.resource.data.hash.matches('^[0-9a-f]{32}$')
-        && request.resource.data.updatedAt == request.time;
-    }
     match /recovery/{k} {
       allow read: if false;
       allow create: if recOwner(request.resource.data) && k == recKey(request.resource.data)
