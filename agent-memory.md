@@ -1391,7 +1391,7 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
 - Versions: apply r79, vendor r79, admin r79 (VER + build-stamp + all 5 lazy files), `_REMOTE` all 'r79', app-ver r79.
 
 ## r79b (2026-12-22) — إصلاح عاجل: إشعار «طلب استعادة كلمة المرور» عند الأدمن
-**Status:** PENDING on branch r79b-pending — waiting for owner «نشر». No rules change; admin-only fix (apply/vendor stay r79).
+**Status:** PUBLISHED 2026-12-22 (owner said «نشر» at 21:52 Cairo; main fast-forwarded to r79b-pending). No rules change; admin-only fix (apply/vendor stay r79).
 - Owner (21:06, screenshot): tapped «فتح الطلب» on «🔑 طلب Reset كلمة المرور» (محمود PEG-334664, 18:49) → no confirm/credentials appeared; tapping again → «ℹ️ تم تنفيذ هذا الطلب بالفعل» → dead end while the member waits for a temp password. Exact cause not reproducible here (no access to live data); the old path relied on the cached member list and could end with only a toast and no way to issue a password.
 - Fix (admin.html):
   1. `notifNavigate` member_reset_request: reads the member doc fresh from the server (`_fsGetDocRaw`); if the request is pending → confirm «تنفيذ وإرسال»; if not → confirm «لا يوجد طلب معلّق… هل تريد إنشاء كلمة مرور مؤقتة جديدة؟». Never a dead end.
