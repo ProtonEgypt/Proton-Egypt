@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- build r77c · pe-portal -->
+<!-- build r78 · pe-portal -->
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8">
@@ -558,6 +558,13 @@ body .nav-tabs .tb-tx{font-size:11px;line-height:1.25;white-space:normal;text-al
   window._peConfirm = U.confirm; window._pePrompt = U.prompt; window._peAlert = U.alert;
 })();
 </script>
+<style id="pe-ios-zoom">
+/* r78: آيفون (Safari) يكبّر الصفحة تلقائياً عند لمس أي خانة خطها أقل من 16px ولا يرجع — فتبدو الصفحة مقصوصة وزر الإرسال خارج الشاشة.
+   هذه القاعدة تعمل على أجهزة آبل فقط (-webkit-touch-callout) ولا تغيّر شكل أندرويد أو الكمبيوتر */
+@supports (-webkit-touch-callout: none) {
+  input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=hidden]):not(.plate-c), select, textarea { font-size: 16px !important; }
+}
+</style>
 </head>
 <body>
 <div class="glow g1"></div>
@@ -1478,6 +1485,7 @@ async function submitVendorReg() {
   }
   const reqRef = 'SRV-' + Date.now().toString().slice(-6);
 
+  try { errEl.classList.remove('show'); clearTimeout(errEl._t); } catch(_fe) {} // r78: لا تبقى رسالة خطأ قديمة أثناء الإرسال
   setBtn('reg-btn', true, '⏳ جارٍ الإرسال…');
   try {
     if (!db) await initFirebase();

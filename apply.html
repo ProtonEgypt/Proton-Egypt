@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- build r77c · pe-portal -->
+<!-- build r78 · pe-portal -->
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8">
@@ -245,6 +245,7 @@ window.submitApplication=async function(){
   if(!plate||!window._plateOk('reg-plate')){showError('يرجى إدخال رقم اللوحة: حرف واحد على الأقل ورقم واحد على الأقل');return;}
   if(document.getElementById('lic-status')&&/wait/.test(document.getElementById('lic-status').className)){showError('⏳ انتظر لحظة حتى يكتمل تجهيز الصورة');return;}
   if(!window._licenseBase64){showError(window._pKind==='front'?'صورة السيارة الأمامية إلزامية — ارفع صورة واضحة يظهر بها رقم اللوحة':'صورة الرخصة إلزامية — يرجى رفع صورة واضحة');document.getElementById('license-required-msg').style.display='block';return;}
+  try { var _fe0 = document.getElementById('form-error'); if (_fe0) { clearTimeout(_fe0._t); _fe0.style.display = 'none'; } } catch(_fe) {} // r78: لا تبقى رسالة خطأ قديمة أثناء الإرسال
   setLoading(true);
   let _pk = '', _pHeld = false, _step = 'start'; // r73b: تحديد الخطوة التي فشلت لتشخيص الأعطال
   const _plateRelease = async function(){ if (_pHeld && _pk) { _pHeld = false; try { await deleteDoc(doc(db,'plate_index',_pk)); } catch(_pr) {} } };
@@ -2387,6 +2388,13 @@ window._peFit = function(src, sides, max){
   window._peConfirm = U.confirm; window._pePrompt = U.prompt; window._peAlert = U.alert;
 })();
 </script>
+<style id="pe-ios-zoom">
+/* r78: آيفون (Safari) يكبّر الصفحة تلقائياً عند لمس أي خانة خطها أقل من 16px ولا يرجع — فتبدو الصفحة مقصوصة وزر الإرسال خارج الشاشة.
+   هذه القاعدة تعمل على أجهزة آبل فقط (-webkit-touch-callout) ولا تغيّر شكل أندرويد أو الكمبيوتر */
+@supports (-webkit-touch-callout: none) {
+  input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=hidden]):not(.plate-c), select, textarea, #member-auth-wrap .fi { font-size: 16px !important; }
+}
+</style>
 </head>
 <body>
 <div class="glow g1"></div><div class="glow g2"></div>
