@@ -223,6 +223,7 @@ function _startAdminNotifPolling() {
   if (_notifPollTimer) return;
   // r17.2: نقرأ إشعارات الأدمن غير المقروءة فقط (بدل المجموعة كاملة) كل 20 ثانية، ونتوقف عندما تكون الصفحة في الخلفية
   let _nTick = 0, _nLastCnt = -1, _nTypes = {};
+  window._notifDirty = function(){ _nLastCnt = -1; }; // r79c: بعد قراءة/حذف إشعار محلياً نقرأ القائمة في الدورة التالية
   const _REQ_T = { member_request:1, vendor_request:1, reset_request:1, member_reset_request:1, member_data_change:1, member_deletion_request:1, offer_request:1, payment_proof:1 };
   const tick = async function() {
     if (document.hidden) return;
@@ -319,7 +320,7 @@ window.openNotificationsPanel = async function() {
     var unreadIds = (window._notifItems||[]).filter(function(x){return !x.read;}).map(function(x){return x.id;});
     if (unreadIds.length > 0) {
       unreadIds.forEach(function(nid) {
-        try { _fsPatch('notifications',nid,{read:true}); } catch(e3){}
+        try { _fsPatch('notifications',nid,{read:true}); } catch(e3){} try { window._notifDirty && window._notifDirty(); } catch(_nd) {} 
         var ni = (window._notifItems||[]).find(function(x){return x.id===nid;});
         if (ni) ni.read = true;
       });
@@ -433,7 +434,7 @@ window.notifMarkRead = async function() {
   var sel = window._notifSelected || new Set();
   if (!sel.size) { showToast("اختر إشعاراً أولاً", "error"); return; }
   try {
-    await Promise.all(Array.from(sel).map(function(id){ return _fsPatch('notifications',id,{read:true}); }));
+    await Promise.all(Array.from(sel).map(function(id){ return _fsPatch('notifications',id,{read:true}); })); try { window._notifDirty && window._notifDirty(); } catch(_nd) {} 
     (window._notifItems||[]).forEach(function(n2){ if(sel.has(n2.id)) n2.read=true; });
     updateNotifBadge((window._notifItems||[]).filter(function(n2){ return !n2.read; }).length);
     window._notifSelected = new Set();
@@ -446,7 +447,7 @@ window.notifDelete = async function() {
   var sel = window._notifSelected || new Set();
   if (!sel.size) { showToast("اختر إشعاراً أولاً", "error"); return; }
   try {
-    await Promise.all(Array.from(sel).map(function(id){ return _fsDelete('notifications',id); }));
+    await Promise.all(Array.from(sel).map(function(id){ return _fsDelete('notifications',id); })); try { window._notifDirty && window._notifDirty(); } catch(_nd) {} 
     window._notifItems = (window._notifItems||[]).filter(function(n2){ return !sel.has(n2.id); });
     updateNotifBadge((window._notifItems||[]).filter(function(n2){ return !n2.read; }).length);
     window._notifSelected = new Set();
@@ -458,7 +459,7 @@ window.notifDelete = async function() {
 window.markAllNotifsRead = async function() {
   try {
     var unreadItems = (window._notifItems||[]).filter(function(d3){ return !d3.read; });
-    await Promise.all(unreadItems.map(function(d3){ return _fsPatch('notifications',d3.id,{read:true}); }));
+    await Promise.all(unreadItems.map(function(d3){ return _fsPatch('notifications',d3.id,{read:true}); })); try { window._notifDirty && window._notifDirty(); } catch(_nd) {} 
     (window._notifItems||[]).forEach(function(n2){ n2.read=true; });
     updateNotifBadge(0);
     window._notifSelected = new Set();
@@ -475,7 +476,7 @@ window.clearNotificationsByType = async function(type) {
     var items = window._notifItems || [];
     var ids = items.filter(function(n){ return n.data && n.data.type === type; }).map(function(n){ return n.id; });
     if (!ids.length) return;
-    await Promise.all(ids.map(function(id){ return _fsDelete('notifications', id); }));
+    await Promise.all(ids.map(function(id){ return _fsDelete('notifications', id); })); try { window._notifDirty && window._notifDirty(); } catch(_nd) {} 
     window._notifItems = items.filter(function(n){ return !(n.data && n.data.type === type); });
     updateNotifBadge((window._notifItems||[]).filter(function(x){ return !x.read; }).length);
     renderNotifPanel();
@@ -487,7 +488,7 @@ window.clearAllNotifications = async function() {
     var items = window._notifItems || [];
     var ids = items.map(function(n){ return n.id; });
     if (!ids.length) return;
-    await Promise.all(ids.map(function(id){ return _fsDelete('notifications', id); }));
+    await Promise.all(ids.map(function(id){ return _fsDelete('notifications', id); })); try { window._notifDirty && window._notifDirty(); } catch(_nd) {} 
     window._notifItems = [];
     window._notifSelected = new Set();
     updateNotifBadge(0);
@@ -508,7 +509,7 @@ window.deleteNotifByRef = async function(type, ref) {
         if (type === "member_data_change"   && n.data.pegId === ref) match = true;
         if (type === "member_deletion_request" && n.data.pegId === ref) match = true;
         if (match) {
-          try { await _fsDelete('notifications', n.id); } catch(e2) {}
+          try { await _fsDelete('notifications', n.id); } catch(e2) {} try { window._notifDirty && window._notifDirty(); } catch(_nd) {} 
           window._notifItems = items.filter(function(x){ return x.id !== n.id; });
           updateNotifBadge((window._notifItems||[]).filter(function(x){ return !x.read; }).length);
           return;
@@ -522,7 +523,7 @@ window.deleteNotifByRef = async function(type, ref) {
     if (!ref) return;
     var found = await _fsQuery('notifications', [['data.' + _fld, ref]]);
     var mine = (found || []).filter(function(d){ return d && d.target === 'admin' && d.data && d.data.type === type; });
-    for (var j = 0; j < mine.length; j++) { try { await _fsDelete('notifications', mine[j].docId); } catch(e3) {} }
+    for (var j = 0; j < mine.length; j++) { try { await _fsDelete('notifications', mine[j].docId); } catch(e3) {} } try { window._notifDirty && window._notifDirty(); } catch(_nd) {} 
     if (mine.length) {
       var gone = {}; mine.forEach(function(d){ gone[d.docId] = 1; });
       window._notifItems = (window._notifItems || []).filter(function(x){ return !gone[x.id]; });
@@ -533,7 +534,7 @@ window.deleteNotifByRef = async function(type, ref) {
 // r64: إشعار لطلب عولج بالفعل → يُحذف تلقائياً عند الضغط عليه (لا يبقى معلّقاً)
 window._dropNotif = async function(notifId) {
   if (!notifId) return;
-  try { await _fsDelete('notifications', notifId); } catch(e) {}
+  try { await _fsDelete('notifications', notifId); } catch(e) {} try { window._notifDirty && window._notifDirty(); } catch(_nd) {} 
   window._notifItems = (window._notifItems || []).filter(function(x){ return x.id !== notifId; });
   updateNotifBadge((window._notifItems||[]).filter(function(x){ return !x.read; }).length);
 };
@@ -582,17 +583,19 @@ window.notifNavigate = async function(notifId, data) {
   } else if (type === "member_deletion_request") {
     showPage("members");
   } else if (type === "reset_request") {
+    // r79c: طلب Reset من تاجر → نقرأ التاجر من الخادم ونسأل الأدمن مباشرة (لا طريق مسدود)
     showPage("vendors");
-    var vReset = null;
-    if (data.vendorServiceId) {
-      vReset = (window._vendors || []).find(function(vx){ return vx.id === data.vendorServiceId; });
-    }
-    if (vReset) {
-      setTimeout(function(){
-        var row = document.querySelector("[data-reset-id='" + vReset.docId + "']");
-        if (row) row.scrollIntoView({ behavior: "smooth", block: "center" });
-      }, 300);
-    }
+    if (window._currentRole !== 'admin') { showToast('⛔ إعادة تعيين كلمة المرور للأدمن فقط', 'error'); return; }
+    var vReset = data.vendorServiceId ? await _findFresh('_vendors', function(vx){ return vx.id === data.vendorServiceId; }) : null;
+    if (!vReset) { showToast('ℹ️ التاجر ' + (data.vendorServiceId || '') + ' غير موجود — تم حذف الإشعار', 'info'); window._dropNotif(notifId); return; }
+    var _vf = null; try { _vf = await window._fsGetDocRaw('vendors', vReset.docId, true); } catch(_vfe) {}
+    var _vPend = _vf ? !!_vf.resetRequest : !!vReset.resetRequest;
+    var _vMsg = _vPend
+      ? 'تنفيذ طلب استعادة كلمة المرور للتاجر «' + (vReset.storeName || '') + '» (' + (vReset.id || '') + ')؟\nسيتم إنشاء كلمة مرور جديدة وتظهر لك لإرسالها على واتساب.'
+      : 'لا يوجد طلب معلّق الآن للتاجر «' + (vReset.storeName || '') + '» (' + (vReset.id || '') + ') — ربما نُفّذ من قبل.\nهل تريد إنشاء كلمة مرور مؤقتة جديدة له الآن؟';
+    setTimeout(async function(){
+      if ((await window._peConfirm(_vMsg, {tone:'gold',icon:'info',title:'استعادة كلمة مرور تاجر',ok: _vPend ? 'تنفيذ وإرسال' : 'إنشاء كلمة مرور جديدة'}))) window.approveReset(vReset.docId);
+    }, 150);
   } else if (type === "offer_request") {
     showPage("offers-admin");
   } else if (type === "member_data_change") {
@@ -622,11 +625,25 @@ window.notifNavigate = async function(notifId, data) {
     if (window._currentRole !== 'admin') { showToast('⛔ المنتجات للأدمن فقط', 'error'); return; }
     window._stItemFlt = 'low'; window._stTab = 'items'; window._pgAt = window._pgAt || {}; window._pgAt.store = 0;
     showPage("store");
+  } else if (type === "market_pay") {
+    // r79c: طلب باقة سوق السيارات → تبويب المدفوعات
+    window._mkTab = 'pays'; window._pgAt = window._pgAt || {}; window._pgAt.market = 0;
+    showPage("market");
+  } else if (type === "support") {
+    // r79c: تذكرة دعم / رد جديد → «مركز التواصل» على التذاكر النشطة
+    showPage("comm");
+    setTimeout(function(){ try { window._cmTab && window._cmTab('tickets'); window._cmFlt && window._cmFlt('active'); } catch(_c) {} }, 400);
+  } else if (type === "self_reset") {
+    // r79c: استعادة ذاتية — للعلم فقط (مسجّلة في سجل النشاط)
+    showPage("activity-log");
+    showToast('ℹ️ العضو/التاجر استعاد كلمة المرور بنفسه — لا يلزم أي إجراء', 'info');
   } else if (type === "report" || type === "ban_appeal") {
     // r16.1: البلاغات والاعتراضات تفتح نافذة «البلاغات والحظر» على التبويب المناسب
     if (window._currentRole !== 'admin') { showToast('⛔ البلاغات للأدمن فقط', 'error'); return; }
     window._rptTab = type === "ban_appeal" ? "appeals" : "open";
     if (typeof window.openReportsAdmin === 'function') window.openReportsAdmin();
+  } else if (type && ['member_request','vendor_request','offer_request','member_data_change','store_order','market_ad','store_stock','payment_proof','member_deletion_request','reset_request','market_pay','support','self_reset','report','ban_appeal'].indexOf(type) === -1) {
+    showToast('ℹ️ هذا الإشعار للعلم فقط', 'info');
   } else if (type === "member_reset_request") {
     // r79b: نقرأ العضو من الخادم مباشرة (لا نعتمد على النسخة المحمّلة) — ولا نتوقف أبداً بدون خيار للأدمن
     showPage("members");
@@ -3438,10 +3455,11 @@ window.resetVendorPassword = async function(docId) {
     await _setSecret('vendor', docId, passHash);
     await _fsPatch('vendors',docId,{ resetRequest:false, mustChange:false });
     showToast('🔑 تم توليد الباسورد الجديد','success');
-    sendVendorWA({...vBefore, password:pass}, true); // WA: plain text مرة واحدة فقط
     await logActivity('Reset باسورد تاجر', vBefore.id, 'تم إعادة تعيين كلمة المرور');
-    await loadAll();
-    if(vBefore && vBefore.id) window.deleteNotifByRef('reset_request', vBefore.id);
+    try { await loadAll(); } catch(_la) {}
+    if(vBefore && vBefore.id) { try { await window.deleteNotifByRef('reset_request', vBefore.id); } catch(_dn) {} }
+    showLoading(false); // r79c: نافذة بيانات الدخول بعد انتهاء التحديث
+    try { sendVendorWA({...vBefore, password:pass}, true); } catch(_sw) { try { await window._peAlert('رقم التاجر: ' + (vBefore.id || '') + '\nكلمة المرور الجديدة: ' + pass, { title:'🔑 كلمة مرور التاجر الجديدة' }); } catch(_al) { alert('كلمة المرور الجديدة: ' + pass); } }
   } catch(e){ showToast(t('error')+': '+e.message,'error'); }
   showLoading(false);
 };
@@ -3457,9 +3475,10 @@ window.approveReset = async function(docId) {
     await _setSecret('vendor', docId, passHash);
     await _fsPatch('vendors',docId,{ resetRequest:false, mustChange:false });
     showToast('✅ تم إرسال الباسورد الجديد','success');
-    sendVendorWA({...vBefore, password:pass}, true);
-    await loadAll();
-    if(vBefore && vBefore.id) window.deleteNotifByRef('reset_request', vBefore.id);
+    try { await loadAll(); } catch(_la) {}
+    if(vBefore && vBefore.id) { try { await window.deleteNotifByRef('reset_request', vBefore.id); } catch(_dn) {} }
+    showLoading(false); // r79c: نافذة بيانات الدخول بعد انتهاء التحديث
+    try { sendVendorWA({...vBefore, password:pass}, true); } catch(_sw) { try { await window._peAlert('رقم التاجر: ' + (vBefore.id || '') + '\nكلمة المرور الجديدة: ' + pass, { title:'🔑 كلمة مرور التاجر الجديدة' }); } catch(_al) { alert('كلمة المرور الجديدة: ' + pass); } }
   } catch(e){ showToast(t('error')+': '+e.message,'error'); }
   showLoading(false);
 };
@@ -4096,7 +4115,7 @@ window._peLazy = function(name){
   window.__peLz = window.__peLz || {};
   if (window['__peLazy_' + name]) return Promise.resolve();
   if (window.__peLz[name]) return window.__peLz[name];
-  const VER = 'r79b';
+  const VER = 'r79c';
   const base = (function(){
     try { if (window.parent && window.parent !== window) { const h = window.parent.location.href; if (/^https?:/.test(h)) return h.split('#')[0].split('?')[0].replace(/[^\/]*$/, ''); } } catch(e) {}
     const h = location.href; return /^https?:/.test(h) ? h.split('#')[0].split('?')[0].replace(/[^\/]*$/, '') : 'https://protonegypt.github.io/Proton-Egypt/';
@@ -6212,7 +6231,7 @@ textarea.pl-pay{min-height:90px}
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r79b · 2026-12-22</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r79c · 2026-12-22</div>
         </div>
 
         <div class="dv-sec">

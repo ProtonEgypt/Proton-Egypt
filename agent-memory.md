@@ -1399,3 +1399,13 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
   3. Member details modal: new admin-only button «🔑 كلمة مرور جديدة» (`#detail-reset-btn`, active members) → confirm → resetMemberPassword — issue a temp password any time without a request.
 - Versions: admin r79b (VER + build-stamp + 5 lazy files), `_REMOTE` admin 'r79b', app-ver r79b; apply/vendor r79.
 - Owner told to check «سجل النشاط» for «Reset باسورد» on PEG-334664 (if present, the first tap did change the password but the window was lost → just issue a new one).
+
+## r79c (2026-12-22) — مراجعة إشعارات لوحة التحكم: لا إشعار بلا وجهة ولا تأخير
+**Status:** PENDING on branch r79c-pending — waiting for owner «نشر». No rules change; admin-only (apply/vendor stay r79).
+- Owner (22:24): «قم بمراجعة الاشعارات أنه لا يؤخر اي اشعار من الاشعارات التى تصل لوحة التحكم».
+- Audit: every `target:'admin'` sender in apply/vendor/admin-store vs `notifNavigate` branches. Found:
+  1. `market_pay` (طلب باقة سوق السيارات), `support` (تذكرة/رد دعم), `self_reset` (r79) had the «فتح الطلب» button but no branch → tap did nothing. Now: market_pay → market page tab «pays»; support → «مركز التواصل» tickets/active; self_reset → سجل النشاط + toast «لا يلزم إجراء». Any future unknown type → toast «للعلم فقط» (never silent).
+  2. Vendor `reset_request`: only scrolled to a row if the vendor was in the cached list (stale cache → nothing). Now `_findFresh` + fresh `_fsGetDocRaw` → confirm «تنفيذ وإرسال» or «إنشاء كلمة مرور جديدة» → `approveReset` (same pattern as r79b members).
+  3. `resetVendorPassword` / `approveReset`: credentials window now opens after the refresh (loadAll wrapped in try) with `_peAlert` fallback — same as r79b.
+  4. Polling blind spot: the 30 s tick skipped re-reading when the unread COUNT was unchanged (full re-read only every 10th tick = 5 min). If the admin read/deleted one notification and a new one arrived meanwhile, the new one could be shown up to 5 min late. Now `window._notifDirty()` (resets `_nLastCnt`) is called after every local read/delete in the panel, `_dropNotif`, `deleteNotifByRef` → next tick re-reads. Polling interval unchanged (30 s, visible page only; instant re-check on returning to the tab).
+- Versions: admin r79c (VER + build-stamp + 5 lazy files), `_REMOTE` admin 'r79c', app-ver r79c.
