@@ -1366,7 +1366,7 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
 - Not testable here: real Safari/WebKit engine, real camera, App Check reCAPTCHA, real Firestore rules — owner should do one real submit from an iPhone after publishing.
 
 ## r79 (2026-12-22) — «حماية الحساب واستعادته»: سؤال أمان + كود استرداد (أعضاء وتجار)
-**Status:** PENDING on branch r79-pending — waiting for owner «نشر». **Rules changed** (owner must publish firestore-r79.rules BEFORE/WITH «نشر»).
+**Status:** PUBLISHED 2026-12-22 (owner said «نشر» at 19:13 Cairo and confirmed firestore-r79.rules published; main fast-forwarded to r79-pending).
 - Owner request (18:2x): self-service password recovery with no admin step. Decisions: both factors (question + recovery code); code shown once and «التالي» disabled until «نسخ الكود» pressed; question/answer/code never shown to admin (admin sees status only); mandatory setup screen on first login after update; old admin reset path kept for now (owner accepted that accounts locked out before enrolling still need manual approval); applies to vendors; Spark only. Owner approved mockups (Design artifact EAQsgNAh9QDJT9Jeid23XV) with «ابدأ».
 - **Data (no Cloud Functions):**
   - `recovery/{m_<docId>|v_<docId>}` {kind, doc, pid, ah, ch, at}: ah = SHA-256('PE_REC_A|'+norm(answer)+'|'+docId), ch = SHA-256('PE_REC_C|'+code+'|'+docId). **No client read at all** (not even admin) → hashes can't be brute-forced offline.
