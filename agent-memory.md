@@ -1353,7 +1353,7 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
 - Tests: portal_test.py (wizard: select → inline errors → fill + image → review → edit keeps data → back to step 1 → send) PASS, no page errors; screenshots of the 3 steps checked.
 
 ## r78 (2026-12-22) — اختبار التسجيل وزر الإرسال على آيفون وأندرويد + إصلاحات
-**Status:** PENDING on branch r78-pending (waiting for «نشر»). No rules change; admin unchanged (r77b).
+**Status:** PUBLISHED 2026-12-22 (owner said «نشر» at 15:25 Cairo; main fast-forwarded to r78-pending). No rules change; admin unchanged (r77b).
 - Owner (15:08): «قم باختبار التسجيل وزرار إضافة طلب علي أجهزة الآيفون و الأندرويد ، إذا وجد مشكلة قم باصلاحها».
 - **How tested (no real devices here; WebKit/Firefox not installed and no network to install):** /home/claude/t78 — local http.server on :8765 serving the repo, the real index.html shell → blob-iframe portals, Firebase CDN modules replaced by an in-memory fake (/home/claude/t78/fake/firebase-*.js: app, auth, app-check, firestore with get/set/add/update/delete/query/where/onSnapshot/count/batch/arrayUnion/serverTimestamp). Chromium with Playwright device profiles iPhone 13, iPhone SE, Pixel 7, Galaxy S9+ (touch, UA, viewport, DPR).
   - reg_test.py (member): empty submit → error shown; fill name, Arabic-digit phone, model/year, plate boxes by typing; «📷 تصوير الرخصة» and «🖼️ اختيار من المعرض» both open the file chooser (camera with capture); 4032×3024 photo → «✓ تم تجهيز صورة الرخصة»; nothing covers the submit button (elementFromPoint); tap «📨 إرسال طلب العضوية» → success card + REQ ref; writes plate_index, phone_index, members, member_private, request_status, notifications; «تقديم طلب جديد» (location.reload in the blob frame) brings the form back. PASS on all 4 profiles.
