@@ -1401,7 +1401,7 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
 - Owner told to check «سجل النشاط» for «Reset باسورد» on PEG-334664 (if present, the first tap did change the password but the window was lost → just issue a new one).
 
 ## r79c (2026-12-22) — مراجعة إشعارات لوحة التحكم: لا إشعار بلا وجهة ولا تأخير
-**Status:** PENDING on branch r79c-pending — waiting for owner «نشر». No rules change; admin-only (apply/vendor stay r79).
+**Status:** PUBLISHED 2026-12-22 (owner said «نشر» at 22:42 Cairo; main fast-forwarded to r79c-pending). No rules change; admin-only (apply/vendor stay r79).
 - Owner (22:24): «قم بمراجعة الاشعارات أنه لا يؤخر اي اشعار من الاشعارات التى تصل لوحة التحكم».
 - Audit: every `target:'admin'` sender in apply/vendor/admin-store vs `notifNavigate` branches. Found:
   1. `market_pay` (طلب باقة سوق السيارات), `support` (تذكرة/رد دعم), `self_reset` (r79) had the «فتح الطلب» button but no branch → tap did nothing. Now: market_pay → market page tab «pays»; support → «مركز التواصل» tickets/active; self_reset → سجل النشاط + toast «لا يلزم إجراء». Any future unknown type → toast «للعلم فقط» (never silent).
