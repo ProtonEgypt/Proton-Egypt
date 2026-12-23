@@ -1,4 +1,4 @@
-/* PE-LAZY:reports build r79c — واجهة «البلاغات والحظر النهائي والاعتراضات» في لوحة التحكم، تُحمَّل عند أول فتح (r76) */
+/* PE-LAZY:reports build r80b — واجهة «البلاغات والحظر النهائي والاعتراضات» في لوحة التحكم، تُحمَّل عند أول فتح (r76) */
 (function(){
 'use strict';
 const __M = window.__peM;
@@ -15,7 +15,7 @@ window.openReportsAdmin = async function(){
   document.getElementById('reports-admin-modal').classList.add('active');
   window._rptTab = window._rptTab || 'open';
   document.getElementById('rpt-list').innerHTML = '<div class="rpt-empty">⏳ جارٍ التحميل…</div>';
-  await window._loadReportsMeta();
+  await window._loadReportsMeta(true);
   if (!window._reports) {
     document.getElementById('rpt-list').innerHTML = '<div class="rpt-empty">تعذّر تحميل البلاغات — تأكد من نشر آخر قواعد Firestore (الإعدادات ← الإحصائيات والتحقق ← نسخ القواعد)</div>';
     return;
@@ -195,4 +195,4 @@ window._manualBan = async function(){
 // للأقسام الأخرى (السوق): إعادة رسم البلاغات بعد إجراء من خارج هذا الملف
 window._renderReportsX = _renderReports;
 })();
-window.__peLazy_reports = 'r79c';
+window.__peLazy_reports = 'r80b';

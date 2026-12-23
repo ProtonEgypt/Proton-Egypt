@@ -60,9 +60,19 @@
   // يوم الحصة في Firebase يبدأ منتصف الليل بتوقيت المحيط الهادئ (= 10 صباحاً بتوقيت القاهرة)
   function key(){ var d; try { d = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()); } catch(e) { d = new Date(Date.now() - 8 * 3600 * 1000).toISOString().slice(0, 10); } return 'pe_reads_' + d; }
   function get(){ try { return parseInt(localStorage.getItem(key()) || '0', 10) || 0; } catch(e) { return 0; } }
-  function add(n){ try { localStorage.setItem(key(), String(get() + n)); } catch(e) {} paint(); }
+  function add(n, col){ try { localStorage.setItem(key(), String(get() + n)); } catch(e) {}
+    // r80b: توزيع القراءات حسب المجموعة — لمعرفة مصدر الاستهلاك بدقة
+    if (col) { try { var bk = 'pe_rbc_' + key(), o = JSON.parse(localStorage.getItem(bk) || '{}'); o[col] = (o[col] || 0) + n; localStorage.setItem(bk, JSON.stringify(o)); } catch(e2) {} }
+    paint(); }
+  function colOf(url, init){
+    try {
+      if (/:runQuery|:runAggregationQuery/.test(url)) { var b = JSON.parse((init && init.body) || '{}'); var sq = b.structuredQuery || (b.structuredAggregationQuery && b.structuredAggregationQuery.structuredQuery) || {}; var c = (sq.from && sq.from[0] && sq.from[0].collectionId) || '?'; return /:runAggregationQuery/.test(url) ? c + ' (عدّ)' : c; }
+      var m2 = url.split('?')[0].match(/\/documents\/([^\/]+)/); return m2 ? decodeURIComponent(m2[1]) : '?';
+    } catch(e) { return '?'; }
+  }
   window._peReadsToday = get;
   try { Object.keys(localStorage).filter(function(k){ return k.indexOf('pe_reads_') === 0; }).sort().slice(0, -3).forEach(function(k){ localStorage.removeItem(k); }); } catch(e) {}
+  try { Object.keys(localStorage).filter(function(k){ return k.indexOf('pe_rbc_') === 0; }).sort().slice(0, -3).forEach(function(k){ localStorage.removeItem(k); }); } catch(e) {}
   var of = window.fetch;
   window.fetch = function(input, init){
     var url = typeof input === 'string' ? input : ((input && input.url) || '');
@@ -71,14 +81,15 @@
       var m = String((init && init.method) || 'GET').toUpperCase();
       if (m === 'GET' || /:runQuery|:runAggregationQuery/.test(url)) {
         p.then(function(r){
-          if (!r.ok) { if (r.status === 404) add(1); return; }
-          if (/:runAggregationQuery/.test(url)) { add(1); return; }
+          var _col = colOf(url, init);
+          if (!r.ok) { if (r.status === 404) add(1, _col); return; }
+          if (/:runAggregationQuery/.test(url)) { add(1, _col); return; }
           r.clone().json().then(function(j){
             var n = 1;
             if (/:runQuery/.test(url)) n = Math.max(1, (j || []).filter(function(x){ return x && x.document; }).length);
             else if (j && j.documents) n = Math.max(1, j.documents.length);
-            add(n);
-          }).catch(function(){ add(1); });
+            add(n, _col);
+          }).catch(function(){ add(1, _col); });
         }).catch(function(){});
       }
     }
@@ -90,6 +101,7 @@
     el.className = 'pe-reads ' + cls;
     el.innerHTML = '<div class="pe-rd-t"><span>📊 قراءات لوحة التحكم اليوم <small>(هذا الجهاز)</small></span><b>' + n.toLocaleString('ar-EG') + '</b></div>'
       + '<div class="pe-rd-bar"><i style="width:' + Math.max(1, pct).toFixed(1) + '%"></i></div>'
+      + (function(){ try { var o = JSON.parse(localStorage.getItem('pe_rbc_' + key()) || '{}'); var L = Object.keys(o).sort(function(a,b){ return o[b] - o[a]; }).slice(0, 6); if (!L.length) return ''; return '<div class="pe-rd-s" style="margin-top:6px">🔎 أكثر الاستهلاك اليوم: ' + L.map(function(k){ return k.replace(/[<>&]/g,'') + ' ' + o[k].toLocaleString('ar-EG'); }).join(' · ') + '</div>'; } catch(e) { return ''; } })()
       + '<div class="pe-rd-s">من الحد المجاني اليومي للمشروع كله: 50,000 قراءة — ' + pct.toFixed(1) + '%. لا يشمل استهلاك الأعضاء والتجار. يبدأ العدّ من جديد يومياً نحو الساعة 10 صباحاً (موعد تجديد حصة Firebase).</div>';
   }
   function mount(){
@@ -3932,13 +3944,10 @@ window._refreshSectionBadges = function() {
   window._setNavBadge('members-badge', m.filter(function(x){ return x.passwordResetRequest || x.deletionRequest || x.changeStatus === 'pending'; }).length);
 };
 window._refreshSubsBadge = async function() {
+  // r80b: العدّاد يحتاج عدد المستندات المعلّقة فقط → قراءة واحدة (كان يقرأ كل مستندات الدفع منذ البداية مع كل تحديث)
   try {
-    const all = []; let pt = null; const h = await _fsAuthHeaders();
-    do { let url = _FS_BASE + '/payment_proofs?key=' + _FS_KEY + '&pageSize=300'; if (pt) url += '&pageToken=' + encodeURIComponent(pt);
-         const r = await fetch(url, { headers:h }); if (!r.ok) return; const d = await r.json();
-         (d.documents || []).forEach(function(doc){ const o = _fsParseDoc(doc); o._id = doc.name.split('/').pop(); all.push(o); }); pt = d.nextPageToken; } while (pt);
-    window._payProofs = all;
-    window._setNavBadge('subs-badge', all.filter(function(p){ return p.status === 'pending'; }).length);
+    const n = await window._fsCount('payment_proofs', [['status', 'pending']]);
+    if (n !== null) window._setNavBadge('subs-badge', n);
   } catch(e) {}
 };
 window.viewPaymentImage = async function(id) {
@@ -4115,7 +4124,7 @@ window._peLazy = function(name){
   window.__peLz = window.__peLz || {};
   if (window['__peLazy_' + name]) return Promise.resolve();
   if (window.__peLz[name]) return window.__peLz[name];
-  const VER = 'r79c';
+  const VER = 'r80b';
   const base = (function(){
     try { if (window.parent && window.parent !== window) { const h = window.parent.location.href; if (/^https?:/.test(h)) return h.split('#')[0].split('?')[0].replace(/[^\/]*$/, ''); } } catch(e) {}
     const h = location.href; return /^https?:/.test(h) ? h.split('#')[0].split('?')[0].replace(/[^\/]*$/, '') : 'https://protonegypt.github.io/Proton-Egypt/';
@@ -4171,8 +4180,11 @@ function _setRptBadge(){
   const b = document.getElementById('rpt-badge'); if (b) { b.textContent = n; b.style.display = n ? 'inline-flex' : 'none'; }
   return n;
 }
-window._loadReportsMeta = async function(){
+window._loadReportsMeta = async function(force){
   if (!window._adminSecure || window._currentRole !== 'admin') return;
+  // r80b: البلاغات والأرقام المحظورة تُقرأ كاملة مرة كل 10 دقائق على الأكثر (كانت مع كل تحديث للوحة)
+  if (!force && window._rptMetaAt && Date.now() - window._rptMetaAt < 10 * 60 * 1000) { try { _setRptBadge(); } catch(_b) {} return; }
+  window._rptMetaAt = Date.now();
   try { const b = await _fsGetCollection('banned_phones', true); const s = {}; b.forEach(function(x){ s[x.docId] = 1; }); window._bannedSet = s; } catch(e) {}
   try {
     window._reports = await _fsGetCollection('reports', true);
@@ -6231,7 +6243,7 @@ textarea.pl-pay{min-height:90px}
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r79c · 2026-12-22</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r80b · 2026-12-23</div>
         </div>
 
         <div class="dv-sec">
