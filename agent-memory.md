@@ -1478,7 +1478,7 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
   - Versions: apply r82 + vendor r82 (build comments + `_REMOTE` ver).
 
 ## r83 (2026-12-23) — تقسيم صفحة «الاشتراكات» من لوحة التحكم
-**Status:** branch `r83-pending` + staging rebuilt — NOT published until the owner tests on staging and says «نشر».
+**Status:** PUBLISHED 2026-12-23 (owner said «نشر» at 13:47 Cairo; staging had r83 from ~13:40).
 - Owner (13:30): «قم بذلك الآن» (next split = subscriptions page).
 - Moved verbatim to new lazy file `admin-subs.js` (IIFE, 'use strict' as in the module; module-local helpers come from the `window.__peM` bridge: _FS_BASE, _FS_KEY, _PLAN_DEFAULTS, _bumpCounter, _fsAuthHeaders, _fsCreate, _fsGetDocRaw, _fsParseDoc, _fsPatch, _fsPatchDel, _fsSet, esc, jsq, loadAll, logActivity):
   - plan-change modal `_spOpen/_spPick/_spSetM/_spCalc/_spSave`
