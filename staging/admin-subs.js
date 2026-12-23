@@ -1,4 +1,4 @@
-/* PE-LAZY:subs build r83 — صفحة «الاشتراكات» في لوحة التحكم (الخطط والأسعار، مستندات الدفع قبول/رفض، تغيير خطة عضو/تاجر)، تُحمَّل عند أول استخدام (r83) */
+/* PE-LAZY:subs build r84 — صفحة «الاشتراكات» في لوحة التحكم (الخطط والأسعار، مستندات الدفع قبول/رفض، تغيير خطة عضو/تاجر)، تُحمَّل عند أول استخدام (r83) */
 // نُقل كما هو من admin.html بدون تغيير في المنطق. الدوال الداخلية تأتي من الجسر window.__peM.
 (function(){
 'use strict';
@@ -316,5 +316,5 @@ window.rejectPaymentProof = async function(id) {
   showLoading(false);
 };
 
-window.__peLazy_subs = 'r83';
+window.__peLazy_subs = 'r84';
 })();

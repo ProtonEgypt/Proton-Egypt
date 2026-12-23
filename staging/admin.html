@@ -3803,7 +3803,7 @@ const _stMoney = function(n){ n = Number(n) || 0; return (n < 0 ? '− ' : '') +
 window.__peM = Object.assign(window.__peM || {}, { _IMG_MAX_IN: _IMG_MAX_IN, _aFit: _aFit, _bumpCounter: _bumpCounter, _fsCreate: _fsCreate, _fsDelete: _fsDelete, _fsGetCollection: _fsGetCollection, _fsGetDocRaw: _fsGetDocRaw, _fsPatch: _fsPatch, _fsSet: _fsSet, _stMoney: _stMoney, esc: esc, jsq: jsq, logActivity: logActivity });
 (function(){
   const lz = function(n){ const f = function(){ const a = arguments, t = this; return window._peLazy('store').then(function(){ const g = window[n]; if (typeof g === 'function' && !g.__peStub) return g.apply(t, a); }).catch(function(e){ console.warn('[store lazy]', n, e); }); }; f.__peStub = true; return f; };
-  ["_stBadge", "_stCancel", "_stCnOpen", "_stCnSave", "_stConfirm", "_stCouriers", "_stDelSel", "_stDeleteItem", "_stDoc", "_stEdit", "_stImport", "_stImportRun", "_stCompose", "_stFillStoreInfo", "_stInspCalc", "_stInspCond", "_stInspContacted", "_stInspOpen", "_stInspRead", "_stInspSave", "_stInspWa", "_stInv", "_stLedger", "_stLoadItems", "_stLoadOrders", "_stLoadStoreInfo", "_stMarkRefunded", "_stOnNotif", "_stPayMissing", "_stPct", "_stPick", "_stPickImg", "_stPrintStock", "_stRefreshBadge", "_stRefused", "_stRenderItems", "_stRenderOrders", "_stRepCompute", "_stRepCsv", "_stRepDoc", "_stRepRange", "_stRepRender", "_stReturnBack", "_stReturnDecide", "_stReturnReceived", "_stSaveItem", "_stSaveOpen", "_stSaveStoreInfo", "_stSaveToggle", "_stSelAll", "_stSelMode", "_stSelOne", "_stSerial", "_stSetFilter", "_stSetItemFlt", "_stSetStatus", "_stShipCo", "_stShipOpen", "_stShipSave", "_stShowTab", "_invHtml", "_invOpen", "_invSave", "_pickHtml", "_repHtml", "_retCalc", "_retDocHtml", "_retLines", "_retShipNote", "_stockHtml"].forEach(function(n){ if (!window[n]) window[n] = lz(n); });
+  ["_stBadge", "_stCancel", "_stCnOpen", "_stCnSave", "_stConfirm", "_stCouriers", "_stDelSel", "_stDeleteItem", "_stDoc", "_stEdit", "_stImport", "_stImportRun", "_stCompose", "_stSetCat", "_stToggleGrp", "_stFillStoreInfo", "_stInspCalc", "_stInspCond", "_stInspContacted", "_stInspOpen", "_stInspRead", "_stInspSave", "_stInspWa", "_stInv", "_stLedger", "_stLoadItems", "_stLoadOrders", "_stLoadStoreInfo", "_stMarkRefunded", "_stOnNotif", "_stPayMissing", "_stPct", "_stPick", "_stPickImg", "_stPrintStock", "_stRefreshBadge", "_stRefused", "_stRenderItems", "_stRenderOrders", "_stRepCompute", "_stRepCsv", "_stRepDoc", "_stRepRange", "_stRepRender", "_stReturnBack", "_stReturnDecide", "_stReturnReceived", "_stSaveItem", "_stSaveOpen", "_stSaveStoreInfo", "_stSaveToggle", "_stSelAll", "_stSelMode", "_stSelOne", "_stSerial", "_stSetFilter", "_stSetItemFlt", "_stSetStatus", "_stShipCo", "_stShipOpen", "_stShipSave", "_stShowTab", "_invHtml", "_invOpen", "_invSave", "_pickHtml", "_repHtml", "_retCalc", "_retDocHtml", "_retLines", "_retShipNote", "_stockHtml"].forEach(function(n){ if (!window[n]) window[n] = lz(n); });
   const ls = async function(){
     try { await window._peLazy('store'); }
     catch(e) {
@@ -3821,7 +3821,7 @@ window._peLazy = function(name){
   window.__peLz = window.__peLz || {};
   if (window['__peLazy_' + name]) return Promise.resolve();
   if (window.__peLz[name]) return window.__peLz[name];
-  const VER = 'r83';
+  const VER = 'r84';
   const base = (function(){
     try { if (window.parent && window.parent !== window) { const h = window.parent.location.href; if (/^https?:/.test(h)) return h.split('#')[0].split('?')[0].replace(/[^\/]*$/, ''); } } catch(e) {}
     const h = location.href; return /^https?:/.test(h) ? h.split('#')[0].split('?')[0].replace(/[^\/]*$/, '') : 'https://protonegypt.github.io/Proton-Egypt/staging/';
@@ -5940,7 +5940,7 @@ textarea.pl-pay{min-height:90px}
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r83 · 2026-12-23</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r84 · 2026-12-23</div>
         </div>
 
         <div class="dv-sec">
@@ -6383,6 +6383,12 @@ select.dv-input{background:#17121f;}
   .st-tools{display:grid;grid-template-columns:1fr auto;gap:8px;margin-bottom:8px}.st-tools .btn{white-space:nowrap}
   .st-item{display:flex;align-items:center;gap:10px;padding:10px;border:1px solid rgba(201,168,76,.15);border-radius:14px;margin-bottom:8px;cursor:pointer;background:#111}
   .st-item.off{opacity:.6}
+  .st-cats{margin-bottom:10px}.st-cat-h{margin:14px 2px 8px;font-weight:900;font-size:14px;color:#E2C472}.st-cat-h small{color:var(--text-muted);font-weight:600;font-size:11.5px}
+  .st-grp{border:1px solid rgba(201,168,76,.18);border-radius:14px;margin-bottom:8px;background:#111;overflow:hidden}.st-grp.on{border-color:rgba(201,168,76,.4)}
+  .st-grp-h{display:flex;align-items:center;gap:10px;padding:10px;cursor:pointer}.st-grp-h img,.st-grp-h .st-noimg{width:52px;height:52px;border-radius:10px;object-fit:cover;flex-shrink:0;background:#0b0b0b;display:flex;align-items:center;justify-content:center;font-size:22px}
+  .st-grp-add{flex-shrink:0;border:1px solid rgba(201,168,76,.4);background:rgba(201,168,76,.08);color:#E2C472;border-radius:10px;padding:6px 10px;font-family:'Cairo',sans-serif;font-weight:800;font-size:12px;cursor:pointer}
+  .st-grp-b{padding:0 10px 6px}.st-item.st-sub{border:0;border-top:1px dashed rgba(255,255,255,.08);border-radius:0;margin:0;background:transparent;padding:9px 4px}
+  .st-vt{font-style:normal;font-size:10.5px;font-weight:900;padding:1px 7px;border-radius:6px;margin-left:6px}.st-vt.o{background:rgba(201,168,76,.18);color:#E2C472}.st-vt.a{background:rgba(100,180,255,.15);color:#8cc8ff}
   .st-item img,.st-noimg{width:58px;height:58px;border-radius:10px;object-fit:cover;flex-shrink:0;background:#0b0b0b;display:flex;align-items:center;justify-content:center;font-size:24px}
   .st-item-b{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}.st-item-b b{font-size:13.5px;color:#fff}.st-item-b span{font-size:11.5px;color:var(--text-muted)}
   .st-chev{color:#C9A84C;font-size:18px}
