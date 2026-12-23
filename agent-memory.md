@@ -1445,7 +1445,7 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
   - Versions: apply r81 (build comment + `_REMOTE.apply.ver` 'r81'); admin stays r81.
 
 ## r81b (2026-12-23) — إصلاح زر «استيراد من ملف»
-**Status:** branch `r81b-pending` — NOT published until the owner says «نشر». No rules change.
+**Status:** PUBLISHED 2026-12-23 (owner said «نشر» at 08:05 Cairo; main fast-forwarded to r81b-pending). No rules change.
 - Owner (08:03, screenshot): pressing «📥 استيراد من ملف» → «تعذّر قراءة الملف: _ST_CATS is not defined».
 - Cause: in r81 the import code was appended at the END of admin-store.js, after the closing `})();` of the store IIFE (and after the documents IIFE), so it ran in global scope and could not see the section's private constants/helpers (`_ST_CATS`, `_ST_MODELS`, `_fsSet`, `_fsPatch`, `_stMove`…). The r81 node test had defined those names itself, so it missed this.
 - Fix: the whole import block moved inside the store IIFE (just before its `})();`, after `_stPrintStock`). Nothing else changed. Nothing was written by the failed attempt (it failed while reading the file, before the confirm).
