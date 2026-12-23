@@ -10,7 +10,7 @@ var CARS = {
     { key:'v1', label:'2006 – أول 2008', en:'2006 – early 2008', engine:'gen2_e1', inside:'gen2_in' },
     { key:'v2', label:'2009 – 2016', en:'2009 – 2016', engine:'gen2_e2', inside:'gen2_in' } ] },
   // ساجا في مصر: الجيل الثاني BLM/FLX 2010–2014 (لسه)، توقف 2015–2018، الجيل الثالث 2019–2020، الفيس ليفت 2021–2024، التجميع المحلي 2025+
-  saga: { name:'Proton Saga', vers:[ { key:'blm', label:'الجيل الثاني BLM 2010 – 2011', en:'2nd gen BLM 2010 – 2011', engine:'saga_blm_e', inside:null, warn:1 },
+  saga: { name:'Proton Saga', vers:[ { key:'blm', label:'الجيل الثاني BLM / FLX 2010 – 2014', en:'2nd gen BLM / FLX 2010 – 2014', engine:'saga_blm_e', inside:null },
     { key:'s3', label:'الجيل الثالث 2019 – 2020', en:'3rd gen 2019 – 2020', engine:null, inside:'saga_in' },
     { key:'s3f', label:'الفيس ليفت 2021 وأحدث', en:'Facelift 2021+', engine:null, inside:'saga_in_fl' } ] },
   persona: { name:'Proton Persona', vers:[ { key:'v2', label:'2008 – 2016', en:'2008 – 2016', engine:'gen2_e2', inside:'gen2_in' } ] }
@@ -96,9 +96,9 @@ function mount(root, member){
   var key = carKey(member), year = parseInt(member && member.year, 10) || 0, car = CARS[key];
   var head = '<div class="pf-car"><div class="ic">🔌</div><div><b>لوحة الفيوزات لسيارتك</b><small>' + esc(member && member.model || '') + (year ? ' · ' + year : '') + '</small></div></div>';
   if (key === 'persona' && year >= 2017) car = null;
-  // ساجا: 2010–2011 = BLM (علبة موتور من صورة — الموديل لسه مش متأكد منه، بتظهر برسالة تنبيه)، 2012–2018 لسه، 2019–2020 جيل ثالث، 2021+ فيس ليفت — ولا خلط بين الأجيال
-  if (key === 'saga' && !(year >= 2010 && year <= 2011) && !(year >= 2019)) car = null;
-  if (key === 'saga' && car) car = { name: car.name, vers: [ year <= 2011 ? car.vers[0] : (year >= 2021 ? car.vers[2] : car.vers[1]) ] };
+  // ساجا: 2010–2014 = الجيل الثاني BLM/FLX (علبة الموتور — متأكدة من صورة ساجا 2012)، 2015–2018 لسه، 2019–2020 جيل ثالث، 2021+ فيس ليفت — ولا خلط بين الأجيال
+  if (key === 'saga' && !(year >= 2010 && year <= 2014) && !(year >= 2019)) car = null;
+  if (key === 'saga' && car) car = { name: car.name, vers: [ year <= 2014 ? car.vers[0] : (year >= 2021 ? car.vers[2] : car.vers[1]) ] };
   if (!car) { var nm = esc(member && member.model || 'سيارتك') + (year ? ' ' + year : '');
     root.innerHTML = '<div class="pf">' + head + '<div class="pf-soon"><div class="pf-gear">⚙️</div><b class="pf-wip">جاري العمل على لوحة فيوزات ' + nm + '</b>'
       + '<div class="pf-wt">فريق Proton Egypt بيجهّزها دلوقتي بنفس دقة لوحات Gen-2 وبرسونا، وهتظهر هنا تلقائياً أول ما تكتمل — من غير ما تعمل أي حاجة 💛</div>'
