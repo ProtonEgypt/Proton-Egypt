@@ -1562,3 +1562,12 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
 - vendor.html: `window._peVRegHold` (`pe_vreg_hold`), `_vRegDone(code, startMs)` saves/re-shows; `_vRegClose` clears + opens inquiry; `_vCloseCreds`; `_vCopy` uses `_peCopyText`.
 - Versions: apply r90, vendor r90 (line-2 build + `_REMOTE`), app-ver r90. fuse.js stays r89. No new files, no rules change.
 - Also sent the owner a picture of the Saga interior box as rendered in the app.
+
+## r91 (2026-12-23) — «وضع التجربة»: تغيير موديل السيارة لحسابات التجربة (نسخة التجربة فقط)
+**Status:** PENDING (branch r91-pending; on staging).
+- Owner (20:21–20:24): test accounts must be able to change the car model from «تعديل البيانات» to explore every model-dependent screen — **only in the staging copy, never in the main app or for real members**.
+- Members cannot write `model`/`year` under the current rules, so no rules change and no database write: a device-only override.
+  - `window.__PE_STG` = `firebaseConfig.projectId === "proton-egypt-staging"` AND `localStorage.__stg === true` (the staging storage guard) → always false in production.
+  - Settings tab: `#test-car-box` (top of `mdash-settings`), rendered by `window._testCarRender()` on opening settings: model select (same list/years as registration), year select, «✅ تطبيق للتجربة», «↩️ رجوع لموديلي الأصلي»; shows the registered model and the one in use.
+  - Stored in `localStorage['pe_test_car_<docId>']`; `window._testCarApply()` (also called at the start of `openMemberDashboard`) keeps `_realModel/_realYear` on the session and swaps `model/year`. After apply/reset: `renderMemberCard()` and `#fuse-root` cleared so the fuse box re-mounts. Only the member card and the fuse section read `_memberSession.model` today.
+- Versions: apply r91, app-ver r91. Production files are not merged yet (feature is inactive there anyway); ask the owner before merging.

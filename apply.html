@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- build r90 · pe-portal -->
+<!-- build r91 · pe-portal -->
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8">
@@ -60,6 +60,8 @@ import { getFirestore, collection, addDoc, getDocs, getDocsFromServer, updateDoc
 import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 import { initializeAppCheck, ReCaptchaV3Provider } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app-check.js";
 const firebaseConfig={apiKey:"AIzaSyAxc-i2-VmE14fhFCdf-vGi2GaRzg1VqoQ",authDomain:"proton-egypt-official.firebaseapp.com",projectId:"proton-egypt-official",storageBucket:"proton-egypt-official.firebasestorage.app",messagingSenderId:"1067061157926",appId:"1:1067061157926:web:e2e913b738c717ab6686e7"};
+// r91: نسخة التجربة فقط (مشروع Firebase التجريبي + مساحة التخزين stg:) — في التطبيق الأساسي تكون false دائماً
+window.__PE_STG = firebaseConfig.projectId === "proton-egypt-staging" && (function(){ try { return localStorage.__stg === true; } catch(_s) { return false; } })();
 const app=initializeApp(firebaseConfig);
 const db=getFirestore(app);
 // Firebase Anonymous Auth — ننتظر اكتمالها قبل تعريض db للكود الخارجي
@@ -1174,6 +1176,7 @@ window.openMemberDashboard = async function(fromLogin) {
   await _authReady;
   var m = window._memberSession;
   if (!m) return;
+  try { if (window.__PE_STG && window._testCarApply) window._testCarApply(); } catch(_tc) {} // r91: وضع التجربة (نسخة التجربة فقط)
   // r56: حفظ الجلسة من أول الدخول — حتى لا تضيع خطوات التفعيل (القواعد/تغيير كلمة السر المؤقتة) إذا أعاد أندرويد تحميل التطبيق
   try { window._MPS.set('pid', String(m.id || '')); window._MPS.set('uid', (window._fbUid && window._fbUid()) || ''); } catch(_ps0) {}
   try { window._peDraftA && window._peDraftA.clear(); } catch(_dc) {}
@@ -1235,7 +1238,7 @@ window.switchMemberDash = function(sectionId, btn) {
   document.getElementById(sectionId).style.display = 'block';
   if (btn) btn.classList.add('active');
   if (sectionId === 'mdash-orders') { window.loadMemberDashOrders(); var _od = document.getElementById('mdash-orders-dot'); if (_od) _od.style.display = 'none'; }
-  if (sectionId === 'mdash-settings') { try { window.PERec && window.PERec.settings(document.getElementById('mrec-box'), window._mRecApi); } catch(_rs) {} }
+  if (sectionId === 'mdash-settings') { try { window.PERec && window.PERec.settings(document.getElementById('mrec-box'), window._mRecApi); } catch(_rs) {} try { window._testCarRender && window._testCarRender(); } catch(_tr) {} }
   if (sectionId === 'mdash-calc') { window.calcInitV2 && window.calcInitV2(); }
   if (sectionId === 'mdash-card') { window.renderMemberCard && window.renderMemberCard(); }
   if (sectionId === 'mdash-store') { var _sd = document.getElementById('mdash-store-dot'); if (_sd) _sd.style.display = 'none'; window._mstLoad && window._mstLoad().then(function(){ if (window._mstPendingOrders) { window._mstPendingOrders = false; window._mstView('orders'); } }); }
@@ -1250,6 +1253,52 @@ window.switchMemberDash = function(sectionId, btn) {
   }
 };
 
+// r91: «وضع التجربة» — يعمل في نسخة التجربة فقط: الحساب يختار أي موديل/سنة ليتعامل التطبيق معه كأنه هذا الموديل
+// على هذا الجهاز فقط — لا يُكتب أي شيء في قاعدة البيانات، ولا يظهر في التطبيق الأساسي أبداً (window.__PE_STG = false هناك)
+(function(){
+  var MODELS = [['Proton Wira',1993,2009],['Proton Waja',2000,2011],['Proton Gen-2',2006,2016],['Proton Persona',2007,2023],['Proton SAGA',1985,2027],['Proton Exora',2009,2023],['Proton Preve',2012,2019]];
+  function key(){ var m = window._memberSession; return 'pe_test_car_' + ((m && m.docId) || ''); }
+  function get(){ try { return JSON.parse(localStorage.getItem(key()) || 'null'); } catch(e){ return null; } }
+  function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  window._testCarApply = function(){
+    var m = window._memberSession; if (!window.__PE_STG || !m) return;
+    if (m._realModel === undefined) { m._realModel = m.model; m._realYear = m.year; }
+    var t = get();
+    m.model = t ? t.model : m._realModel; m.year = t ? t.year : m._realYear;
+  };
+  function refresh(){
+    try { window.renderMemberCard && window.renderMemberCard(); } catch(e) {}
+    var fr = document.getElementById('fuse-root'); if (fr) fr.innerHTML = '';
+  }
+  window._testCarRender = function(){
+    var box = document.getElementById('test-car-box'), m = window._memberSession;
+    if (!box) return; if (!window.__PE_STG || !m) { box.style.display = 'none'; box.innerHTML = ''; return; }
+    window._testCarApply();
+    var t = get(), cur = m.model, cy = String(m.year || '');
+    box.style.display = 'block';
+    box.innerHTML = '<div class="card-box" style="border:1.5px dashed rgba(255,183,77,.6);background:linear-gradient(160deg,rgba(255,183,77,.10),rgba(0,0,0,.2));margin-bottom:14px">'
+      + '<div class="sec-head">🧪 وضع التجربة — تغيير موديل السيارة</div>'
+      + '<div style="font-size:12.5px;color:var(--text-muted);line-height:1.8;margin-bottom:10px">يظهر في <b style="color:#FFB74D">نسخة التجربة فقط</b>. اختر أي موديل وسنة، وسيتعامل التطبيق مع هذا الحساب كأنه هذا الموديل (لوحة الفيوزات، كارت العضوية…) — على هذا الجهاز فقط، ومن غير ما يتغيّر شيء في قاعدة البيانات.</div>'
+      + '<div style="font-size:12.5px;margin-bottom:10px">الموديل المسجّل: <b>' + esc(m._realModel || '—') + ' ' + esc(m._realYear || '') + '</b>' + (t ? '<br>المستخدم الآن للتجربة: <b style="color:#FFB74D">' + esc(cur) + ' ' + esc(cy) + '</b>' : '') + '</div>'
+      + '<div class="fg" style="margin-bottom:10px"><label class="fl">الموديل</label><select class="fs" id="tc-model">' + MODELS.map(function(x){ return '<option value="' + esc(x[0]) + '" data-start="' + x[1] + '" data-end="' + x[2] + '"' + (x[0] === cur ? ' selected' : '') + '>' + esc(x[0]) + '</option>'; }).join('') + '</select></div>'
+      + '<div class="fg" style="margin-bottom:12px"><label class="fl">سنة الصنع</label><select class="fs" id="tc-year"></select></div>'
+      + '<div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="inquiry-btn" id="tc-apply" style="flex:1;min-width:140px">✅ تطبيق للتجربة</button>'
+      + (t ? '<button type="button" class="inquiry-btn" id="tc-reset" style="flex:1;min-width:140px;background:rgba(255,255,255,.06);color:#E2C472;border:1px solid rgba(201,168,76,.45)">↩️ رجوع لموديلي الأصلي</button>' : '') + '</div></div>';
+    var ms = document.getElementById('tc-model'), ys = document.getElementById('tc-year');
+    function years(){ var o = ms.options[ms.selectedIndex], h = ''; for (var y = parseInt(o.getAttribute('data-end'), 10); y >= parseInt(o.getAttribute('data-start'), 10); y--) h += '<option value="' + y + '"' + (String(y) === cy ? ' selected' : '') + '>' + y + '</option>'; ys.innerHTML = h; }
+    ms.onchange = years; years();
+    document.getElementById('tc-apply').onclick = function(){
+      try { localStorage.setItem(key(), JSON.stringify({ model: ms.value, year: ys.value })); } catch(e) {}
+      window._testCarApply(); refresh(); window._testCarRender();
+      try { window.showToast('🧪 تم — الحساب يتعامل الآن كـ ' + ms.value + ' ' + ys.value + ' (للتجربة فقط)', 'success'); } catch(e) {}
+    };
+    var rb = document.getElementById('tc-reset'); if (rb) rb.onclick = function(){
+      try { localStorage.removeItem(key()); } catch(e) {}
+      window._testCarApply(); refresh(); window._testCarRender();
+      try { window.showToast('↩️ رجعت لموديلك المسجّل', 'success'); } catch(e) {}
+    };
+  };
+})();
 // r87: لوحة الفيوزات — ملف منفصل fuse.js يُحمَّل عند فتح القسم فقط (للمشتركين)
 window._fuseOpen = function(){
   var R = document.getElementById('fuse-root'); if (!R) return;
@@ -2879,6 +2928,7 @@ window._peFit = function(src, sides, max){
       <div style="text-align:center;font-size:11px;color:var(--text-muted);margin-top:8px;line-height:1.8">أي شخص يمسح الـ QR أو يفتح الرابط يرى حالة عضويتك فقط<br>(بدون رقم هاتفك أو بياناتك الخاصة)</div>
     </div>
     <div id="mdash-settings" class="mdash-section" style="display:none">
+      <div id="test-car-box" style="display:none"></div><!-- r91: وضع التجربة — نسخة التجربة فقط -->
       <div id="mrec-box"></div>
       <!-- r13: اشتراكي -->
       <div class="card-box sub-card" id="msub-box" style="display:none;margin-bottom:14px">
