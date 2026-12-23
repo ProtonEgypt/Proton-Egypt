@@ -1522,7 +1522,7 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
 - Versions: admin r86 (VER + build-stamp + 7 lazy files), `_REMOTE` admin 'r86', app-ver r86.
 
 ## r87 (2026-12-23) — لوحة الفيوزات في بوابة الأعضاء (للمشتركين)
-**Status:** PENDING (branch r87-pending; on staging).
+**Status:** PUBLISHED 2026-12-23 (owner said «نشر» at 17:35 Cairo; tested on staging: Gen-2 engine boxes 1 & 2, interior, Saga «قيد التجهيز»).
 - Owner: build a full fuse-box section in the member portal, same style as StartMyCar's interactive diagrams (realistic box, every fuse/relay in its real place, tap → highlight + line + card with number, type, amp badge, icon, function), Arabic + English, 3D look, **subscribers only**, **linked to the member's registered car model/year**. Owner approved the prototype at 17:04 («هذا النموذج ممتاز… أكمل الباقي»). Satria is never needed (not sold in Egypt). Saga: only generations sold in Egypt.
 - Egypt model years lag Malaysia ≈2 years — StartMyCar's 2004/2006 Gen-2 engine-box numbering does NOT match the Egyptian manual; the Egyptian Arabic owner's-manual pages (owner photos) are the primary source.
 - New lazy file `fuse.js` (marker `PE-LAZY:fuse build r87 `, sets `window.__peLazy_fuse='r87'`, exposes `window.PEFuse.mount(root, member)`); data + own SVG drawing (not copied images): gradients, drop shadows, extruded relays, glossy fuses, J-case/cartridge fuses, B+, fuse puller, fullscreen, search (Arabic-normalised), AR/EN toggle, list under the drawing, safety note.
