@@ -1443,3 +1443,11 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
   - Admin editor: new fields الصنف / الرقم الأصلي / النوع / الماركة (`st-ed-grp/ref/vt/brand`); when الصنف is filled the product name is composed automatically and read-only (`window._stCompose`, added to the lazy stub list). Product list sorted by part, أصلي first; search covers grp/ref/brand.
   - Member store (apply.html): products with the same `grp`+`ref` show as ONE card: part name, «الرقم الأصلي», أصلي/After Market tags, «من X ج.م», «اختر من N خيارات». Tap → sheet `window._mstOpenGroup(key)` listing each option (badge, brand/number, note, price, stock, «+ أضف»). Search covers part, ref, brand, partNo. Tested in headless Chrome with 158 sample items (80 cards, add-to-cart OK, no overflow at 390 px).
   - Versions: apply r81 (build comment + `_REMOTE.apply.ver` 'r81'); admin stays r81.
+
+## r81b (2026-12-23) — إصلاح زر «استيراد من ملف»
+**Status:** branch `r81b-pending` — NOT published until the owner says «نشر». No rules change.
+- Owner (08:03, screenshot): pressing «📥 استيراد من ملف» → «تعذّر قراءة الملف: _ST_CATS is not defined».
+- Cause: in r81 the import code was appended at the END of admin-store.js, after the closing `})();` of the store IIFE (and after the documents IIFE), so it ran in global scope and could not see the section's private constants/helpers (`_ST_CATS`, `_ST_MODELS`, `_fsSet`, `_fsPatch`, `_stMove`…). The r81 node test had defined those names itself, so it missed this.
+- Fix: the whole import block moved inside the store IIFE (just before its `})();`, after `_stPrintStock`). Nothing else changed. Nothing was written by the failed attempt (it failed while reading the file, before the confirm).
+- New check used: run the REAL admin-store.js in a node `vm` sandbox with `window.__peM` stubs, then call `window._stImportRun` with the grouped CSV → confirm shows 158 new / 0 visible, 158 `store_items` writes, toast «✅ تم استيراد 158 منتج». Lesson: test lazy-file code through its real file scope, not by extracting functions.
+- Versions: admin r81b (VER + build-stamp + 5 lazy files), `_REMOTE` admin 'r81b', app-ver r81b. apply stays r81.
