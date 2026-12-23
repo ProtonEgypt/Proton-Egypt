@@ -1,4 +1,4 @@
-// PE-LAZY:fuse build r93 · لوحة الفيوزات (بوابة الأعضاء — للمشتركين)
+// PE-LAZY:fuse build r94 · لوحة الفيوزات (بوابة الأعضاء — للمشتركين)
 // المصدر: كتيب المالك العربي (مصر) — صور من المالك — ومطابق لموقع StartMyCar لنفس العلبة. الرسم مرسوم من جديد (ليس صوراً منقولة).
 (function(){
 'use strict';
@@ -9,9 +9,9 @@ var CARS = {
   gen2: { name:'Proton Gen-2', vers:[
     { key:'v1', label:'2006 – أول 2008', en:'2006 – early 2008', engine:'gen2_e1', inside:'gen2_in' },
     { key:'v2', label:'2009 – 2016', en:'2009 – 2016', engine:'gen2_e2', inside:'gen2_in' } ] },
-  // ساجا (إصدار الإنتاج r93): 2012 = علبة الموتور للجيل الثاني (متأكدة من صورة ساجا 2012)، 2018+ = العلبة الداخلية (صورة 2020)، الباقي «جاري العمل»
+  // ساجا (إنتاج r94) — كل موديل منفصل: 2012 = علبة الموتور (صورة ساجا 2012)، 2019–2020 = العلبة الداخلية (صورة ساجا 2020)، الفيس ليفت 2021+ وأي سنة تانية = «جاري العمل»
   saga: { name:'Proton Saga', vers:[ { key:'s2', label:'ساجا 2012', en:'Saga 2012', engine:'saga_blm_e', inside:null },
-    { key:'s3', label:'2018 – الآن', en:'2018 – present', engine:null, inside:'saga_in' } ] },
+    { key:'s3', label:'2019 – 2020', en:'2019 – 2020', engine:null, inside:'saga_in' } ] },
   persona: { name:'Proton Persona', vers:[ { key:'v2', label:'2008 – 2016', en:'2008 – 2016', engine:'gen2_e2', inside:'gen2_in' } ] }
 };
 var IC = {
@@ -95,7 +95,7 @@ function mount(root, member){
   var key = carKey(member), year = parseInt(member && member.year, 10) || 0, car = CARS[key];
   var head = '<div class="pf-car"><div class="ic">🔌</div><div><b>لوحة الفيوزات لسيارتك</b><small>' + esc(member && member.model || '') + (year ? ' · ' + year : '') + '</small></div></div>';
   if (key === 'persona' && year >= 2017) car = null;
-  if (key === 'saga' && year !== 2012 && !(year >= 2018)) car = null; // اللي لسه ماتنفذش → «جاري العمل»
+  if (key === 'saga' && year !== 2012 && !(year >= 2019 && year <= 2020)) car = null; // اللي لسه ماتنفذش → «جاري العمل»
   if (key === 'saga' && car) car = { name: car.name, vers: [ year === 2012 ? car.vers[0] : car.vers[1] ] };
   if (!car) { var nm = esc(member && member.model || 'سيارتك') + (year ? ' ' + year : '');
     root.innerHTML = '<div class="pf">' + head + '<div class="pf-soon"><div class="pf-gear">⚙️</div><b class="pf-wip">جاري العمل على لوحة فيوزات ' + nm + '</b>'
@@ -223,5 +223,5 @@ function mount(root, member){
   if (!window.__pfRs) { window.__pfRs = 1; window.addEventListener('resize', function(){ var c = root.querySelector('.it.on'); if (c) { var id = c.getAttribute('data-id'); st.cur = null; pick(id); } }); }
 }
 window.PEFuse = { mount: mount, _data: DATA };
-window.__peLazy_fuse = 'r93';
+window.__peLazy_fuse = 'r94';
 })();

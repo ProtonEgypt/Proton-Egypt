@@ -1573,7 +1573,7 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
 - Versions: apply r91, app-ver r91.
 
 ## r92 (2026-12-23) — فصل أجيال الساجا في لوحة الفيوزات
-**Status:** HELD — NOT published (owner 20:51: no app changes until confirmed). Lives on branch r92-pending + staging. If published later, renumber (≥ r94) because r93 is already used.
+**Status:** HELD — NOT published (owner 20:51: no app changes until confirmed). Lives on branch r92-pending + staging. If published later, renumber (≥ r95) because r93/r94 are used. NOTE owner 21:14: do NOT merge Saga generations — keep every model separate until confirmed (r92's 2010–2014 range and the facelift 10A box must not ship as is).
 - Owner (20:47) — Saga in Egypt, do not mix generations: 2nd gen BLM 2010–2011 / FLX 2011–2014 (1300, MT / CVT); not sold ≈2015–2018; 3rd gen pre-facelift 2019–2020 (1300 VVT, MT / CVT); 3rd gen facelift 2021–2024 (imported, 4-speed AT replaces CVT); 2025–2026 local CKD (Ezz Elarab–El Sewedy), Premium only, 1300 + 4AT.
 - `fuse.js` r92: Saga < 2019 (incl. BLM/FLX and no year) → «جاري العمل»; 2019–2020 → `saga_in` (member photo of a 2020 car: fuse 6 Audio **15A**); 2021+ → `saga_in_fl` (official Proton Saga manual Feb 2023, facelift: fuse 6 Audio **10A**, all else identical). Only the matching generation is shown (no switch chips) + a hint line «ساجا <الجيل> — كل جيل له علبة خاصة بيه». (r89 had wrongly mapped all Saga ≥2018 to the 2020 label.)
 - Still needed: Saga engine boxes (each generation), Saga BLM/FLX interior, a facelift (2021+) cover photo to confirm fuse 6.
@@ -1593,3 +1593,11 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
 - Tested: Saga none/2009–2011/2013–2017 → WIP; 2012 → 34 items; 2018–2026 → 19 items, f6 15A; Gen-2 2007/2008/2012 & Persona 2012 → 45; Persona 2018 & Iriz → WIP; 0 page errors; apply.html inline scripts node --check OK.
 - Versions: fuse r93, apply r93 (`_fuseOpen` expects r93), index apply r93 + app-ver r93. vendor r90, admin r86.
 - Staging still shows the held r92 variant (not rebuilt from r93).
+
+## r94 (2026-12-23) — ساجا: كل موديل منفصل
+**Status:** PUBLISHED (owner 21:14: «العربية تغير شكلها بعد 2021 وتم تعديل في الفتيس قد تكون موديل اخر لذلك لا تدمج الموديلات اجعل الموديلات منفصلة حتى نتأكد ما أرسلته لك نفذه حاليا وهى الصورة»).
+- Also owner 21:11: Gen-2 and Persona production ended 2016 — there is no 2017 model (Persona BH is not in Egypt; dropped from the waiting list).
+- `fuse.js` r94 (source /home/claude/fuse/fuse_src_prod.js): Saga 2012 → engine `saga_blm_e` (interior WIP); Saga 2019–2020 → interior `saga_in` from the 2020 cover photo (fuse 6 = 15A), label «2019 – 2020»; every other Saga year (2010–2011, 2013–2018, 2021+ facelift/CKD, none) → «جاري العمل». Previously (r89–r93) 2018+ incl. facelift got the 2020 box.
+- Tested: all Saga years above, Gen-2 2007/2016 & Persona 2012 = 45 items, 0 errors.
+- Versions: fuse r94, apply r94, index apply r94 + app-ver r94. Staging still holds the held r92 variant.
+- Waiting: Saga 2nd-gen interior; 3rd-gen + facelift engine boxes; facelift (2021+) interior cover photo; confirmation for 2010–2011 / 2013–2014 engine box.
