@@ -1543,7 +1543,7 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
 - Files: `fuse.js` (r88, only the not-ready card + CSS), `apply.html` (`_fuseOpen` expects r88; line-2 build r88), `index.html` (`_REMOTE.apply` r88, app-ver r88). No new files, no rules change.
 
 ## r89 (2026-12-23) — العلبة الداخلية للساجا
-**Status:** PENDING (branch r89-pending; on staging).
+**Status:** PUBLISHED 2026-12-23 (owner said «قم بالنشر» at 19:56 Cairo without a staging test — his test members are registered on other models).
 - Owner (19:51) sent a member photo (support ticket «صندوق فيوزات ساجا 2020 flx») of the yellow label on the interior fuse-box cover, Saga 2020 (Egypt). Its 19 fuses match Proton's official Saga owner's manual (Feb 2023, driver-side box table 1–19) one by one: left column 1–10, right column 11–17, an empty slot, then 18–19. **Only difference:** fuse 6 Audio = **15A on the car label**, 10A in the manual → app uses the label (15A).
 - `fuse.js` r89: new box `saga_in` (own drawing, 2 columns), 5A mini colour (#c9a06a) + legend; CARS.saga = Saga **2018 → now** (Egypt imports since 2018 per paultan; owner to confirm 2018–2019) with `engine:null` → the engine tab shows «جاري العمل على علبة فيوزات الموتور» inside the stage; default tab = interior when no engine box; list/legend hidden when no box; Saga < 2018 → full «جاري العمل» card. Removed the source sentence (manual/StartMyCar) from the in-app note (owner removed the same idea from the post).
 - `apply.html` `_fuseOpen` expects r89; line-2 build r89; `index.html` `_REMOTE.apply` r89, app-ver r89. No new files, no rules change.
