@@ -1,4 +1,4 @@
-// PE-LAZY:fuse build r87 · لوحة الفيوزات (بوابة الأعضاء — للمشتركين)
+// PE-LAZY:fuse build r88 · لوحة الفيوزات (بوابة الأعضاء — للمشتركين)
 // المصدر: كتيب المالك العربي (مصر) — صور من المالك — ومطابق لموقع StartMyCar لنفس العلبة. الرسم مرسوم من جديد (ليس صوراً منقولة).
 (function(){
 'use strict';
@@ -78,7 +78,10 @@ var CSS = '.pf{direction:rtl;font-family:Cairo,sans-serif;color:#eee}.pf *{box-s
  + '.pf-li .b{min-width:46px;text-align:center;font-weight:900;border-radius:7px;padding:3px 0;color:#fff;font-size:12.5px;font-family:Roboto,Arial,sans-serif}.pf-li .x{flex:1;font-size:13.5px;line-height:1.5}.pf-li .x small{display:block;color:rgba(255,255,255,.5);direction:ltr;text-align:right}'
  + '.pf-li .no{min-width:30px;color:#E2C472;font-weight:900;font-family:Roboto,Arial,sans-serif}'
  + '.pf-note{color:rgba(255,255,255,.6);font-size:12px;margin-top:12px;line-height:1.8;background:rgba(229,115,115,.07);border:1px solid rgba(229,115,115,.25);border-radius:12px;padding:10px 12px}'
- + '.pf-soon{text-align:center;padding:26px 16px;background:#111114;border:1px dashed rgba(201,168,76,.35);border-radius:16px;line-height:1.9;color:rgba(255,255,255,.75)}';
+ + '.pf-soon{text-align:center;padding:28px 18px;background:linear-gradient(160deg,rgba(201,168,76,.10),rgba(201,168,76,.02));border:1px solid rgba(201,168,76,.35);border-radius:18px;line-height:1.9;color:rgba(255,255,255,.8)}'
+ + '.pf-gear{font-size:46px;display:inline-block;animation:pfSpin 4s linear infinite;margin-bottom:6px}@keyframes pfSpin{to{transform:rotate(360deg)}}'
+ + '.pf-wip{display:block;color:#E2C472;font-size:17px;margin-bottom:8px}.pf-wt{font-size:13.5px}'
+ + '.pf-help{margin-top:14px;font-size:12.5px;color:rgba(255,255,255,.65);background:rgba(0,0,0,.25);border-radius:12px;padding:10px 12px}';
 function ensureCss(){ if (document.getElementById('pf-css')) return; var s = document.createElement('style'); s.id = 'pf-css'; s.textContent = CSS; document.head.appendChild(s); }
 function carKey(m){ var s = String(m && m.model || '').toLowerCase(); if (/gen.?2/.test(s)) return 'gen2'; if (/persona/.test(s)) return 'persona'; if (/saga/.test(s)) return 'saga'; return ''; }
 
@@ -87,7 +90,10 @@ function mount(root, member){
   var key = carKey(member), year = parseInt(member && member.year, 10) || 0, car = CARS[key];
   var head = '<div class="pf-car"><div class="ic">🔌</div><div><b>لوحة الفيوزات لسيارتك</b><small>' + esc(member && member.model || '') + (year ? ' · ' + year : '') + '</small></div></div>';
   if (key === 'persona' && year >= 2017) car = null;
-  if (!car) { root.innerHTML = '<div class="pf">' + head + '<div class="pf-soon">🛠️ لوحة فيوزات <b>' + esc(member && member.model || 'سيارتك') + (year ? ' ' + year : '') + '</b> قيد التجهيز.<br>نجمع البيانات من كتيب المالك ومن صور الأعضاء، وهتظهر هنا أول ما تكتمل.<br><small>عندك صورة لغطاء علبة الفيوزات من جوه أو صفحة الفيوزات من الكتيب؟ ابعتها من «الدعم» وهتساعد كل أصحاب نفس الموديل.</small></div></div>'; return; }
+  if (!car) { var nm = esc(member && member.model || 'سيارتك') + (year ? ' ' + year : '');
+    root.innerHTML = '<div class="pf">' + head + '<div class="pf-soon"><div class="pf-gear">⚙️</div><b class="pf-wip">جاري العمل على لوحة فيوزات ' + nm + '</b>'
+      + '<div class="pf-wt">فريق Proton Egypt بيجهّزها دلوقتي بنفس دقة لوحات Gen-2 وبرسونا، وهتظهر هنا تلقائياً أول ما تكتمل — من غير ما تعمل أي حاجة 💛</div>'
+      + '<div class="pf-help">📸 عندك صورة واضحة لغطاء علبة الفيوزات من جوه؟ ابعتها من «💬 الدعم» وهتسرّع الشغل لكل أصحاب نفس الموديل.</div></div></div>'; return; }
   var st = { ver: null, box: 'engine', en: false, q: '', cur: null };
   var vs = car.vers; st.ver = vs[vs.length - 1];
   if (key === 'gen2') st.ver = (year && year <= 2008) ? vs[0] : vs[1];
@@ -197,5 +203,5 @@ function mount(root, member){
   if (!window.__pfRs) { window.__pfRs = 1; window.addEventListener('resize', function(){ var c = root.querySelector('.it.on'); if (c) { var id = c.getAttribute('data-id'); st.cur = null; pick(id); } }); }
 }
 window.PEFuse = { mount: mount, _data: DATA };
-window.__peLazy_fuse = 'r87';
+window.__peLazy_fuse = 'r88';
 })();
