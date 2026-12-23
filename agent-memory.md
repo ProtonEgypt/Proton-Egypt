@@ -1418,7 +1418,7 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
 - Note to owner: anyone who agreed to version 2 between 23:14 and the r80 deploy agreed to the old text → if the admin counter shows >0 after deploy, press «نشر نسخة جديدة» once more (version 3).
 
 ## r80b (2026-12-23) — خفض قراءات لوحة التحكم + توزيع القراءات حسب المجموعة
-**Status:** PENDING on branch r80b-pending — waiting for owner «نشر». No rules change; admin-only.
+**Status:** PUBLISHED 2026-12-23 (owner said «نشر» at 04:54 Cairo; main fast-forwarded to r80b-pending). No rules change; admin-only.
 - Owner (04:49, screenshot): admin reads counter 10,901 «هذا الجهاز» (21.8% of 50K) — «العداد يزيد زيادة سريعة».
 - Found: every `loadAll` (quick or full — triggered by new request notifications, every approve/reset action, page reloads) calls `updateStats` → `_refreshSubsBadge` which read **all payment_proofs ever** (grows forever) just to show the pending badge, and `_loadReportsMeta` which re-read banned_phones + reports + ban_appeals in full every time.
 - Fix: `_refreshSubsBadge` → one aggregation count (`window._fsCount('payment_proofs', status==pending)`); the subscriptions page still loads the full list itself when opened. `_loadReportsMeta(force)` → at most once per 10 min (`window._rptMetaAt`); opening «البلاغات» (admin-reports.js) calls it with `true`.
