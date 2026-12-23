@@ -1,4 +1,4 @@
-/* PE-LAZY:store build r80b — قسم «متجر قطع الغيار» + المستندات المسلسلة في لوحة التحكم، يُحمَّل عند أول استخدام (r74) */
+/* PE-LAZY:store build r81 — قسم «متجر قطع الغيار» + المستندات المسلسلة في لوحة التحكم، يُحمَّل عند أول استخدام (r74) */
 (function(){
 'use strict';
 // ربط بدوال الوحدة الرئيسية (تُعرَّف في admin.html عبر window.__peM)
@@ -868,7 +868,7 @@ window._stRenderItems = function(){
   const iflt = window._stItemFlt || 'all';
   const fb = document.getElementById('st-item-flt');
   if (fb) { const nl = (window._stItems || []).filter(function(i){ return _stStockState(i) === 'low'; }).length, no = (window._stItems || []).filter(function(i){ return _stStockState(i) === 'out'; }).length;
-    fb.innerHTML = [['all','الكل'],['low','⚠️ منخفض ' + nl],['out','⛔ نفد ' + no]].map(function(x){ return '<button class="' + (x[0] === iflt ? 'on' : '') + '" onclick="window._stSetItemFlt(\'' + x[0] + '\')">' + x[1] + '</button>'; }).join('') + '<button onclick="window._stPrintStock()">🧾 جرد المخزون</button>'; }
+    fb.innerHTML = [['all','الكل'],['low','⚠️ منخفض ' + nl],['out','⛔ نفد ' + no]].map(function(x){ return '<button class="' + (x[0] === iflt ? 'on' : '') + '" onclick="window._stSetItemFlt(\'' + x[0] + '\')">' + x[1] + '</button>'; }).join('') + '<button onclick="window._stPrintStock()">🧾 جرد المخزون</button>' + (window._currentRole === 'admin' ? '<button onclick="window._stImport()">📥 استيراد من ملف</button>' : ''); }
   const list = (window._stItems || []).filter(function(i){ return (iflt === 'all' || _stStockState(i) === iflt) && (!q || window._fNorm(String(i.name) + ' ' + String(i.partNo || '') + ' ' + String(i.loc || '')).indexOf(q) >= 0); })
     .sort(function(a, b){ return String(a.name).localeCompare(String(b.name), 'ar'); });
   const cnt = document.getElementById('st-items-count');
@@ -1379,4 +1379,125 @@ window._stPrintStock = async function(){
   };
 })();
 
-window.__peLazy_store = 'r80b';
+// r81: استيراد المنتجات جماعياً من ملف (CSV أو Excel) — نفس أعمدة ورقة «بيانات المتجر» في دليل قطع الغيار
+// الأعمدة تُعرف من صف العناوين: اسم المنتج · النوع (أصلي / After Market) · رقم القطعة · القسم · الموديلات · الوصف · ملاحظة · السعر · الكمية · ظاهر للأعضاء
+// منتج موجود بنفس الاسم ورقم القطعة → يُحدَّث (السعر والكمية فقط لو مكتوبة)، وغير الموجود → يُضاف. بدون سعر → يُضاف مخفياً.
+function _stCsvParse(t){
+  t = String(t || '').replace(/^\uFEFF/, '');
+  const first = t.split(/\r?\n/, 1)[0] || '';
+  const sep = (first.split(';').length > first.split(',').length) ? ';' : ((first.split('\t').length > first.split(',').length) ? '\t' : ',');
+  const rows = []; let row = [], cur = '', q = false;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (q) { if (c === '"') { if (t[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c; continue; }
+    if (c === '"') { q = true; continue; }
+    if (c === sep) { row.push(cur); cur = ''; continue; }
+    if (c === '\n' || c === '\r') { if (c === '\r' && t[i + 1] === '\n') i++; row.push(cur); rows.push(row); row = []; cur = ''; continue; }
+    cur += c;
+  }
+  if (cur !== '' || row.length) { row.push(cur); rows.push(row); }
+  return rows;
+}
+function _stLoadXlsxLib(){
+  if (window.XLSX) return Promise.resolve(window.XLSX);
+  return new Promise(function(res, rej){
+    const s = document.createElement('script');
+    s.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+    s.onload = function(){ window.XLSX ? res(window.XLSX) : rej(new Error('xlsx')); };
+    s.onerror = function(){ rej(new Error('تعذّر تحميل قارئ ملفات Excel — احفظ الملف بصيغة CSV وجرّب مرة أخرى')); };
+    document.head.appendChild(s);
+  });
+}
+function _stImpNum(v){ const s = String(v == null ? '' : v).replace(/[٠-٩]/g, function(d){ return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); }).replace(/[^\d.]/g, ''); return s === '' ? null : Number(s); }
+function _stImpKey(name, part){ return (window._fNorm ? window._fNorm(String(name || '')) : String(name || '').trim()) + '|' + String(part || '').replace(/\s+/g, '').toUpperCase(); }
+function _stImpRows(rows){
+  let h = -1;
+  for (let i = 0; i < Math.min(rows.length, 10); i++) { const r = (rows[i] || []).map(function(x){ return String(x || ''); }); if (r.some(function(x){ return x.indexOf('اسم المنتج') >= 0; }) && r.some(function(x){ return x.indexOf('رقم القطعة') >= 0; })) { h = i; break; } }
+  if (h < 0) throw new Error('لم أجد صف العناوين — يجب أن يحتوي الملف على عمودي «اسم المنتج» و«رقم القطعة»');
+  const H = rows[h].map(function(x){ return String(x || '').trim(); });
+  const col = function(k){ for (let i = 0; i < H.length; i++) if (H[i].indexOf(k) >= 0) return i; return -1; };
+  const C = { name: col('اسم المنتج'), type: col('النوع'), part: col('رقم القطعة'), cat: col('القسم'), models: col('الموديلات'), desc: col('الوصف'), note: col('ملاحظة'), price: col('السعر'), qty: col('الكمية'), show: col('ظاهر') };
+  const g = function(r, k){ return C[k] < 0 ? '' : String(r[C[k]] == null ? '' : r[C[k]]).trim(); };
+  const out = [];
+  for (let i = h + 1; i < rows.length; i++) {
+    const r = rows[i] || [], name = g(r, 'name').slice(0, 100);
+    if (name.length < 2) continue;
+    const mt = g(r, 'models'), models = [];
+    _ST_MODELS.forEach(function(m){ const s = m.replace('Proton ', '').toLowerCase(); if (mt.toLowerCase().indexOf(s) >= 0 || (s === 'persona' && mt.indexOf('برسونا') >= 0) || (s === 'gen-2' && /gen\s*-?\s*2|جين/i.test(mt))) models.push(m); });
+    const cat = g(r, 'cat'), price = _stImpNum(g(r, 'price')), qtyS = g(r, 'qty'), qty = _stImpNum(qtyS), show = g(r, 'show');
+    const desc = [g(r, 'type') ? 'النوع: ' + g(r, 'type') : '', g(r, 'desc'), g(r, 'note')].filter(Boolean).join('\n').slice(0, 1000);
+    out.push({ line: i + 1, name: name, partNo: g(r, 'part').slice(0, 40), cat: _ST_CATS.indexOf(cat) >= 0 ? cat : 'أخرى', models: models, desc: desc,
+      quality: g(r, 'type').slice(0, 20), price: price > 0 ? price : null, stock: qtyS === '' || qty === null ? null : Math.max(0, Math.floor(qty)),
+      show: show === '' ? null : /^(نعم|yes|true|1|✓|ظاهر)$/i.test(show) });
+  }
+  return out;
+}
+window._stImport = function(){
+  if (window._currentRole !== 'admin' || !window._adminSecure) { showToast('⛔ للأدمن فقط (دخول آمن)','error'); return; }
+  const inp = document.createElement('input');
+  inp.type = 'file'; inp.accept = '.csv,.xlsx,.xls,text/csv';
+  inp.onchange = function(){ const f = inp.files && inp.files[0]; if (f) window._stImportRun(f); };
+  inp.click();
+};
+window._stImportRun = async function(file){
+  if (window._currentRole !== 'admin' || !window._adminSecure) { showToast('⛔ للأدمن فقط (دخول آمن)','error'); return; }
+  if (file.size > 3 * 1024 * 1024) { showToast('الملف كبير جداً (الحد 3 ميجا)','error'); return; }
+  let rows;
+  showLoading(true);
+  try {
+    if (/\.xlsx?$/i.test(file.name)) {
+      const X = await _stLoadXlsxLib();
+      const wb = X.read(await file.arrayBuffer(), { type: 'array' });
+      const sn = wb.SheetNames.indexOf('بيانات المتجر') >= 0 ? 'بيانات المتجر' : wb.SheetNames[0];
+      rows = X.utils.sheet_to_json(wb.Sheets[sn], { header: 1, raw: false, defval: '' });
+    } else rows = _stCsvParse(await file.text());
+    rows = _stImpRows(rows);
+  } catch(e) { showLoading(false); showToast('تعذّر قراءة الملف: ' + e.message, 'error'); return; }
+  showLoading(false);
+  if (!rows.length) { showToast('لا توجد منتجات في الملف','error'); return; }
+  if (rows.length > 500) { showToast('الحد الأقصى 500 منتج في المرة الواحدة','error'); return; }
+  if (!window._stItems) await window._stLoadItems();
+  const map = {}; (window._stItems || []).forEach(function(it){ map[_stImpKey(it.name, it.partNo)] = it; });
+  const seen = {}; let nNew = 0, nUpd = 0, nVis = 0, nNoPrice = 0, nDup = 0;
+  const plan = [];
+  rows.forEach(function(r){
+    const k = _stImpKey(r.name, r.partNo);
+    if (seen[k]) { nDup++; return; } seen[k] = 1;
+    const old = map[k] || null;
+    const price = r.price !== null ? r.price : (old ? Number(old.price) || 0 : 0);
+    const vis = price > 0 && (r.show !== null ? r.show : (old ? !!old.active : false));
+    if (old) nUpd++; else nNew++;
+    if (vis) nVis++; if (!(price > 0)) nNoPrice++;
+    plan.push({ r: r, old: old, price: price, vis: vis });
+  });
+  const msg = 'الملف: ' + file.name + '\n\n• منتجات جديدة: ' + nNew + '\n• منتجات موجودة ستُحدَّث: ' + nUpd
+    + '\n• ستظهر للأعضاء: ' + nVis + '\n• بدون سعر (تُضاف مخفية): ' + nNoPrice + (nDup ? '\n• صفوف مكررة تم تجاهلها: ' + nDup : '')
+    + '\n\nالمنتج الموجود يُعرف بنفس الاسم ورقم القطعة. الكمية والسعر يتغيران فقط إذا كانا مكتوبين في الملف.';
+  if (!(await window._peConfirm(msg, { title: '📥 استيراد المنتجات', ok: 'استيراد' }))) return;
+  showLoading(true);
+  let ok = 0, fail = 0;
+  for (let i = 0; i < plan.length; i++) {
+    const p = plan[i], r = p.r, old = p.old;
+    try {
+      if (old) {
+        const d = { name: r.name, partNo: r.partNo, cat: r.cat, models: r.models, desc: r.desc, quality: r.quality, price: p.price, active: p.vis, updatedAt: new Date() };
+        if (r.stock !== null) d.stock = r.stock;
+        if (!(Number(old.oldPrice) > p.price)) d.oldPrice = 0;
+        await _fsPatch('store_items', old.id, d);
+        if (r.stock !== null && (parseInt(old.stock) || 0) !== r.stock) await _stMove(old.id, r.name, r.stock - (parseInt(old.stock) || 0), r.stock, 'adjust', 'استيراد من ملف');
+      } else {
+        const id = 'it' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+        const st = r.stock !== null ? r.stock : 0;
+        await _fsSet('store_items', id, { name: r.name, partNo: r.partNo, cat: r.cat, models: r.models, price: p.price, oldPrice: 0, stock: st, minStock: null, loc: '', desc: r.desc, quality: r.quality, active: p.vis, thumb: '', hasImg: false, updatedAt: new Date() });
+        await _stMove(id, r.name, st, st, 'opening', 'استيراد من ملف');
+      }
+      ok++;
+    } catch(e) { fail++; console.warn('[store import] line', r.line, e); }
+  }
+  try { await logActivity('استيراد منتجات متجر', file.name, 'جديد ' + nNew + ' · تحديث ' + nUpd + ' · فشل ' + fail); } catch(_l) {}
+  showLoading(false);
+  showToast(fail ? ('⚠️ تم ' + ok + ' وفشل ' + fail + ' — راجع الاتصال وأعد الاستيراد (لن يتكرر الموجود)') : ('✅ تم استيراد ' + ok + ' منتج'), fail ? 'error' : 'success');
+  await window._stLoadItems();
+};
+
+window.__peLazy_store = 'r81';

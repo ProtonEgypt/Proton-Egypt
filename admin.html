@@ -4106,7 +4106,7 @@ const _stMoney = function(n){ n = Number(n) || 0; return (n < 0 ? '− ' : '') +
 window.__peM = Object.assign(window.__peM || {}, { _IMG_MAX_IN: _IMG_MAX_IN, _aFit: _aFit, _bumpCounter: _bumpCounter, _fsCreate: _fsCreate, _fsDelete: _fsDelete, _fsGetCollection: _fsGetCollection, _fsGetDocRaw: _fsGetDocRaw, _fsPatch: _fsPatch, _fsSet: _fsSet, _stMoney: _stMoney, esc: esc, jsq: jsq, logActivity: logActivity });
 (function(){
   const lz = function(n){ const f = function(){ const a = arguments, t = this; return window._peLazy('store').then(function(){ const g = window[n]; if (typeof g === 'function' && !g.__peStub) return g.apply(t, a); }).catch(function(e){ console.warn('[store lazy]', n, e); }); }; f.__peStub = true; return f; };
-  ["_stBadge", "_stCancel", "_stCnOpen", "_stCnSave", "_stConfirm", "_stCouriers", "_stDelSel", "_stDeleteItem", "_stDoc", "_stEdit", "_stFillStoreInfo", "_stInspCalc", "_stInspCond", "_stInspContacted", "_stInspOpen", "_stInspRead", "_stInspSave", "_stInspWa", "_stInv", "_stLedger", "_stLoadItems", "_stLoadOrders", "_stLoadStoreInfo", "_stMarkRefunded", "_stOnNotif", "_stPayMissing", "_stPct", "_stPick", "_stPickImg", "_stPrintStock", "_stRefreshBadge", "_stRefused", "_stRenderItems", "_stRenderOrders", "_stRepCompute", "_stRepCsv", "_stRepDoc", "_stRepRange", "_stRepRender", "_stReturnBack", "_stReturnDecide", "_stReturnReceived", "_stSaveItem", "_stSaveOpen", "_stSaveStoreInfo", "_stSaveToggle", "_stSelAll", "_stSelMode", "_stSelOne", "_stSerial", "_stSetFilter", "_stSetItemFlt", "_stSetStatus", "_stShipCo", "_stShipOpen", "_stShipSave", "_stShowTab", "_invHtml", "_invOpen", "_invSave", "_pickHtml", "_repHtml", "_retCalc", "_retDocHtml", "_retLines", "_retShipNote", "_stockHtml"].forEach(function(n){ if (!window[n]) window[n] = lz(n); });
+  ["_stBadge", "_stCancel", "_stCnOpen", "_stCnSave", "_stConfirm", "_stCouriers", "_stDelSel", "_stDeleteItem", "_stDoc", "_stEdit", "_stImport", "_stImportRun", "_stFillStoreInfo", "_stInspCalc", "_stInspCond", "_stInspContacted", "_stInspOpen", "_stInspRead", "_stInspSave", "_stInspWa", "_stInv", "_stLedger", "_stLoadItems", "_stLoadOrders", "_stLoadStoreInfo", "_stMarkRefunded", "_stOnNotif", "_stPayMissing", "_stPct", "_stPick", "_stPickImg", "_stPrintStock", "_stRefreshBadge", "_stRefused", "_stRenderItems", "_stRenderOrders", "_stRepCompute", "_stRepCsv", "_stRepDoc", "_stRepRange", "_stRepRender", "_stReturnBack", "_stReturnDecide", "_stReturnReceived", "_stSaveItem", "_stSaveOpen", "_stSaveStoreInfo", "_stSaveToggle", "_stSelAll", "_stSelMode", "_stSelOne", "_stSerial", "_stSetFilter", "_stSetItemFlt", "_stSetStatus", "_stShipCo", "_stShipOpen", "_stShipSave", "_stShowTab", "_invHtml", "_invOpen", "_invSave", "_pickHtml", "_repHtml", "_retCalc", "_retDocHtml", "_retLines", "_retShipNote", "_stockHtml"].forEach(function(n){ if (!window[n]) window[n] = lz(n); });
   const ls = async function(){
     try { await window._peLazy('store'); }
     catch(e) {
@@ -4124,7 +4124,7 @@ window._peLazy = function(name){
   window.__peLz = window.__peLz || {};
   if (window['__peLazy_' + name]) return Promise.resolve();
   if (window.__peLz[name]) return window.__peLz[name];
-  const VER = 'r80b';
+  const VER = 'r81';
   const base = (function(){
     try { if (window.parent && window.parent !== window) { const h = window.parent.location.href; if (/^https?:/.test(h)) return h.split('#')[0].split('?')[0].replace(/[^\/]*$/, ''); } } catch(e) {}
     const h = location.href; return /^https?:/.test(h) ? h.split('#')[0].split('?')[0].replace(/[^\/]*$/, '') : 'https://protonegypt.github.io/Proton-Egypt/';
@@ -6243,7 +6243,7 @@ textarea.pl-pay{min-height:90px}
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r80b · 2026-12-23</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r81 · 2026-12-23</div>
         </div>
 
         <div class="dv-sec">
