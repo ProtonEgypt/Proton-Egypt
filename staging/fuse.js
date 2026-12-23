@@ -1,4 +1,4 @@
-// PE-LAZY:fuse build r92 · لوحة الفيوزات (بوابة الأعضاء — للمشتركين)
+// PE-LAZY:fuse build r94 · لوحة الفيوزات (بوابة الأعضاء — للمشتركين)
 // المصدر: كتيب المالك العربي (مصر) — صور من المالك — ومطابق لموقع StartMyCar لنفس العلبة. الرسم مرسوم من جديد (ليس صوراً منقولة).
 (function(){
 'use strict';
@@ -9,10 +9,9 @@ var CARS = {
   gen2: { name:'Proton Gen-2', vers:[
     { key:'v1', label:'2006 – أول 2008', en:'2006 – early 2008', engine:'gen2_e1', inside:'gen2_in' },
     { key:'v2', label:'2009 – 2016', en:'2009 – 2016', engine:'gen2_e2', inside:'gen2_in' } ] },
-  // ساجا في مصر: الجيل الثاني BLM/FLX 2010–2014 (لسه)، توقف 2015–2018، الجيل الثالث 2019–2020، الفيس ليفت 2021–2024، التجميع المحلي 2025+
-  saga: { name:'Proton Saga', vers:[ { key:'blm', label:'الجيل الثاني BLM / FLX 2010 – 2014', en:'2nd gen BLM / FLX 2010 – 2014', engine:'saga_blm_e', inside:null },
-    { key:'s3', label:'الجيل الثالث 2019 – 2020', en:'3rd gen 2019 – 2020', engine:null, inside:'saga_in' },
-    { key:'s3f', label:'الفيس ليفت 2021 وأحدث', en:'Facelift 2021+', engine:null, inside:'saga_in_fl' } ] },
+  // ساجا (إنتاج r94) — كل موديل منفصل: 2012 = علبة الموتور (صورة ساجا 2012)، 2019–2020 = العلبة الداخلية (صورة ساجا 2020)، الفيس ليفت 2021+ وأي سنة تانية = «جاري العمل»
+  saga: { name:'Proton Saga', vers:[ { key:'s2', label:'ساجا 2012', en:'Saga 2012', engine:'saga_blm_e', inside:null },
+    { key:'s3', label:'2019 – 2020', en:'2019 – 2020', engine:null, inside:'saga_in' } ] },
   persona: { name:'Proton Persona', vers:[ { key:'v2', label:'2008 – 2016', en:'2008 – 2016', engine:'gen2_e2', inside:'gen2_in' } ] }
 };
 var IC = {
@@ -96,9 +95,8 @@ function mount(root, member){
   var key = carKey(member), year = parseInt(member && member.year, 10) || 0, car = CARS[key];
   var head = '<div class="pf-car"><div class="ic">🔌</div><div><b>لوحة الفيوزات لسيارتك</b><small>' + esc(member && member.model || '') + (year ? ' · ' + year : '') + '</small></div></div>';
   if (key === 'persona' && year >= 2017) car = null;
-  // ساجا: 2010–2014 = الجيل الثاني BLM/FLX (علبة الموتور — متأكدة من صورة ساجا 2012)، 2015–2018 لسه، 2019–2020 جيل ثالث، 2021+ فيس ليفت — ولا خلط بين الأجيال
-  if (key === 'saga' && !(year >= 2010 && year <= 2014) && !(year >= 2019)) car = null;
-  if (key === 'saga' && car) car = { name: car.name, vers: [ year <= 2014 ? car.vers[0] : (year >= 2021 ? car.vers[2] : car.vers[1]) ] };
+  if (key === 'saga' && year !== 2012 && !(year >= 2019 && year <= 2020)) car = null; // اللي لسه ماتنفذش → «جاري العمل»
+  if (key === 'saga' && car) car = { name: car.name, vers: [ year === 2012 ? car.vers[0] : car.vers[1] ] };
   if (!car) { var nm = esc(member && member.model || 'سيارتك') + (year ? ' ' + year : '');
     root.innerHTML = '<div class="pf">' + head + '<div class="pf-soon"><div class="pf-gear">⚙️</div><b class="pf-wip">جاري العمل على لوحة فيوزات ' + nm + '</b>'
       + '<div class="pf-wt">فريق Proton Egypt بيجهّزها دلوقتي بنفس دقة لوحات Gen-2 وبرسونا، وهتظهر هنا تلقائياً أول ما تكتمل — من غير ما تعمل أي حاجة 💛</div>'
@@ -114,7 +112,6 @@ function mount(root, member){
     if (vs.length > 1) h += '<div class="pf-row">' + vs.map(function(v){ return '<button class="pf-chip' + (v === st.ver ? ' on' : '') + '" data-ver="' + v.key + '">' + esc(st.en ? v.en : v.label) + '</button>'; }).join('') + '</div>'
       + '<div class="pf-hint">' + (amb ? '⚠️ موديل 2008 ممكن يكون بالعلبة الأولى أو التانية — قارن الرسم بشكل العلبة عندك واختار المطابق.' : 'الشكل مختلف بين الفترتين — لو الرسم مش مطابق للعلبة عندك جرّب الفترة التانية.') + '</div>';
     if (st.ver.warn) h += '<div class="pf-warn">⚠️ <b>تنبيه مهم:</b> علبة فيوزات الموتور دي متسجّلة مؤقتاً لموديل ساجا BLM ولسه <b>محتاجة تأكيد الموديل</b>. قارن الرسم بغطاء العلبة في عربيتك، وابعت صورة واضحة لغطاء علبة الفيوزات من جوه + موديل وسنة عربيتك لـ<b>الإدارة</b> من «💬 الدعم» للمراجعة.</div>';
-    if (key === 'saga') h += '<div class="pf-hint">🚗 ساجا ' + esc(st.en ? st.ver.en : st.ver.label) + ' — كل جيل له علبة خاصة بيه</div>';
     h += '<div class="pf-row"><button class="pf-chip' + (st.box === 'engine' ? ' on' : '') + '" data-box="engine">🔧 علبة الموتور</button><button class="pf-chip' + (st.box === 'inside' ? ' on' : '') + '" data-box="inside">🚗 العلبة الداخلية</button></div>';
     h += '<div class="pf-tools"><input type="search" placeholder="🔍 ابحث: الولاعة، الكلاكس، المروحة، ABS…" value="' + esc(st.q) + '"><button data-lang>' + (st.en ? 'ع' : 'EN') + '</button></div>';
     var loc = key === 'saga' && st.box === 'inside' ? (st.en ? 'Inside the dashboard, driver side (cover label)' : 'جوه التابلوه ناحية السواق — الجدول على الغطاء') : st.box === 'engine' ? (st.en ? 'Engine bay, next to the battery' : 'في الموتور جنب البطارية') : (st.en ? 'Under the dashboard, driver side' : 'تحت التابلوه ناحية السواق');
@@ -226,5 +223,5 @@ function mount(root, member){
   if (!window.__pfRs) { window.__pfRs = 1; window.addEventListener('resize', function(){ var c = root.querySelector('.it.on'); if (c) { var id = c.getAttribute('data-id'); st.cur = null; pick(id); } }); }
 }
 window.PEFuse = { mount: mount, _data: DATA };
-window.__peLazy_fuse = 'r92';
+window.__peLazy_fuse = 'r94';
 })();

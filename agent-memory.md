@@ -1601,3 +1601,4 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
 - Tested: all Saga years above, Gen-2 2007/2016 & Persona 2012 = 45 items, 0 errors.
 - Versions: fuse r94, apply r94, index apply r94 + app-ver r94. Staging still holds the held r92 variant.
 - Waiting: Saga 2nd-gen interior; 3rd-gen + facelift engine boxes; facelift (2021+) interior cover photo; confirmation for 2010–2011 / 2013–2014 engine box.
+- Owner 21:18: «قم بالنشر والتحديث علي التطبيق الأساسي و التجريبي» → staging rebuilt from main r94 (replaces the held r92 variant on staging). r92 stays only on branch r92-pending.
