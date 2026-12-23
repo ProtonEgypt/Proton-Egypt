@@ -654,7 +654,8 @@ window.notifNavigate = async function(notifId, data) {
     if (window._currentRole !== 'admin') { showToast('⛔ البلاغات للأدمن فقط', 'error'); return; }
     window._rptTab = type === "ban_appeal" ? "appeals" : "open";
     if (typeof window.openReportsAdmin === 'function') window.openReportsAdmin();
-  } else if (type && ['member_request','vendor_request','offer_request','member_data_change','store_order','market_ad','store_stock','payment_proof','member_deletion_request','reset_request','market_pay','support','self_reset','report','ban_appeal'].indexOf(type) === -1) {
+  } else if (type && ['member_request','vendor_request','offer_request','member_data_change','store_order','market_ad','store_stock','payment_proof','member_deletion_request','reset_request','member_reset_request','market_pay','support','self_reset','report','ban_appeal'].indexOf(type) === -1) {
+    // r81c: member_reset_request كان ناقصاً من هذه القائمة (منذ r79c) فكان طلب استعادة كلمة مرور العضو يظهر «للعلم فقط»
     showToast('ℹ️ هذا الإشعار للعلم فقط', 'info');
   } else if (type === "member_reset_request") {
     // r79b: نقرأ العضو من الخادم مباشرة (لا نعتمد على النسخة المحمّلة) — ولا نتوقف أبداً بدون خيار للأدمن
@@ -4124,7 +4125,7 @@ window._peLazy = function(name){
   window.__peLz = window.__peLz || {};
   if (window['__peLazy_' + name]) return Promise.resolve();
   if (window.__peLz[name]) return window.__peLz[name];
-  const VER = 'r81b';
+  const VER = 'r81c';
   const base = (function(){
     try { if (window.parent && window.parent !== window) { const h = window.parent.location.href; if (/^https?:/.test(h)) return h.split('#')[0].split('?')[0].replace(/[^\/]*$/, ''); } } catch(e) {}
     const h = location.href; return /^https?:/.test(h) ? h.split('#')[0].split('?')[0].replace(/[^\/]*$/, '') : 'https://protonegypt.github.io/Proton-Egypt/';
@@ -6243,7 +6244,7 @@ textarea.pl-pay{min-height:90px}
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r81b · 2026-12-23</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r81c · 2026-12-23</div>
         </div>
 
         <div class="dv-sec">

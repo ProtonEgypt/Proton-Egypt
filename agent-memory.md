@@ -1451,3 +1451,11 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
 - Fix: the whole import block moved inside the store IIFE (just before its `})();`, after `_stPrintStock`). Nothing else changed. Nothing was written by the failed attempt (it failed while reading the file, before the confirm).
 - New check used: run the REAL admin-store.js in a node `vm` sandbox with `window.__peM` stubs, then call `window._stImportRun` with the grouped CSV → confirm shows 158 new / 0 visible, 158 `store_items` writes, toast «✅ تم استيراد 158 منتج». Lesson: test lazy-file code through its real file scope, not by extracting functions.
 - Versions: admin r81b (VER + build-stamp + 5 lazy files), `_REMOTE` admin 'r81b', app-ver r81b. apply stays r81.
+
+## r81c (2026-12-23) — إشعار «طلب Reset كلمة المرور» للعضو يفتح التنفيذ من جديد
+**Status:** branch `r81c-pending` — NOT published until the owner says «نشر». No rules change. admin only.
+- Owner (08:13, screenshots): member وليد PEG-170324 sent a password reset request; tapping the notification «🔑 طلب Reset كلمة المرور» only showed «ℹ️ هذا الإشعار للعلم فقط» and opened the members page.
+- Cause: in `window._openNotif` (admin.html) the r79c catch-all branch «known types list → else للعلم فقط» sits BEFORE the `member_reset_request` branch, and its list of known types did not include `member_reset_request` → that type always hit «للعلم فقط» (since r79c, 2026-12-22). Checked every other `type === …` branch in the handler: all are in the list; only this one was missing.
+- Fix: `member_reset_request` added to the list, so the r79b flow runs again (fresh read of the member → confirm «تنفيذ وإرسال» → `resetMemberPassword`).
+- Workaround until published: الأعضاء → search the member → open him → reset password button.
+- Versions: admin r81c (VER + build-stamp + 5 lazy files), `_REMOTE` admin 'r81c', app-ver r81c.
