@@ -1490,3 +1490,16 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
 - Checks: dependency scan (every moved name's callers; every free identifier bridged or global), vm run of the real file calling 11 functions with stubs (no ReferenceError), all admin.html blocks `node --check`.
 - Versions: admin r83 (VER + build-stamp + 7 lazy files incl. subs), `_REMOTE` admin 'r83', app-ver r83.
 - Staging test asked: الاشتراكات page (tabs, plans, payment proofs), «تغيير الخطة» from a member card, approve a member (uses core _subFieldsOnApprove).
+
+## r84 (2026-12-23) — المتجر في لوحة التحكم: تقسيم حسب القسم والقطعة
+**Status:** PENDING (branch r84-pending; on staging for the owner's test).
+- Owner (14:39, screenshot of the flat list of 178 items): «لماذا لم تقوم بتقسيم الأجزاء حسب النوع داخل المتجر لوحة التحكم الادمن لتسهيل الأمور».
+- `admin-store.js` `_stRenderItems` rewritten (display only — no data, rules or member-store change):
+  - New chip bar of sections (`_ST_CATS`, with counts) above the list → `window._stSetCat(c)`; `window._stCatFlt` (default 'all').
+  - List grouped by section header (`.st-cat-h`), then one card per part (key grp+ref) showing: name, original ref, option count, total stock, visible x/y, first option image. Tap → open/close (`window._stToggleGrp`, state in `window._stOpenGrp`); search auto-opens all.
+  - Options inside: badge أصلي / After Market (· مجرب), title = brand (or part number for original / «ماركة غير ثابتة»), price, stock, cost, hidden. Tap → existing editor.
+  - «＋ خيار» on each part opens the editor pre-filled (grp, ref, cat, models, vtype After Market): `_stEdit(id, pre)`; `v()` falls back to `pre` only for a new item.
+  - Items without grp are shown as single cards as before. Stock filters (الكل/منخفض/نفد), جرد, استيراد unchanged.
+- admin.html: CSS `.st-cats .st-cat-h .st-grp .st-grp-h .st-grp-add .st-grp-b .st-sub .st-vt`; stub list += `_stSetCat, _stToggleGrp`.
+- Test: real admin-store.js in Chrome with 168 rows from store_grouped.csv → 82 parts in 8 sections, section filter, open/close, search, no page errors, no horizontal overflow at 390 px.
+- Versions: admin r84 (VER + build-stamp + all 7 lazy files), `_REMOTE` admin 'r84', app-ver r84.
