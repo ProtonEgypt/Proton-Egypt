@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- build r82 · pe-portal -->
+<!-- build r87 · pe-portal -->
 <html lang="ar" dir="rtl">
 <head>
 <meta name="robots" content="noindex,nofollow">
@@ -1239,12 +1239,48 @@ window.switchMemberDash = function(sectionId, btn) {
   if (sectionId === 'mdash-store') { var _sd = document.getElementById('mdash-store-dot'); if (_sd) _sd.style.display = 'none'; window._mstLoad && window._mstLoad().then(function(){ if (window._mstPendingOrders) { window._mstPendingOrders = false; window._mstView('orders'); } }); }
   if (sectionId === 'mdash-market') { window._mktLoad && window._mktLoad(false); }
   if (sectionId === 'mdash-fun') { try { window._funOpen && window._funOpen(); } catch(_fo) {} }
+  if (sectionId === 'mdash-fuse') { try { window._fuseOpen && window._fuseOpen(); } catch(_fz) {} }
   if (sectionId === 'mdash-comm') { try { window.PEComm && window.PEComm.mount(document.getElementById('mcomm-root'), window._mCommApi); } catch(_cm) {} }
   if (sectionId === 'mdash-orderstatus') {
     document.getElementById('mdash-os-input').value = '';
     document.getElementById('mdash-os-result').style.display = 'none';
     document.getElementById('mdash-os-error').classList.remove('show');
   }
+};
+
+// r87: لوحة الفيوزات — ملف منفصل fuse.js يُحمَّل عند فتح القسم فقط (للمشتركين)
+window._fuseOpen = function(){
+  var R = document.getElementById('fuse-root'); if (!R) return;
+  var m = window._memberSession || null;
+  if (!m) { R.innerHTML = '<div class="card-box" style="text-align:center">سجّل الدخول أولاً</div>'; return; }
+  if (window._memberSubExpired && window._memberSubExpired()) {
+    R.innerHTML = '<div class="card-box" style="text-align:center;line-height:1.9"><div style="font-size:34px">🔒</div><b style="color:#E2C472">لوحة الفيوزات للمشتركين فقط</b><div style="font-size:13px;color:var(--text-muted);margin:6px 0 12px">' + ((window._memberSubBlockMsg && window._memberSubBlockMsg()) || '') + '</div>'
+      + '<button class="inquiry-btn" onclick="window.switchMemberDash(\'mdash-settings\',document.getElementById(\'mdash-tab-settings-btn\'))">⚙️ الذهاب للإعدادات</button></div>';
+    return;
+  }
+  if (window.PEFuse && window.__peLazy_fuse === 'r87') { window.PEFuse.mount(R, m); return; }
+  R.innerHTML = '<div class="card-box" style="text-align:center;color:var(--text-muted)">⏳ جارٍ تحميل لوحة الفيوزات…</div>';
+  var base = (function(){
+    try { if (window.parent && window.parent !== window) { var h = window.parent.location.href; if (/^https?:/.test(h)) return h.split('#')[0].split('?')[0].replace(/[^\/]*$/, ''); } } catch(e) {}
+    var h2 = location.href; return /^https?:/.test(h2) ? h2.split('#')[0].split('?')[0].replace(/[^\/]*$/, '') : 'https://protonegypt.github.io/Proton-Egypt/staging/';
+  })();
+  if (!window.__pfLoad) window.__pfLoad = (async function(){
+    var last = null;
+    for (var i = 0, modes = ['no-cache', 'reload']; i < modes.length; i++) {
+      try {
+        var r = await fetch(base + 'fuse.js?v=r87', { cache: modes[i], credentials: 'same-origin' });
+        if (!r.ok) { last = new Error('HTTP ' + r.status); continue; }
+        var t = await r.text();
+        if (t.indexOf('PE-LAZY:fuse build r87 ') < 0) { last = new Error('نسخة قديمة'); continue; }
+        var sc = document.createElement('script'); sc.textContent = t + '\n//# sourceURL=fuse.js'; document.head.appendChild(sc);
+        if (window.__peLazy_fuse !== 'r87') throw new Error('تعذّر التشغيل');
+        return;
+      } catch(e) { last = e; }
+    }
+    throw last || new Error('FETCH');
+  })();
+  window.__pfLoad.then(function(){ var R2 = document.getElementById('fuse-root'); if (R2 && window.PEFuse) window.PEFuse.mount(R2, window._memberSession || m); })
+    .catch(function(e){ window.__pfLoad = null; var R3 = document.getElementById('fuse-root'); if (R3) R3.innerHTML = '<div class="card-box" style="text-align:center">⚠️ تعذّر تحميل لوحة الفيوزات (' + String(e && e.message || '').slice(0, 40) + ') — تحقق من الاتصال ثم افتح القسم مرة أخرى</div>'; });
 };
 
 // r40: صور أصناف العرض — تُجلب عند الضغط فقط (مرة لكل عرض)
@@ -2657,9 +2693,12 @@ window._peFit = function(src, sides, max){
       <button class="tab-btn" id="mdash-tab-store-btn" style="display:none" onclick="window.switchMemberDash('mdash-store',this)"><span class="tb-ic">🛒</span><span class="tb-tx">المتجر</span><span class="tb-dot" id="mdash-store-dot"></span></button>
       <button class="tab-btn" id="mdash-tab-market-btn" style="display:none" onclick="window.switchMemberDash('mdash-market',this)"><span class="tb-ic">🚗</span><span class="tb-tx">السوق</span></button>
       <button class="tab-btn" id="mdash-tab-fun-btn" style="display:none" onclick="window.switchMemberDash('mdash-fun',this)"><span class="tb-ic">🎉</span><span class="tb-tx">الترفيه</span><span class="tb-dot" id="mdash-fun-dot"></span></button>
+      <button class="tab-btn" id="mdash-tab-fuse-btn" onclick="window.switchMemberDash('mdash-fuse',this)"><span class="tb-ic">🔌</span><span class="tb-tx">الفيوزات</span></button>
       <button class="tab-btn" id="mdash-tab-comm-btn" onclick="window.switchMemberDash('mdash-comm',this)"><span class="tb-ic">💬</span><span class="tb-tx">الدعم</span><span class="tb-dot" id="mdash-comm-dot"></span></button>
       <button class="tab-btn tab-span-2" id="mdash-tab-settings-btn" onclick="window.switchMemberDash('mdash-settings',this)"><span class="tb-ic">⚙️</span><span class="tb-tx">الإعدادات</span><span class="tb-dot" id="mdash-settings-dot"></span></button>
     </div>
+    <!-- r87: لوحة الفيوزات (للمشتركين) -->
+    <div id="mdash-fuse" class="mdash-section" style="display:none"><div id="fuse-root"></div></div>
     <!-- r77: الدعم والرسائل -->
     <div id="mdash-comm" class="mdash-section" style="display:none"><div id="mcomm-root"></div></div>
     <!-- العروض -->
