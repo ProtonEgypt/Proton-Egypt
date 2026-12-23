@@ -1,4 +1,4 @@
-/* PE-LAZY:store build r83 — قسم «متجر قطع الغيار» + المستندات المسلسلة في لوحة التحكم، يُحمَّل عند أول استخدام (r74) */
+/* PE-LAZY:store build r84 — قسم «متجر قطع الغيار» + المستندات المسلسلة في لوحة التحكم، يُحمَّل عند أول استخدام (r74) */
 (function(){
 'use strict';
 // ربط بدوال الوحدة الرئيسية (تُعرَّف في admin.html عبر window.__peM)
@@ -873,21 +873,56 @@ window._stRenderItems = function(){
     .sort(function(a, b){ return String(a.grp || a.name).localeCompare(String(b.grp || b.name), 'ar') || ((/أصلي/.test(b.vtype || '')) - (/أصلي/.test(a.vtype || ''))) || String(a.name).localeCompare(String(b.name), 'ar'); }); // r81: الخيارات متجاورة تحت صنفها
   const cnt = document.getElementById('st-items-count');
   if (cnt) cnt.textContent = (window._stItems || []).length + ' منتج · ' + (window._stItems || []).filter(function(i){ return i.active; }).length + ' ظاهر';
-  if (!list.length) { L.innerHTML = '<div class="st-empty">' + ((window._stItems || []).length ? 'لا توجد نتائج' : 'لا توجد منتجات — اضغط «➕ منتج جديد»') + '</div>'; return; }
-  L.innerHTML = list.map(function(i){
+  if (!list.length) { L.innerHTML = _stCatChips(null) + '<div class="st-empty">' + ((window._stItems || []).length ? 'لا توجد نتائج' : 'لا توجد منتجات — اضغط «➕ منتج جديد»') + '</div>'; return; }
+  // r84: تقسيم حسب القسم، ثم كل قطعة (الصنف + الرقم الأصلي) كبطاقة واحدة وتحتها خياراتها — يُفتح/يُطوى بالضغط
+  const cf = window._stCatFlt || 'all';
+  const inCat = list.filter(function(i){ return cf === 'all' || (i.cat || 'أخرى') === cf; });
+  const groups = {}, order = [];
+  inCat.forEach(function(i){ const k = i.grp ? ('g:' + i.grp + '|' + (i.ref || '')) : ('i:' + i.id); if (!groups[k]) { groups[k] = []; order.push(k); } groups[k].push(i); });
+  const open = window._stOpenGrp || (window._stOpenGrp = {});
+  const row = function(i, nested){
     const s = parseInt(i.stock) || 0;
-    return '<div class="st-item' + (i.active ? '' : ' off') + '" onclick="window._stEdit(\'' + jsq(i.id) + '\')">'
-      + (i.thumb ? '<img src="' + esc(i.thumb) + '" alt="">' : '<div class="st-noimg">🔧</div>')
-      + '<div class="st-item-b"><b>' + esc(i.name) + '</b><span>' + esc(i.cat || '') + (i.partNo ? ' · ' + esc(i.partNo) : '') + (i.grp && i.ref ? ' · الأصلي ' + esc(i.ref) : '') + '</span>'
+    const vt = /أصلي/.test(i.vtype || '') ? '<em class="st-vt o">أصلي</em>' : (i.vtype ? '<em class="st-vt a">' + esc(/مجرب/.test(i.vtype) ? 'After Market · مجرب' : 'After Market') + '</em>' : '');
+    const title = nested ? (String(i.brand || '').trim() || (/أصلي/.test(i.vtype || '') ? (i.partNo || i.ref || 'أصلي') : 'ماركة غير ثابتة')) : i.name;
+    return '<div class="st-item' + (nested ? ' st-sub' : '') + (i.active ? '' : ' off') + '" onclick="window._stEdit(\'' + jsq(i.id) + '\')">'
+      + (nested ? '' : (i.thumb ? '<img src="' + esc(i.thumb) + '" alt="">' : '<div class="st-noimg">🔧</div>'))
+      + '<div class="st-item-b"><b>' + vt + esc(title) + '</b>' + (nested ? '' : '<span>' + esc(i.cat || '') + (i.partNo ? ' · ' + esc(i.partNo) : '') + (i.grp && i.ref ? ' · الأصلي ' + esc(i.ref) : '') + '</span>')
       + '<span>' + (Number(i.oldPrice) > Number(i.price) ? '<s>' + _stMoney(i.oldPrice) + '</s> <em class="st-off">-' + Math.round((i.oldPrice - i.price) / i.oldPrice * 100) + '%</em> ' : '') + '<b style="color:#E2C472">' + _stMoney(i.price) + '</b> · ' + (s <= 0 ? '<span style="color:#e57373">⛔ نفد المخزون</span>' : (s <= _stMin(i) ? '<span style="color:#F5C26B">⚠️ المخزون ' + s + ' (منخفض)</span>' : 'المخزون ' + s)) + (i.loc ? ' · 📍 ' + esc(i.loc) : '') + (i.cost !== undefined && i.cost !== null && i.cost !== '' ? ' · تكلفة ' + _stMoney(i.cost) + (Number(i.price) > 0 ? ' (هامش ' + Math.round((Number(i.price) - Number(i.cost)) / Number(i.price) * 100) + '%)' : '') : ' · <span style="color:#e5a54b">بدون تكلفة</span>') + (i.active ? '' : ' · <span style="color:#e5a54b">مخفي</span>') + '</span></div><span class="st-chev">‹</span></div>';
+  };
+  const cats = _ST_CATS.filter(function(c){ return order.some(function(k){ return (groups[k][0].cat || 'أخرى') === c; }); });
+  order.filter(function(k){ return cats.indexOf(groups[k][0].cat || 'أخرى') < 0; }).forEach(function(k){ const c = groups[k][0].cat || 'أخرى'; if (cats.indexOf(c) < 0) cats.push(c); });
+  L.innerHTML = _stCatChips(list) + cats.map(function(c){
+    const ks = order.filter(function(k){ return (groups[k][0].cat || 'أخرى') === c; });
+    return '<div class="st-cat-h">' + esc(c) + ' <small>' + ks.length + ' قطعة</small></div>' + ks.map(function(k){
+      const g = groups[k];
+      if (k.charAt(0) === 'i') return row(g[0], false);
+      const f = g[0], th = (g.find(function(o){ return o.thumb; }) || {}).thumb;
+      const isOpen = !!q || !!open[k];
+      const st = g.reduce(function(a, o){ return a + (parseInt(o.stock) || 0); }, 0), vis = g.filter(function(o){ return o.active; }).length;
+      return '<div class="st-grp' + (isOpen ? ' on' : '') + '"><div class="st-grp-h" onclick="window._stToggleGrp(\'' + jsq(encodeURIComponent(k)) + '\')">'
+        + (th ? '<img src="' + esc(th) + '" alt="">' : '<div class="st-noimg">🔧</div>')
+        + '<div class="st-item-b"><b>' + esc(f.grp) + '</b><span>' + (f.ref ? 'الأصلي <bdi>' + esc(f.ref) + '</bdi> · ' : '') + g.length + ' خيار · المخزون ' + st + ' · ظاهر ' + vis + '/' + g.length + '</span></div>'
+        + '<button class="st-grp-add" onclick="event.stopPropagation();window._stEdit(\'\',{grp:\'' + jsq(f.grp) + '\',ref:\'' + jsq(f.ref || '') + '\',cat:\'' + jsq(f.cat || '') + '\',vtype:\'After Market\',models:' + esc(JSON.stringify(f.models || [])) + '})">＋ خيار</button>'
+        + '<span class="st-chev">' + (isOpen ? '⌄' : '‹') + '</span></div>'
+        + (isOpen ? '<div class="st-grp-b">' + g.map(function(o){ return row(o, true); }).join('') + '</div>' : '') + '</div>';
+    }).join('');
   }).join('');
 };
+// r84: شريط الأقسام + فتح/طي القطعة
+function _stCatChips(list){
+  const all = window._stItems || [], cf = window._stCatFlt || 'all';
+  const n = function(c){ return all.filter(function(i){ return (i.cat || 'أخرى') === c; }).length; };
+  return '<div class="st-flt st-cats">' + [['all', 'كل الأقسام ' + all.length]].concat(_ST_CATS.filter(function(c){ return n(c); }).map(function(c){ return [c, c + ' ' + n(c)]; }))
+    .map(function(x){ return '<button class="' + (x[0] === cf ? 'on' : '') + '" onclick="window._stSetCat(\'' + jsq(x[0]) + '\')">' + esc(x[1]) + '</button>'; }).join('') + '</div>';
+}
+window._stSetCat = function(c){ window._stCatFlt = c; window._stRenderItems(); };
+window._stToggleGrp = function(enc){ const k = decodeURIComponent(enc), o = window._stOpenGrp || (window._stOpenGrp = {}); o[k] = !o[k]; window._stRenderItems(); };
 let _stEditImg = null; // {thumb, full} عند اختيار صورة جديدة
-window._stEdit = function(id){
+window._stEdit = function(id, pre){ // r84: pre = قيم مبدئية لخيار جديد تحت نفس القطعة
   if (window._currentRole !== 'admin') { showToast('⛔ للأدمن فقط','error'); return; }
   const it = id ? (window._stItems || []).find(function(x){ return x.id === id; }) : null;
   _stEditImg = null;
-  const v = function(k, d){ return it && it[k] != null ? it[k] : d; };
+  const v = function(k, d){ return it && it[k] != null ? it[k] : (!it && pre && pre[k] != null ? pre[k] : d); };
   document.getElementById('st-ed-title').textContent = it ? '✏️ تعديل منتج' : '➕ منتج جديد';
   document.getElementById('st-ed-id').value = it ? it.id : '';
   document.getElementById('st-ed-name').value = v('name', '');
@@ -1550,4 +1585,4 @@ window._stImportRun = async function(file){
   };
 })();
 
-window.__peLazy_store = 'r83';
+window.__peLazy_store = 'r84';
