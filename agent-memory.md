@@ -1492,7 +1492,7 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
 - Staging test asked: الاشتراكات page (tabs, plans, payment proofs), «تغيير الخطة» from a member card, approve a member (uses core _subFieldsOnApprove).
 
 ## r84 (2026-12-23) — المتجر في لوحة التحكم: تقسيم حسب القسم والقطعة
-**Status:** PENDING (branch r84-pending; on staging for the owner's test).
+**Status:** PUBLISHED 2026-12-23 (owner said «نشر» at 15:01 Cairo; staging had r84 from ~14:42). Also 14:56: guide data renamed «سير الدينامو / المروحة» → «سير مجموعة الإدارة» and «شداد سير المروحة» → «شداد سير مجموعة الإدارة» (owner: no "fan belt" name in Proton); app items must be renamed by hand (import matches by name).
 - Owner (14:39, screenshot of the flat list of 178 items): «لماذا لم تقوم بتقسيم الأجزاء حسب النوع داخل المتجر لوحة التحكم الادمن لتسهيل الأمور».
 - `admin-store.js` `_stRenderItems` rewritten (display only — no data, rules or member-store change):
   - New chip bar of sections (`_ST_CATS`, with counts) above the list → `window._stSetCat(c)`; `window._stCatFlt` (default 'all').
