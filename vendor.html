@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- build r82 · pe-portal -->
+<!-- build r90 · pe-portal -->
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8">
@@ -3726,7 +3726,12 @@ function _vRandCode(){
   var A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', r = crypto.getRandomValues(new Uint8Array(8));
   return 'VRQ-' + Array.from(r).map(function(b){ return A[b % A.length]; }).join('');
 }
-function _vCopy(v){ try { navigator.clipboard.writeText(v); } catch(e) {} showToast('📋 تم النسخ', 'success'); }
+function _vCopy(v){ if (window._peCopyText) window._peCopyText(v); else { try { navigator.clipboard.writeText(v); } catch(e) {} } showToast('📋 تم النسخ', 'success'); }
+// r90: إغلاق شاشة كود الطلب (بعد النسخ فقط) + إغلاق بطاقة بيانات الدخول
+function _vRegClose(){ try { window._peVRegHold.clear(); } catch(e) {} var o = document.getElementById('v-reg-done'); if (o) o.remove(); showMainSection('inquiry-section', document.getElementById('ntab-inquiry')); }
+window._vRegClose = _vRegClose;
+function _vCloseCreds(){ var r = document.getElementById('vinq-result'); if (r) { r.innerHTML = ''; r.style.display = 'none'; } try { window._peDraftV && window._peDraftV.snap(); } catch(e) {} }
+window._vCloseCreds = _vCloseCreds;
 function _vBox(id, inner, border){
   var o = document.getElementById(id); if (o) o.remove();
   o = document.createElement('div'); o.id = id;
@@ -3735,12 +3740,11 @@ function _vBox(id, inner, border){
   document.body.appendChild(o); return o;
 }
 // بعد إرسال طلب الانضمام: عرض كود الطلب
-function _vRegDone(code){
+function _vRegDone(code, startMs){
   try { var _vp = document.getElementById('v-phone'); window._peDraftV && window._peDraftV.reg(code, _vp ? _vp.value : ''); } catch(_dr) {} // r56
-  var o = _vBox('v-reg-done', window._peRegCard({ kind:'vendor', ref:code, copyFn:'_vCopy', startMs:Date.now() })
-    + '<button type="button" class="pe-btn ghost" id="v-reg-done-x">🔍 متابعة إلى «استعلام طلب»</button>', 'rgba(0,200,100,.45)');
-  window._peCD('pe-cd-rev', Date.now() + window._peDAY, function(){ var b = document.getElementById('pe-box-rev'); if (b) b.outerHTML = window._peOverdueBox(); });
-  document.getElementById('v-reg-done-x').onclick = function(){ o.remove(); showMainSection('inquiry-section', document.getElementById('ntab-inquiry')); };
+  var _st0 = startMs || Date.now(); try { window._peVRegHold && window._peVRegHold.set({ ref: code, start: _st0 }); } catch(_hh) {} // r90: تفضل مفتوحة حتى زرار الإغلاق
+  var o = _vBox('v-reg-done', window._peRegCard({ kind:'vendor', ref:code, copyFn:'_vCopy', closeFn:'_vRegClose', closeLabel:'متابعة إلى «استعلام طلب»', startMs:_st0 }), 'rgba(0,200,100,.45)');
+  window._peCD('pe-cd-rev', _st0 + window._peDAY, function(){ var b = document.getElementById('pe-box-rev'); if (b) b.outerHTML = window._peOverdueBox(); });
 }
 // تبويب «استعلام طلب» — نفس شكل استعلام الأعضاء: حالة الطلب + بياناته + بيانات الدخول
 async function vInquiry(){
@@ -3797,7 +3801,7 @@ async function vInquiry(){
   }
   if (c && _tEnd <= Date.now()) { h += window._peTmpExpiredBox(); c = null; st = 'expired'; }
   if (c) {
-    h += window._peCredsCard({ kind:'vendor', pid:c.pid, tmp:c.tmp, endMs:_tEnd, copyFn:'_vCopy', loginFn:'_vGoLogin' });
+    h += window._peCredsCard({ kind:'vendor', pid:c.pid, tmp:c.tmp, endMs:_tEnd, copyFn:'_vCopy', loginFn:'_vGoLogin', closeFn:'_vCloseCreds' });
   } else if (st === 'expired') {
   } else if (st === 'active' || st === 'frozen') {
     h += '<div style="' + note + ';background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.12)">🔐 بيانات الدخول المؤقتة غير متاحة: إمّا أنك دخلت حسابك وغيّرت كلمة السر بالفعل، أو انتهت صلاحيتها (24 ساعة من ظهورها).<br>إذا لم تستطع الدخول اضغط «نسيت كلمة المرور» أو تواصل مع الإدارة.</div>';
@@ -3940,6 +3944,16 @@ function _vForcePassBox(){
       '.pe-cred small{display:block;font-size:11px;font-weight:700;color:rgba(237,224,196,.6)}',
       '.pe-cred strong{display:block;font-family:Rajdhani,monospace;font-size:22px;font-weight:700;letter-spacing:2px;color:#F0D78C;direction:ltr;text-align:right;overflow:hidden;text-overflow:ellipsis}',
       '.pe-cp{flex-shrink:0;padding:7px 12px;border-radius:10px;cursor:pointer;font-family:Cairo,sans-serif;font-size:12px;font-weight:800;color:#E2C472;background:rgba(201,168,76,.12);border:1px solid rgba(201,168,76,.45)}',
+      // r90: زرار نسخ واضح + قفل الإغلاق/الدخول حتى النسخ
+      '.pe-cpb{flex-shrink:0;display:flex;align-items:center;gap:6px;padding:10px 16px;border-radius:12px;cursor:pointer;font-family:Cairo,sans-serif;font-size:15px;font-weight:900;color:#141007;background:linear-gradient(135deg,#F0D78C,#C9A84C);border:none;box-shadow:0 4px 14px rgba(201,168,76,.35);animation:peCpPulse 1.6s ease-in-out infinite}',
+      '.pe-cpb.ok{background:linear-gradient(135deg,#7EF0B0,#00C864);color:#062a14;animation:none;box-shadow:0 4px 14px rgba(0,200,100,.3)}',
+      '@keyframes peCpPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.06)}}',
+      '.pe-cred.big{padding:13px 12px;border:1.5px dashed rgba(226,196,114,.65);background:linear-gradient(135deg,rgba(201,168,76,.14),rgba(0,0,0,.3))}',
+      '.pe-cred.big strong{font-size:clamp(17px,5.6vw,24px);letter-spacing:1px;white-space:nowrap}',
+      '.pe-must{margin-top:12px;padding:11px 12px;border-radius:14px;background:rgba(255,183,77,.1);border:1px solid rgba(255,183,77,.5);color:#FFD9A0;font-size:13px;font-weight:800;line-height:1.8;text-align:right}',
+      '.pe-btn[disabled],.pe-x[disabled]{opacity:.42;filter:grayscale(.7);cursor:not-allowed;box-shadow:none}',
+      '.pe-lockhint{margin-top:6px;font-size:11.5px;color:#FFB74D;font-weight:800}',
+      '.pe-x{position:absolute;top:10px;left:10px;z-index:2;padding:7px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:rgba(0,0,0,.45);color:#fff;font-family:Cairo,sans-serif;font-size:12.5px;font-weight:900;cursor:pointer}',
       '.pe-hd{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:2px 2px 12px;margin-bottom:4px;border-bottom:1px solid rgba(255,255,255,.07)}',
       '.pe-hd .brand{font-size:11px;font-weight:800;color:rgba(237,224,196,.55);letter-spacing:.4px;text-align:right;line-height:1.4}',
       '.pe-note{margin-top:10px;font-size:11.5px;color:rgba(237,224,196,.55);line-height:1.7}',
@@ -3981,6 +3995,28 @@ function _vForcePassBox(){
     try { return new Date(ms).toLocaleString('ar-EG', { weekday:'long', day:'numeric', month:'long', hour:'numeric', minute:'2-digit' }); }
     catch(e) { return new Date(ms).toLocaleString(); }
   };
+  // r90: نسخ موثوق (مع بديل للأجهزة اللي بترفض الحافظة) + تسجيل إن الشخص ضغط «نسخ» لفتح زرار الإغلاق/الدخول
+  window._peCopyText = function(v){
+    v = String(v == null ? '' : v); var done = false;
+    function fb(){ try { var t = document.createElement('textarea'); t.value = v; t.setAttribute('readonly', ''); t.style.cssText = 'position:fixed;top:-1000px;left:0;opacity:0'; document.body.appendChild(t); t.select(); try { t.setSelectionRange(0, 99999); } catch(_s) {} document.execCommand('copy'); t.remove(); } catch(e) {} }
+    fb(); // r90: النسخ المتزامن أولاً (داخل ضغطة الزرار) ثم الحافظة الحديثة
+    try { if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(v).catch(function(){}); done = true; } } catch(e) {}
+  };
+  var CPK = 'pe_cp_marks';
+  function cpRead(){ try { var d = JSON.parse(localStorage.getItem(CPK) || '{}') || {}, now = Date.now(); Object.keys(d).forEach(function(k){ if (now - d[k] > 3 * DAY) delete d[k]; }); return d; } catch(e) { return {}; } }
+  function cpMark(k){ var d = cpRead(); d[k] = Date.now(); try { localStorage.setItem(CPK, JSON.stringify(d)); } catch(e) {} }
+  window._peCp = function(btn, v, key){
+    window._peCopyText(v); cpMark(key);
+    try { (window.showToast || function(){})('📋 تم النسخ — احتفظ به في مكان آمن', 'success'); } catch(e) {}
+    window._peGate();
+  };
+  window._peGate = function(){
+    var d = cpRead();
+    document.querySelectorAll('[data-pe-cpk]').forEach(function(b){ var on = !!d[b.getAttribute('data-pe-cpk')]; b.classList.toggle('ok', on); var l = b.querySelector('.l'); if (l) l.textContent = on ? 'تم النسخ' : 'نسخ'; var i = b.querySelector('.i'); if (i) i.textContent = on ? '✅' : '📋'; });
+    document.querySelectorAll('[data-pe-need]').forEach(function(g){ var all = g.getAttribute('data-pe-need').split(',').every(function(k){ return !!d[k]; }); g.disabled = !all; var h = g.getAttribute('data-pe-hint'); h = h && document.getElementById(h); if (h) h.style.display = all ? 'none' : ''; });
+  };
+  try { new MutationObserver(function(ms){ for (var i = 0; i < ms.length; i++) { var n = ms[i].addedNodes; for (var j = 0; j < n.length; j++) { if (n[j].nodeType === 1 && (n[j].matches && n[j].matches('[data-pe-cpk],[data-pe-need]') || n[j].querySelector && n[j].querySelector('[data-pe-cpk],[data-pe-need]'))) { setTimeout(window._peGate, 0); return; } } } }).observe(document.documentElement, { childList: true, subtree: true }); } catch(_mo) {}
+  function cpBtn(v, key){ return '<button type="button" class="pe-cpb" data-pe-cpk="' + E(key) + '" onclick="window._peCp(this,\'' + E(v) + '\',\'' + E(key) + '\')"><span class="i">📋</span><span class="l">نسخ</span></button>'; }
   var refName = function(kind){ return kind === 'vendor' ? 'كود الطلب' : 'رقم المرجع'; };
   // ── مهلة المراجعة ──
   window._peRevBox = function(startMs, kind){
@@ -4032,28 +4068,36 @@ function _vForcePassBox(){
   // ── بطاقة بيانات الدخول بعد القبول ──
   // o = { kind, pid, tmp, endMs, copyFn:'اسم دالة النسخ', loginFn:'اسم دالة الدخول' }
   window._peCredsCard = function(o){
-    var vend = o.kind === 'vendor', cp = function(v){ return o.copyFn + '(\'' + E(v) + '\')'; };
+    var vend = o.kind === 'vendor', kP = 'pid:' + o.pid, kT = 'tmp:' + o.pid, need = kP + ',' + kT;
     return '<div class="pe-card pe-green" id="pe-creds">'
+      + (o.closeFn ? '<div style="display:flex;justify-content:flex-end;margin:-4px 0 8px"><button type="button" class="pe-x" style="position:static" data-pe-need="' + E(need) + '" disabled onclick="' + o.closeFn + '()">✕ إغلاق</button></div>' : '')
       + '<div class="pe-hd"><div class="brand">PROTON EGYPT<br>OFFICIAL GROUP</div><span class="pe-chip"><span class="pe-dot"></span>' + (vend ? 'تاجر معتمد' : 'عضو معتمد') + '</span></div>'
       + '<div class="pe-badge" style="margin-top:10px"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>'
       + '<div class="pe-ttl" style="font-size:19px">🎉 مبروك! تم قبول ' + (vend ? 'متجرك' : 'عضويتك') + '</div>'
       + '<div class="pe-sub">مرحباً بك في Proton Egypt Official Group — هذه بيانات دخولك</div>'
-      + '<div class="pe-cred"><div class="ic">' + (vend ? '🏪' : '🪪') + '</div><div class="tx"><small>' + (vend ? 'رقم التاجر' : 'رقم العضوية') + '</small><strong>' + E(o.pid) + '</strong></div><button type="button" class="pe-cp" onclick="' + cp(o.pid) + '">📋 نسخ</button></div>'
-      + '<div class="pe-cred"><div class="ic">🔑</div><div class="tx"><small>كلمة السر المؤقتة</small><strong>' + E(o.tmp) + '</strong></div><button type="button" class="pe-cp" onclick="' + cp(o.tmp) + '">📋 نسخ</button></div>'
+      + '<div class="pe-must">📌 قبل ما تكمّل: اضغط <b>«نسخ»</b> جنب ' + (vend ? 'رقم التاجر' : 'رقم العضوية') + '، وبعدها جنب <b>كلمة السر المؤقتة</b>، واحفظهم في مكان آمن (الملاحظات أو صورة للشاشة). زرار الدخول هيشتغل بعد ما تنسخ الاتنين.</div>'
+      + '<div class="pe-cred big"><div class="ic">' + (vend ? '🏪' : '🪪') + '</div><div class="tx"><small>' + (vend ? 'رقم التاجر' : 'رقم العضوية') + '</small><strong>' + E(o.pid) + '</strong></div>' + cpBtn(o.pid, kP) + '</div>'
+      + '<div class="pe-cred big"><div class="ic">🔑</div><div class="tx"><small>كلمة السر المؤقتة</small><strong>' + E(o.tmp) + '</strong></div>' + cpBtn(o.tmp, kT) + '</div>'
       + window._peTmpBox(o.endMs, o.kind)
-      + '<button type="button" class="pe-btn" onclick="' + o.loginFn + '(\'' + E(o.pid) + '\')">🔐 الدخول إلى حسابي الآن</button>'
+      + '<button type="button" class="pe-btn" data-pe-need="' + E(need) + '" data-pe-hint="pe-creds-hint" disabled onclick="' + o.loginFn + '(\'' + E(o.pid) + '\')">🔐 الدخول إلى حسابي الآن</button>'
+      + '<div class="pe-lockhint" id="pe-creds-hint">🔒 انسخ ' + (vend ? 'رقم التاجر' : 'رقم العضوية') + ' وكلمة السر المؤقتة الأول</div>'
       + '<div class="pe-note">🔒 بعد تغيير كلمة السر لن تظهر هذه البيانات هنا مرة أخرى.</div></div>';
   };
   // ── شاشة «تم إرسال الطلب» ──
   // o = { kind, name, ref, copyFn, startMs }
   window._peRegCard = function(o){
-    var vend = o.kind === 'vendor';
+    var vend = o.kind === 'vendor', rn = refName(o.kind), k = 'ref:' + o.ref;
     return '<div class="pe-badge" style="--pe-a:#7EF0B0;--pe-b:#00C864;--pe-glow:rgba(0,200,100,.2)"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>'
       + '<div class="pe-ttl" style="font-size:21px;margin-top:14px">تم إرسال طلبك بنجاح</div>'
       + '<div class="pe-sub">' + (o.name ? 'مرحباً <b style="color:#fff">' + E(o.name) + '</b> — ' : '') + 'وصل طلب ' + (vend ? 'انضمام متجرك' : 'عضويتك') + ' إلى الإدارة</div>'
-      + '<div class="pe-ticket"><small>' + (vend ? 'كود الطلب' : 'رقم المرجع') + ' — احتفظ به</small><strong>' + E(o.ref) + '</strong></div>'
-      + '<button type="button" class="pe-btn" onclick="' + o.copyFn + '(\'' + E(o.ref) + '\')">📋 نسخ ' + (vend ? 'كود الطلب' : 'رقم المرجع') + '</button>'
-      + '<div class="pe-note">📸 ننصحك بتصوير هذه الشاشة الآن</div>'
+      + '<div class="pe-cred big" style="margin-top:14px"><div class="ic">🎫</div><div class="tx"><small>' + rn + ' — احتفظ به</small><strong>' + E(o.ref) + '</strong></div>' + cpBtn(o.ref, k) + '</div>'
+      + '<div class="pe-must">📌 مهم جداً: اضغط <b>«نسخ»</b> جنب ' + rn + ' واحفظه. من غيره مش هتقدر تستلم بيانات الدخول بعد القبول.</div>'
+      + '<ul class="pe-list">'
+      + li('1', 'اضغط زرار <b>«نسخ»</b> جنب ' + rn + '.')
+      + li('2', 'احفظه في <b>الملاحظات</b> أو ابعته لنفسك على واتساب — أو صوّر الشاشة.')
+      + li('3', 'بعد المراجعة افتح <b>«استعلام طلب»</b> واكتب ' + rn + ' + رقم موبايلك عشان تستلم بيانات الدخول.')
+      + '</ul>'
+      + (o.closeFn ? '<button type="button" class="pe-btn" data-pe-need="' + E(k) + '" data-pe-hint="pe-reg-hint" disabled onclick="' + o.closeFn + '()">✅ نسخته — ' + (o.closeLabel || 'إغلاق') + '</button><div class="pe-lockhint" id="pe-reg-hint">🔒 الزرار هيشتغل بعد ما تضغط «نسخ»</div>' : '')
       + '<div class="pe-nest">' + window._peRevBox(o.startMs || Date.now(), o.kind) + '</div>';
   };
   // r48: سبب الرفض (يختاره الأدمن) — يظهر لصاحب الطلب في «استعلام طلب»
@@ -4114,6 +4158,7 @@ function _vForcePassBox(){
     window.addEventListener('load', function(){
       var d = read(); if (!d) return;
       if (cfg.sessionPending()) return; // استعادة جلسة جارية — لها الأولوية
+      if (cfg.hold && cfg.hold()) return; // r90: شاشة رقم المرجع مفتوحة — تُستعاد هي
       restoring = true;
       setTimeout(function(){
         try {
@@ -4131,8 +4176,16 @@ function _vForcePassBox(){
 })();
 </script>
 <script>
+// r90: شاشة «كود الطلب» تفضل مفتوحة (حتى لو اتقفل التطبيق ورجع) لحد زرار الإغلاق
+(function(){
+  var H = 'pe_vreg_hold';
+  window._peVRegHold = { get: function(){ try { var d = JSON.parse(localStorage.getItem(H) || 'null'); if (!d || !d.ref || Date.now() - d.t > 2 * 86400000) { localStorage.removeItem(H); return null; } return d; } catch(e){ return null; } },
+    set: function(d){ try { var o = window._peVRegHold.get(); d.t = (o && o.ref === d.ref) ? o.t : Date.now(); localStorage.setItem(H, JSON.stringify(d)); } catch(e){} },
+    clear: function(){ try { localStorage.removeItem(H); } catch(e){} } };
+  window.addEventListener('load', function(){ var h = window._peVRegHold.get(); if (!h) return; setTimeout(function(){ try { if (typeof _vendor !== 'undefined' && _vendor) return; if (window._VPS && window._VPS.get('vendor_logged_in')) return; if (!document.getElementById('v-reg-done')) _vRegDone(h.ref, h.start); } catch(e){} }, 650); });
+})();
 window._peDraftV = window.__peDraft({
-  key: 'pe_draft_vendor', fields: ['vinq-code', 'vinq-phone', 'login-vid', 'reset-vid'],
+  key: 'pe_draft_vendor', hold: function(){ return !!(window._peVRegHold && window._peVRegHold.get()); }, fields: ['vinq-code', 'vinq-phone', 'login-vid', 'reset-vid'],
   refField: 'vinq-code', phoneField: 'vinq-phone', inqTab: 'inquiry',
   tab: function(){ var t = ''; ['login', 'inquiry', 'reset'].forEach(function(k){ var e = document.getElementById(k + '-section'); if (e && e.style.display === 'block') t = k; }); return t; },
   resultShown: function(){ var r = document.getElementById('vinq-result'); return !!r && r.style.display !== 'none' && r.innerHTML.length > 0; },
