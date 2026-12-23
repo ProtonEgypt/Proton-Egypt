@@ -1,4 +1,4 @@
-/* PE-LAZY:stats build r86 — صفحة «الإحصائيات» + تقرير الأمان في لوحة التحكم، تُحمَّل عند فتح الصفحة فقط (r82) */
+/* PE-LAZY:stats build r87 — صفحة «الإحصائيات» + تقرير الأمان في لوحة التحكم، تُحمَّل عند فتح الصفحة فقط (r82) */
 // نُقل كما هو من admin.html بدون تعديل في المنطق. يعمل في النطاق العام مثل مكانه الأصلي (esc و showToast و _fsGetCollection من window).
 // ══════════════════════════════════════════════════════════════
 // STATISTICS PAGE
@@ -151,4 +151,4 @@ window.loadSecurityReport = async function() {
   }
 };
 
-window.__peLazy_stats = 'r86';
+window.__peLazy_stats = 'r87';

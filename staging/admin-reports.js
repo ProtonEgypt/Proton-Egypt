@@ -1,4 +1,4 @@
-/* PE-LAZY:reports build r86 — واجهة «البلاغات والحظر النهائي والاعتراضات» في لوحة التحكم، تُحمَّل عند أول فتح (r76) */
+/* PE-LAZY:reports build r87 — واجهة «البلاغات والحظر النهائي والاعتراضات» في لوحة التحكم، تُحمَّل عند أول فتح (r76) */
 (function(){
 'use strict';
 const __M = window.__peM;
@@ -195,4 +195,4 @@ window._manualBan = async function(){
 // للأقسام الأخرى (السوق): إعادة رسم البلاغات بعد إجراء من خارج هذا الملف
 window._renderReportsX = _renderReports;
 })();
-window.__peLazy_reports = 'r86';
+window.__peLazy_reports = 'r87';

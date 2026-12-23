@@ -1,4 +1,4 @@
-/* PE-LAZY:market build r86 — قسم «سوق السيارات» في لوحة التحكم، يُحمَّل عند أول فتح للقسم (r62) */
+/* PE-LAZY:market build r87 — قسم «سوق السيارات» في لوحة التحكم، يُحمَّل عند أول فتح للقسم (r62) */
 (function(){
 'use strict';
 const _fsGetDocRaw = window._fsGetDocRaw, _fsGetCollection = window._fsGetCollection, _fsDelete = window._fsDelete, _fsQuery = window._fsQuery;
@@ -397,5 +397,5 @@ window._mkVisBlock = async function(id, on){
 };
 
 
-window.__peLazy_market = 'r86';
+window.__peLazy_market = 'r87';
 })();
