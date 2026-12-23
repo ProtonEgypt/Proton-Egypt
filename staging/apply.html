@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- build r88 · pe-portal -->
+<!-- build r89 · pe-portal -->
 <html lang="ar" dir="rtl">
 <head>
 <meta name="robots" content="noindex,nofollow">
@@ -1258,7 +1258,7 @@ window._fuseOpen = function(){
       + '<button class="inquiry-btn" onclick="window.switchMemberDash(\'mdash-settings\',document.getElementById(\'mdash-tab-settings-btn\'))">⚙️ الذهاب للإعدادات</button></div>';
     return;
   }
-  if (window.PEFuse && window.__peLazy_fuse === 'r88') { window.PEFuse.mount(R, m); return; }
+  if (window.PEFuse && window.__peLazy_fuse === 'r89') { window.PEFuse.mount(R, m); return; }
   R.innerHTML = '<div class="card-box" style="text-align:center;color:var(--text-muted)">⏳ جارٍ تحميل لوحة الفيوزات…</div>';
   var base = (function(){
     try { if (window.parent && window.parent !== window) { var h = window.parent.location.href; if (/^https?:/.test(h)) return h.split('#')[0].split('?')[0].replace(/[^\/]*$/, ''); } } catch(e) {}
@@ -1268,12 +1268,12 @@ window._fuseOpen = function(){
     var last = null;
     for (var i = 0, modes = ['no-cache', 'reload']; i < modes.length; i++) {
       try {
-        var r = await fetch(base + 'fuse.js?v=r88', { cache: modes[i], credentials: 'same-origin' });
+        var r = await fetch(base + 'fuse.js?v=r89', { cache: modes[i], credentials: 'same-origin' });
         if (!r.ok) { last = new Error('HTTP ' + r.status); continue; }
         var t = await r.text();
-        if (t.indexOf('PE-LAZY:fuse build r88 ') < 0) { last = new Error('نسخة قديمة'); continue; }
+        if (t.indexOf('PE-LAZY:fuse build r89 ') < 0) { last = new Error('نسخة قديمة'); continue; }
         var sc = document.createElement('script'); sc.textContent = t + '\n//# sourceURL=fuse.js'; document.head.appendChild(sc);
-        if (window.__peLazy_fuse !== 'r88') throw new Error('تعذّر التشغيل');
+        if (window.__peLazy_fuse !== 'r89') throw new Error('تعذّر التشغيل');
         return;
       } catch(e) { last = e; }
     }
