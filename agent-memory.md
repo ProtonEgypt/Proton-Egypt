@@ -1538,6 +1538,6 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
   - Owner: interior-box Arabic names had mistakes → Arabic now follows the Egyptian manual wording exactly (1 الإنذار الاحتياطي، 2 وحدة التحكم في الإنذار، 3 الوسادة الهوائية، 4 مثبّت السرعة، 5 ECU، 6 الإشارات، 7 مزيل الضباب، 8 الولاعة/مقبس، 9 الراديو، 10 مساحات وغسالة أمامي، 11 خلفي، 12 فاضي (no amp in the manual), 13–14 الإنذار). Sheet «فيوزات Gen-2» updated. Saga member sees «قيد التجهيز» (works).
 
 ## r88 (2026-12-23) — رسالة «جاري العمل» للموديلات اللي لسه ماخلصتش
-**Status:** PENDING (branch r88-pending; on staging).
+**Status:** PUBLISHED 2026-12-23 (owner said «نشر» at 17:55 Cairo). Owner also asked to drop the "data from the owner's manual" paragraph from the post (done in chat).
 - Owner (17:52): the «قيد التجهيز» card looked like an error → replace with a warm «جاري العمل على لوحة فيوزات <الموديل السنة>» card (spinning gear, gold title, text that the team is preparing it with the same accuracy as Gen-2/Persona and it will appear automatically, plus a help box asking for a photo of the inside of the fuse-box cover via «الدعم»). Also wrote the announcement post (Gen-2 2006–2016 both engine-box versions, Persona 2008–2016, interior box; Saga and others in progress; subscribers only; "family" tone) — post text is in the chat only.
 - Files: `fuse.js` (r88, only the not-ready card + CSS), `apply.html` (`_fuseOpen` expects r88; line-2 build r88), `index.html` (`_REMOTE.apply` r88, app-ver r88). No new files, no rules change.
