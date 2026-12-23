@@ -1571,3 +1571,10 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
   - Settings tab: `#test-car-box` (top of `mdash-settings`), rendered by `window._testCarRender()` on opening settings: model select (same list/years as registration), year select, «✅ تطبيق للتجربة», «↩️ رجوع لموديلي الأصلي»; shows the registered model and the one in use.
   - Stored in `localStorage['pe_test_car_<docId>']`; `window._testCarApply()` (also called at the start of `openMemberDashboard`) keeps `_realModel/_realYear` on the session and swaps `model/year`. After apply/reset: `renderMemberCard()` and `#fuse-root` cleared so the fuse box re-mounts. Only the member card and the fuse section read `_memberSession.model` today.
 - Versions: apply r91, app-ver r91.
+
+## r92 (2026-12-23) — فصل أجيال الساجا في لوحة الفيوزات
+**Status:** PENDING (branch r92-pending; on staging).
+- Owner (20:47) — Saga in Egypt, do not mix generations: 2nd gen BLM 2010–2011 / FLX 2011–2014 (1300, MT / CVT); not sold ≈2015–2018; 3rd gen pre-facelift 2019–2020 (1300 VVT, MT / CVT); 3rd gen facelift 2021–2024 (imported, 4-speed AT replaces CVT); 2025–2026 local CKD (Ezz Elarab–El Sewedy), Premium only, 1300 + 4AT.
+- `fuse.js` r92: Saga < 2019 (incl. BLM/FLX and no year) → «جاري العمل»; 2019–2020 → `saga_in` (member photo of a 2020 car: fuse 6 Audio **15A**); 2021+ → `saga_in_fl` (official Proton Saga manual Feb 2023, facelift: fuse 6 Audio **10A**, all else identical). Only the matching generation is shown (no switch chips) + a hint line «ساجا <الجيل> — كل جيل له علبة خاصة بيه». (r89 had wrongly mapped all Saga ≥2018 to the 2020 label.)
+- Still needed: Saga engine boxes (each generation), Saga BLM/FLX interior, a facelift (2021+) cover photo to confirm fuse 6.
+- `apply.html` `_fuseOpen` expects r92, build r92; `index.html` apply r92, app-ver r92.
