@@ -3819,7 +3819,7 @@ window._peLazy = function(name){
   window.__peLz = window.__peLz || {};
   if (window['__peLazy_' + name]) return Promise.resolve();
   if (window.__peLz[name]) return window.__peLz[name];
-  const VER = 'r86';
+  const VER = 'r87';
   const base = (function(){
     try { if (window.parent && window.parent !== window) { const h = window.parent.location.href; if (/^https?:/.test(h)) return h.split('#')[0].split('?')[0].replace(/[^\/]*$/, ''); } } catch(e) {}
     const h = location.href; return /^https?:/.test(h) ? h.split('#')[0].split('?')[0].replace(/[^\/]*$/, '') : 'https://protonegypt.github.io/Proton-Egypt/';
@@ -3908,6 +3908,17 @@ window.loadCommPage = async function(){
 };
 window.loadCommPage.__peStub = true;
 // عدد المحادثات التي فيها ردود جديدة لم تُقرأ (قراءة واحدة بالتجميع)
+// ══ r87: قسم «🔧 الصيانة» في admin-maint.js ويُحمَّل عند أول فتح (لا يقرأ ولا يكتب في Firestore) ══
+window.loadMaintPage = async function(){
+  const R = document.getElementById('mt-root');
+  try { await window._peLazy('maint'); }
+  catch(e) {
+    if (R) R.innerHTML = '<div class="st-empty">⚠️ تعذّر تحميل قسم الصيانة (' + esc(e && e.message || '') + ') — تحقق من الاتصال ثم افتح الصفحة مرة أخرى</div>';
+    showToast('⚠️ تعذّر تحميل قسم الصيانة — تحقق من الاتصال', 'error'); return;
+  }
+  if (window.loadMaintPage && !window.loadMaintPage.__peStub) return window.loadMaintPage.apply(this, arguments);
+};
+window.loadMaintPage.__peStub = true;
 window._commBadge = async function(){
   if (!window._adminSecure) return;
   const n = await _fsCount('support', [['aUnread', true]]);
@@ -5938,7 +5949,7 @@ textarea.pl-pay{min-height:90px}
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r86 · 2026-12-23</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r87 · 2026-12-23</div>
         </div>
 
         <div class="dv-sec">
@@ -6555,6 +6566,7 @@ select.dv-input{background:#17121f;}
       <button class="nav-tab" data-page="store" onclick="showPage('store',this)"><span class="nt-ic">🛒</span><span class="nt-tx">المتجر</span><span class="notif-badge" id="store-badge" style="display:none">0</span></button>
       <button class="nav-tab" data-page="market" onclick="showPage('market',this)"><span class="nt-ic">🚗</span><span class="nt-tx">السوق</span><span class="notif-badge" id="market-badge" style="display:none">0</span></button>
       <button class="nav-tab" data-page="fun" onclick="showPage('fun',this)"><span class="nt-ic">🎉</span><span class="nt-tx">الترفيه</span></button>
+      <button class="nav-tab" data-page="maint" onclick="showPage('maint',this)"><span class="nt-ic">🔧</span><span class="nt-tx">الصيانة</span></button>
       <button class="nav-tab admin-only" data-page="ratings-admin" onclick="showPage('ratings-admin',this)"><span class="nt-ic">⭐</span><span class="nt-tx">التقييمات</span></button>
       <button class="nav-tab admin-only" data-page="statistics" onclick="showPage('statistics',this)"><span class="nt-ic">📈</span><span class="nt-tx">الإحصائيات</span></button>
       <button class="nav-tab" data-page="activity-log" onclick="showPage('activity-log',this)"><span class="nt-ic">📋</span><span class="nt-tx">السجل</span></button>
@@ -6669,6 +6681,11 @@ select.dv-input{background:#17121f;}
     <div class="page" id="page-comm">
       <div class="page-header"><div class="badge">SUPPORT</div><h1>💬 مركز التواصل</h1><p class="sx-sys">تذاكر الدعم من الأعضاء والتجار، والرسائل المباشرة، والتعميمات — للأدمن والمساعدين</p></div>
       <div id="cm-root"></div>
+    </div>
+    <!-- r87: قسم الصيانة (مرجع للأدمن والمساعدين) — حاسبة بدون حفظ + الفيوزات لكل الموديلات -->
+    <div class="page" id="page-maint">
+      <div class="page-header"><div class="badge">MAINTENANCE</div><h1>🔧 الصيانة</h1><p class="sx-sys">مرجع للأدمن والمساعدين في الرد على الاستفسارات — غير مرتبط بأي عضو، ومفيش أي بيانات بتتحفظ</p></div>
+      <div id="mt-root"></div>
     </div>
     <div class="page" id="page-fun">
       <div class="page-header"><div class="badge">FUN</div><h1>🎉 القسم الترفيهي</h1><p class="sx-sys">فعاليات ومسابقات الأعضاء — يتحكم فيه الأدمن والمساعدون · الأخضر نشط والأحمر متوقف</p></div>
@@ -7429,6 +7446,7 @@ function showPage(name,btn){
   if(name==='market' && !_pgFresh(name)) window.loadMarketPage && window.loadMarketPage();
   if(name==='fun') window.loadFunPage && window.loadFunPage();
   if(name==='comm') window.loadCommPage && window.loadCommPage();
+  if(name==='maint') window.loadMaintPage && window.loadMaintPage();
   if(name==='offers-admin') renderPendingOffers();
   if(name==='ratings-admin' && !_pgFresh(name)){ loadRatingsSettings(); window.loadRatingsReport(); }
 }
