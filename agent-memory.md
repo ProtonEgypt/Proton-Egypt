@@ -1533,3 +1533,6 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
 - No Firestore reads/writes, no rules change. Free (Spark) — static file.
 - Pending data: Saga BLM (Egypt 2018–2020) and Saga VVT (Egypt 2021+) engine boxes (printed on box cover only) and BLM interior; Saga VVT interior is in the official 2023 manual (19 fuses). Persona BH (2017+). Owner will get photos from members.
 - Versions: apply r87 (line-2 build + `_REMOTE.apply.ver`), app-ver r87. Admin unchanged (r86).
+- r87 fixes on staging (17:20–17:35):
+  - Staging 404 for fuse.js: the staging push restored only tracked files from the stash (`git checkout stash@{0} -- staging/` skips NEW untracked files). Fixed by adding staging/fuse.js. **Lesson:** when a release adds a new file, check `git ls-tree origin/main staging/` for it after pushing staging.
+  - Owner: interior-box Arabic names had mistakes → Arabic now follows the Egyptian manual wording exactly (1 الإنذار الاحتياطي، 2 وحدة التحكم في الإنذار، 3 الوسادة الهوائية، 4 مثبّت السرعة، 5 ECU، 6 الإشارات، 7 مزيل الضباب، 8 الولاعة/مقبس، 9 الراديو، 10 مساحات وغسالة أمامي، 11 خلفي، 12 فاضي (no amp in the manual), 13–14 الإنذار). Sheet «فيوزات Gen-2» updated. Saga member sees «قيد التجهيز» (works).
