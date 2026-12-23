@@ -1505,7 +1505,7 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
 - Versions: admin r84 (VER + build-stamp + all 7 lazy files), `_REMOTE` admin 'r84', app-ver r84.
 
 ## r85 (2026-12-23) — الاستيراد يتعرّف على الخيار بعد تغيير اسم القطعة + تنظيف المكرر
-**Status:** PENDING (branch r85-pending; on staging).
+**Status:** PUBLISHED 2026-12-23 (owner said «نشر» at 15:15 Cairo; staging had r85 from ~15:10).
 - Owner (15:03, staging screenshot): after importing the new file both «سير الدينامو / المروحة» and «سير مجموعة الإدارة» (and both tensioner names) appear. Cause: import matched existing items by name + part number only, so a renamed part became new items.
 - `admin-store.js` `_stImportRun`:
   - Always reloads items before matching (old `if (!window._stItems)` never ran because `_stItems` starts as `[]`).
