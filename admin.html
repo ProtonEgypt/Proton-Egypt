@@ -1741,7 +1741,7 @@ function _loadRender() {
 }
 async function loadAll(mode) {
     const _full = mode === 'full' || !_LT.at || !window._members || !window._vendors || !window._offers
-      || (Date.now() - _LT.at) > 30 * 60 * 1000 || _LT.dirtyCols.size > 0 || _LT.touched.size > 40;
+      || (Date.now() - _LT.at) > 3 * 3600 * 1000 || _LT.dirtyCols.size > 0 || _LT.touched.size > 40; // r80b: القراءة الكاملة كل 3 ساعات (كانت 30 دقيقة) — الطلبات المعلّقة تُتابع بالتحديث السريع، والكامل بالضغط المطوّل على زر التحديث
     if (!_full) {
       showLoading(true);
       const _qt = setTimeout(()=>{try{showLoading(false);}catch(_){}},10000);
