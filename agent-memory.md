@@ -1513,3 +1513,10 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
   - After import: items with the same stable key as a file row but another name, not updated, stock ≤ 0 → second confirm «🧹 أسماء قديمة مكررة» lists them → delete (store_items + images + costs), logged.
 - Test (node vm, real file, 167-row CSV): DB with old names only → 167 updated, 4 renamed, 0 new; DB with old+new (the owner's state) → 0 new, 4 old duplicates offered and deleted; same file again → no changes, no cleanup prompt.
 - Versions: admin r85 (VER + build-stamp + 7 lazy files), `_REMOTE` admin 'r85', app-ver r85.
+
+## r86 (2026-12-23) — تنظيف الخيارات القديمة بعد الاستيراد (أوسع)
+**Status:** PENDING (branch r86-pending; on staging).
+- Owner (15:24, production screenshot after importing with r85): «سير مجموعة الإدارة» 3 options and tensioner renamed OK, but «سير الدينامو / المروحة» still shows 1 option. Cause: production had items from earlier imports (before the brand unification, e.g. «RIBPOWER 6PK1675» now a generic option; production had 178 items vs 167 in the file), whose stable key matches nothing in the new file, so r85 neither renamed nor offered them.
+- `_stImportRun` cleanup list now = grouped items, not updated by this import, stock ≤ 0, AND (same stable key as a file row, OR same part name as a file part, OR same section + real original ref as a file part). Confirm title «🧹 خيارات قديمة», lists up to 25 names; delete only on «حذف». Parts not in the file at all (added by hand) and anything with stock are never offered.
+- Test (node vm, real file): previous 3 cases unchanged; production-like DB (old RIBPOWER belt option, old RHINO clutch option, a manual part, an old option with stock 3) → only the RIBPOWER and RHINO items offered/deleted.
+- Versions: admin r86 (VER + build-stamp + 7 lazy files), `_REMOTE` admin 'r86', app-ver r86.
