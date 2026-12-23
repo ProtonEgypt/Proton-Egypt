@@ -1503,3 +1503,13 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
 - admin.html: CSS `.st-cats .st-cat-h .st-grp .st-grp-h .st-grp-add .st-grp-b .st-sub .st-vt`; stub list += `_stSetCat, _stToggleGrp`.
 - Test: real admin-store.js in Chrome with 168 rows from store_grouped.csv → 82 parts in 8 sections, section filter, open/close, search, no page errors, no horizontal overflow at 390 px.
 - Versions: admin r84 (VER + build-stamp + all 7 lazy files), `_REMOTE` admin 'r84', app-ver r84.
+
+## r85 (2026-12-23) — الاستيراد يتعرّف على الخيار بعد تغيير اسم القطعة + تنظيف المكرر
+**Status:** PENDING (branch r85-pending; on staging).
+- Owner (15:03, staging screenshot): after importing the new file both «سير الدينامو / المروحة» and «سير مجموعة الإدارة» (and both tensioner names) appear. Cause: import matched existing items by name + part number only, so a renamed part became new items.
+- `admin-store.js` `_stImportRun`:
+  - Always reloads items before matching (old `if (!window._stItems)` never ran because `_stItems` starts as `[]`).
+  - New stable key `_stImpSKey(o)` = section | original ref | original/aftermarket | brand | partNo (only for grouped items with a real ref, not «—»). If the name key misses, the row updates the single existing item with the same stable key (rename in place). Unique on both sides, never claims an item twice.
+  - After import: items with the same stable key as a file row but another name, not updated, stock ≤ 0 → second confirm «🧹 أسماء قديمة مكررة» lists them → delete (store_items + images + costs), logged.
+- Test (node vm, real file, 167-row CSV): DB with old names only → 167 updated, 4 renamed, 0 new; DB with old+new (the owner's state) → 0 new, 4 old duplicates offered and deleted; same file again → no changes, no cleanup prompt.
+- Versions: admin r85 (VER + build-stamp + 7 lazy files), `_REMOTE` admin 'r85', app-ver r85.
