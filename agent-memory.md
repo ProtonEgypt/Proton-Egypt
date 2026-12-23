@@ -1476,3 +1476,17 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
 - Staging built from r82 (`python3 tools/make_staging.py` → 19 files, no production identifier left) and pushed to `main` as the `staging/` folder only — production files on main untouched (still r81c).
 - **r82 addition (13:20, before «نشر") — owner: «تصميم احترافي جميل عالمي لصفحة تم تفعيل التحقق»:** the account-protection success screen (`doneStep` in the shared recovery module, apply.html + vendor.html) redesigned: animated gold SVG shield with a green check drawn in, pulsing rings + sparkles (off under prefers-reduced-motion), «حماية مفعّلة» pill, title, two layer cards (🔐 سؤال الأمان = the member's own question · 🔑 كود الاسترداد — محفوظ لديك) with ✓, a numbered «إذا نسيت كلمة المرور يوماً» 3-step box, footer «الإعدادات ← أمان الحساب», same single button behaviour (close → o.next). The other success screens (question changed / new code / password changed) get the same shield header automatically. Tested in headless Chrome at 390 px (no overflow, no errors); both files pass node --check.
   - Versions: apply r82 + vendor r82 (build comments + `_REMOTE` ver).
+
+## r83 (2026-12-23) — تقسيم صفحة «الاشتراكات» من لوحة التحكم
+**Status:** PUBLISHED 2026-12-23 (owner said «نشر» at 13:47 Cairo; staging had r83 from ~13:40).
+- Owner (13:30): «قم بذلك الآن» (next split = subscriptions page).
+- Moved verbatim to new lazy file `admin-subs.js` (IIFE, 'use strict' as in the module; module-local helpers come from the `window.__peM` bridge: _FS_BASE, _FS_KEY, _PLAN_DEFAULTS, _bumpCounter, _fsAuthHeaders, _fsCreate, _fsGetDocRaw, _fsParseDoc, _fsPatch, _fsPatchDel, _fsSet, esc, jsq, loadAll, logActivity):
+  - plan-change modal `_spOpen/_spPick/_spSetM/_spCalc/_spSave`
+  - page: `loadSubscriptionsPage, saveFeatures, savePlans, loadPaymentProofs`
+  - `_plSet, _plPreview, _subsTab, _subsFilter, _subsAccounts, _renderSubsKpis, _renderSubsPeople`
+  - payment proofs: `viewPaymentImage, approvePaymentProof, rejectPaymentProof`
+- STAYS in admin.html (used by approve flows, lists, badges, market/store): `_PLAN_DEFAULTS, _PM_T, _pm*, _plMode, _plSetMode, _plCalc, _plPriceText, _cour*, _getFeatures, _getPlans, _addMonths, _tsDate, _bumpCounter, _subFieldsOnApprove, _subNote, _subBadge, _vQkMigrate, _fsPatchDel, _subState, _plCounts init, _setNavBadge, _refreshSectionBadges, _refreshSubsBadge`.
+- admin.html keeps `__peStub` stubs for the 18 moved window functions → `_peLazy('subs')`. admin.html 8513 → 8207 lines.
+- Checks: dependency scan (every moved name's callers; every free identifier bridged or global), vm run of the real file calling 11 functions with stubs (no ReferenceError), all admin.html blocks `node --check`.
+- Versions: admin r83 (VER + build-stamp + 7 lazy files incl. subs), `_REMOTE` admin 'r83', app-ver r83.
+- Staging test asked: الاشتراكات page (tabs, plans, payment proofs), «تغيير الخطة» from a member card, approve a member (uses core _subFieldsOnApprove).
