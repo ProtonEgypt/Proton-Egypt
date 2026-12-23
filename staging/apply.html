@@ -6452,8 +6452,8 @@ window._pmFillMethods = function(sel, list){
   window._peCopyText = function(v){
     v = String(v == null ? '' : v); var done = false;
     function fb(){ try { var t = document.createElement('textarea'); t.value = v; t.setAttribute('readonly', ''); t.style.cssText = 'position:fixed;top:-1000px;left:0;opacity:0'; document.body.appendChild(t); t.select(); try { t.setSelectionRange(0, 99999); } catch(_s) {} document.execCommand('copy'); t.remove(); } catch(e) {} }
-    try { if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(v).catch(fb); done = true; } } catch(e) {}
-    if (!done) fb();
+    fb(); // r90: النسخ المتزامن أولاً (داخل ضغطة الزرار) ثم الحافظة الحديثة
+    try { if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(v).catch(function(){}); done = true; } } catch(e) {}
   };
   var CPK = 'pe_cp_marks';
   function cpRead(){ try { var d = JSON.parse(localStorage.getItem(CPK) || '{}') || {}, now = Date.now(); Object.keys(d).forEach(function(k){ if (now - d[k] > 3 * DAY) delete d[k]; }); return d; } catch(e) { return {}; } }
@@ -7034,7 +7034,7 @@ window._pmFillMethods = function(sel, list){
     set: function(d){ try { var o = window._peRegHold.get(); d.t = (o && o.ref === d.ref) ? o.t : Date.now(); localStorage.setItem(H, JSON.stringify(d)); } catch(e){} },
     clear: function(){ try { localStorage.removeItem(H); } catch(e){} } };
   window._peRegClose = function(){ window._peRegHold.clear(); location.reload(); };
-  window.addEventListener('load', function(){ var h = window._peRegHold.get(); if (!h || window._memberSession) return; setTimeout(function(){ try { if (window._memberSession) return; var b = document.querySelector('.tab-btn[onclick*="\'apply\'"]'); try { (window.switchTab || switchTab)('apply', b); } catch(_t) {} if (window.showSuccess) window.showSuccess(h.name || '', h.ref, h.start); } catch(e){} }, 650); });
+  window.addEventListener('load', function(){ var h = window._peRegHold.get(); if (!h || window._memberSession) return; try { if (window._MPS && window._MPS.get('pid')) return; } catch(_mp) {} setTimeout(function(){ try { if (window._memberSession) return; var b = document.querySelector('.tab-btn[onclick*="\'apply\'"]'); try { (window.switchTab || switchTab)('apply', b); } catch(_t) {} if (window.showSuccess) window.showSuccess(h.name || '', h.ref, h.start); } catch(e){} }, 650); });
 })();
 window._peDraftA = window.__peDraft({
   key: 'pe_draft_apply', hold: function(){ return !!(window._peRegHold && window._peRegHold.get()); }, fields: ['inquiry-ref', 'inquiry-phone', 'mlogin-peg'],
