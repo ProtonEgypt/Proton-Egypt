@@ -869,8 +869,8 @@ window._stRenderItems = function(){
   const fb = document.getElementById('st-item-flt');
   if (fb) { const nl = (window._stItems || []).filter(function(i){ return _stStockState(i) === 'low'; }).length, no = (window._stItems || []).filter(function(i){ return _stStockState(i) === 'out'; }).length;
     fb.innerHTML = [['all','الكل'],['low','⚠️ منخفض ' + nl],['out','⛔ نفد ' + no]].map(function(x){ return '<button class="' + (x[0] === iflt ? 'on' : '') + '" onclick="window._stSetItemFlt(\'' + x[0] + '\')">' + x[1] + '</button>'; }).join('') + '<button onclick="window._stPrintStock()">🧾 جرد المخزون</button>' + (window._currentRole === 'admin' ? '<button onclick="window._stImport()">📥 استيراد من ملف</button>' : ''); }
-  const list = (window._stItems || []).filter(function(i){ return (iflt === 'all' || _stStockState(i) === iflt) && (!q || window._fNorm(String(i.name) + ' ' + String(i.partNo || '') + ' ' + String(i.loc || '')).indexOf(q) >= 0); })
-    .sort(function(a, b){ return String(a.name).localeCompare(String(b.name), 'ar'); });
+  const list = (window._stItems || []).filter(function(i){ return (iflt === 'all' || _stStockState(i) === iflt) && (!q || window._fNorm(String(i.name) + ' ' + String(i.partNo || '') + ' ' + String(i.loc || '') + ' ' + String(i.grp || '') + ' ' + String(i.ref || '') + ' ' + String(i.brand || '')).indexOf(q) >= 0); })
+    .sort(function(a, b){ return String(a.grp || a.name).localeCompare(String(b.grp || b.name), 'ar') || ((/أصلي/.test(b.vtype || '')) - (/أصلي/.test(a.vtype || ''))) || String(a.name).localeCompare(String(b.name), 'ar'); }); // r81: الخيارات متجاورة تحت صنفها
   const cnt = document.getElementById('st-items-count');
   if (cnt) cnt.textContent = (window._stItems || []).length + ' منتج · ' + (window._stItems || []).filter(function(i){ return i.active; }).length + ' ظاهر';
   if (!list.length) { L.innerHTML = '<div class="st-empty">' + ((window._stItems || []).length ? 'لا توجد نتائج' : 'لا توجد منتجات — اضغط «➕ منتج جديد»') + '</div>'; return; }
@@ -878,7 +878,7 @@ window._stRenderItems = function(){
     const s = parseInt(i.stock) || 0;
     return '<div class="st-item' + (i.active ? '' : ' off') + '" onclick="window._stEdit(\'' + jsq(i.id) + '\')">'
       + (i.thumb ? '<img src="' + esc(i.thumb) + '" alt="">' : '<div class="st-noimg">🔧</div>')
-      + '<div class="st-item-b"><b>' + esc(i.name) + '</b><span>' + esc(i.cat || '') + (i.partNo ? ' · ' + esc(i.partNo) : '') + '</span>'
+      + '<div class="st-item-b"><b>' + esc(i.name) + '</b><span>' + esc(i.cat || '') + (i.partNo ? ' · ' + esc(i.partNo) : '') + (i.grp && i.ref ? ' · الأصلي ' + esc(i.ref) : '') + '</span>'
       + '<span>' + (Number(i.oldPrice) > Number(i.price) ? '<s>' + _stMoney(i.oldPrice) + '</s> <em class="st-off">-' + Math.round((i.oldPrice - i.price) / i.oldPrice * 100) + '%</em> ' : '') + '<b style="color:#E2C472">' + _stMoney(i.price) + '</b> · ' + (s <= 0 ? '<span style="color:#e57373">⛔ نفد المخزون</span>' : (s <= _stMin(i) ? '<span style="color:#F5C26B">⚠️ المخزون ' + s + ' (منخفض)</span>' : 'المخزون ' + s)) + (i.loc ? ' · 📍 ' + esc(i.loc) : '') + (i.cost !== undefined && i.cost !== null && i.cost !== '' ? ' · تكلفة ' + _stMoney(i.cost) + (Number(i.price) > 0 ? ' (هامش ' + Math.round((Number(i.price) - Number(i.cost)) / Number(i.price) * 100) + '%)' : '') : ' · <span style="color:#e5a54b">بدون تكلفة</span>') + (i.active ? '' : ' · <span style="color:#e5a54b">مخفي</span>') + '</span></div><span class="st-chev">‹</span></div>';
   }).join('');
 };
@@ -892,6 +892,12 @@ window._stEdit = function(id){
   document.getElementById('st-ed-id').value = it ? it.id : '';
   document.getElementById('st-ed-name').value = v('name', '');
   document.getElementById('st-ed-part').value = v('partNo', '');
+  // r81: الصنف الموحّد
+  document.getElementById('st-ed-grp').value = v('grp', '');
+  document.getElementById('st-ed-ref').value = v('ref', '');
+  document.getElementById('st-ed-vt').value = /أصلي/.test(v('vtype', '')) ? 'أصلي' : (/مجرب/.test(v('vtype', '')) ? 'After Market (مجرب)' : (v('grp', '') ? 'After Market' : 'أصلي'));
+  document.getElementById('st-ed-brand').value = v('brand', '');
+  window._stCompose();
   document.getElementById('st-ed-cat').innerHTML = _ST_CATS.map(function(c){ return '<option' + (c === v('cat', '') ? ' selected' : '') + '>' + c + '</option>'; }).join('');
   const ms = Array.isArray(v('models', [])) ? v('models', []) : [];
   document.getElementById('st-ed-models').innerHTML = _ST_MODELS.map(function(m){ return '<label><input type="checkbox" value="' + m + '"' + (ms.indexOf(m) >= 0 ? ' checked' : '') + '> ' + m.replace('Proton ', '') + '</label>'; }).join('');
@@ -910,6 +916,13 @@ window._stEdit = function(id){
   document.getElementById('st-ed-file').value = '';
   document.getElementById('st-ed-del').style.display = it ? '' : 'none';
   document.getElementById('st-edit-modal').classList.add('active');
+};
+// r81: عند كتابة «الصنف» يتكوّن اسم المنتج تلقائياً: الصنف – أصلي / الصنف – الماركة
+window._stCompose = function(){
+  const g = String((document.getElementById('st-ed-grp') || {}).value || '').trim();
+  const n = document.getElementById('st-ed-name'); if (!n) return;
+  n.readOnly = !!g; n.style.opacity = g ? '.75' : '';
+  if (g) n.value = _stComposeName(g, document.getElementById('st-ed-vt').value, document.getElementById('st-ed-brand').value);
 };
 // r18: نسبة الخصم تُحسب تلقائياً من السعر الأصلي (مشطوب) والسعر بعد الخصم
 window._stPct = function(){
@@ -960,6 +973,11 @@ window._stSaveItem = async function(){
     thumb: _stEditImg ? _stEditImg.thumb : (old ? (old.thumb || '') : ''),
     hasImg: _stEditImg ? true : !!(old && old.hasImg), updatedAt: new Date()
   };
+  // r81: حقول الصنف الموحّد (فارغة = منتج مستقل كما كان)
+  const grp = String(document.getElementById('st-ed-grp').value || '').trim().slice(0, 80);
+  data.grp = grp; data.ref = grp ? String(document.getElementById('st-ed-ref').value || '').trim().slice(0, 40) : '';
+  data.vtype = grp ? document.getElementById('st-ed-vt').value : ''; data.brand = grp ? String(document.getElementById('st-ed-brand').value || '').trim().slice(0, 60) : '';
+  if (grp) { data.name = _stComposeName(grp, data.vtype, data.brand); data.quality = data.vtype; }
   const id = id0 || ('it' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
   showLoading(true);
   try {
@@ -1410,25 +1428,54 @@ function _stLoadXlsxLib(){
 }
 function _stImpNum(v){ const s = String(v == null ? '' : v).replace(/[٠-٩]/g, function(d){ return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); }).replace(/[^\d.]/g, ''); return s === '' ? null : Number(s); }
 function _stImpKey(name, part){ return (window._fNorm ? window._fNorm(String(name || '')) : String(name || '').trim()) + '|' + String(part || '').replace(/\s+/g, '').toUpperCase(); }
+// r81: صيغتان — (1) المجمّعة: «القطعة | الرقم الأصلي | النوع | الماركة / رقم البديل | …» والخانات الفارغة تُملأ من الصف السابق
+//        (2) القديمة المسطحة: «اسم المنتج | رقم القطعة | …»
+function _stComposeName(grp, vt, brand){
+  grp = String(grp || '').trim(); brand = String(brand || '').trim();
+  return (/أصلي/.test(vt) ? grp + ' – أصلي' : grp + ' – ' + (brand || 'After Market')).slice(0, 100);
+}
+function _stImpModels(mt){
+  const models = [];
+  _ST_MODELS.forEach(function(m){ const s = m.replace('Proton ', '').toLowerCase(); if (mt.toLowerCase().indexOf(s) >= 0 || (s === 'persona' && mt.indexOf('برسونا') >= 0) || (s === 'gen-2' && /gen\s*-?\s*2|جين/i.test(mt))) models.push(m); });
+  return models;
+}
 function _stImpRows(rows){
-  let h = -1;
-  for (let i = 0; i < Math.min(rows.length, 10); i++) { const r = (rows[i] || []).map(function(x){ return String(x || ''); }); if (r.some(function(x){ return x.indexOf('اسم المنتج') >= 0; }) && r.some(function(x){ return x.indexOf('رقم القطعة') >= 0; })) { h = i; break; } }
-  if (h < 0) throw new Error('لم أجد صف العناوين — يجب أن يحتوي الملف على عمودي «اسم المنتج» و«رقم القطعة»');
+  let h = -1, grouped = false;
+  for (let i = 0; i < Math.min(rows.length, 10); i++) {
+    const r = (rows[i] || []).map(function(x){ return String(x || '').trim(); });
+    if (r.indexOf('القطعة') >= 0 && r.some(function(x){ return x.indexOf('الماركة') >= 0; })) { h = i; grouped = true; break; }
+    if (r.some(function(x){ return x.indexOf('اسم المنتج') >= 0; }) && r.some(function(x){ return x.indexOf('رقم القطعة') >= 0; })) { h = i; break; }
+  }
+  if (h < 0) throw new Error('لم أجد صف العناوين — يجب أن يحتوي الملف على أعمدة «القطعة» و«الماركة / رقم البديل» (أو «اسم المنتج» و«رقم القطعة» في الصيغة القديمة)');
   const H = rows[h].map(function(x){ return String(x || '').trim(); });
-  const col = function(k){ for (let i = 0; i < H.length; i++) if (H[i].indexOf(k) >= 0) return i; return -1; };
-  const C = { name: col('اسم المنتج'), type: col('النوع'), part: col('رقم القطعة'), cat: col('القسم'), models: col('الموديلات'), desc: col('الوصف'), note: col('ملاحظة'), price: col('السعر'), qty: col('الكمية'), show: col('ظاهر') };
-  const g = function(r, k){ return C[k] < 0 ? '' : String(r[C[k]] == null ? '' : r[C[k]]).trim(); };
+  const col = function(k, exact){ for (let i = 0; i < H.length; i++) if (exact ? H[i] === k : H[i].indexOf(k) >= 0) return i; return -1; };
+  const C = grouped
+    ? { grp: col('القطعة', true), ref: col('الرقم الأصلي'), type: col('النوع'), brand: col('الماركة'), cat: col('القسم'), models: col('الموديلات'), price: col('السعر'), qty: col('الكمية'), show: col('ظاهر'), note: col('ملاحظات') }
+    : { name: col('اسم المنتج'), type: col('النوع'), part: col('رقم القطعة'), cat: col('القسم'), models: col('الموديلات'), desc: col('الوصف'), note: col('ملاحظة'), price: col('السعر'), qty: col('الكمية'), show: col('ظاهر') };
+  const g = function(r, k){ return C[k] === undefined || C[k] < 0 ? '' : String(r[C[k]] == null ? '' : r[C[k]]).trim(); };
+  const isYes = function(v){ return /^(نعم|yes|true|1|✓|ظاهر)$/i.test(v); };
   const out = [];
+  let cur = null; // r81: الصنف الحالي (للملء من الصف السابق)
   for (let i = h + 1; i < rows.length; i++) {
-    const r = rows[i] || [], name = g(r, 'name').slice(0, 100);
+    const r = rows[i] || [];
+    const price = _stImpNum(g(r, 'price')), qtyS = g(r, 'qty'), qty = _stImpNum(qtyS), show = g(r, 'show');
+    const base = { line: i + 1, price: price > 0 ? price : null, stock: qtyS === '' || qty === null ? null : Math.max(0, Math.floor(qty)), show: show === '' ? null : isYes(show) };
+    if (grouped) {
+      const gn = g(r, 'grp');
+      if (gn) { const cat = g(r, 'cat'); cur = { grp: gn.slice(0, 80), ref: g(r, 'ref').slice(0, 40), cat: _ST_CATS.indexOf(cat) >= 0 ? cat : 'أخرى', models: g(r, 'models') ? _stImpModels(g(r, 'models')) : ['Proton Gen-2', 'Proton Persona'] }; }
+      const vt = g(r, 'type'), brand = g(r, 'brand').slice(0, 60);
+      if (!cur || (!vt && !brand)) continue;
+      const vtype = /أصلي/.test(vt) ? 'أصلي' : (/مجرب/.test(vt) ? 'After Market (مجرب)' : 'After Market');
+      out.push(Object.assign(base, { grp: cur.grp, ref: cur.ref, vtype: vtype, brand: brand, quality: vtype,
+        name: _stComposeName(cur.grp, vtype, brand), partNo: (vtype === 'أصلي' ? (brand || cur.ref) : brand).slice(0, 40),
+        cat: cur.cat, models: cur.models, desc: g(r, 'note').slice(0, 1000) }));
+      continue;
+    }
+    const name = g(r, 'name').slice(0, 100);
     if (name.length < 2) continue;
-    const mt = g(r, 'models'), models = [];
-    _ST_MODELS.forEach(function(m){ const s = m.replace('Proton ', '').toLowerCase(); if (mt.toLowerCase().indexOf(s) >= 0 || (s === 'persona' && mt.indexOf('برسونا') >= 0) || (s === 'gen-2' && /gen\s*-?\s*2|جين/i.test(mt))) models.push(m); });
-    const cat = g(r, 'cat'), price = _stImpNum(g(r, 'price')), qtyS = g(r, 'qty'), qty = _stImpNum(qtyS), show = g(r, 'show');
+    const cat = g(r, 'cat');
     const desc = [g(r, 'type') ? 'النوع: ' + g(r, 'type') : '', g(r, 'desc'), g(r, 'note')].filter(Boolean).join('\n').slice(0, 1000);
-    out.push({ line: i + 1, name: name, partNo: g(r, 'part').slice(0, 40), cat: _ST_CATS.indexOf(cat) >= 0 ? cat : 'أخرى', models: models, desc: desc,
-      quality: g(r, 'type').slice(0, 20), price: price > 0 ? price : null, stock: qtyS === '' || qty === null ? null : Math.max(0, Math.floor(qty)),
-      show: show === '' ? null : /^(نعم|yes|true|1|✓|ظاهر)$/i.test(show) });
+    out.push(Object.assign(base, { name: name, partNo: g(r, 'part').slice(0, 40), cat: _ST_CATS.indexOf(cat) >= 0 ? cat : 'أخرى', models: _stImpModels(g(r, 'models')), desc: desc, quality: g(r, 'type').slice(0, 20) }));
   }
   return out;
 }
@@ -1472,7 +1519,7 @@ window._stImportRun = async function(file){
   });
   const msg = 'الملف: ' + file.name + '\n\n• منتجات جديدة: ' + nNew + '\n• منتجات موجودة ستُحدَّث: ' + nUpd
     + '\n• ستظهر للأعضاء: ' + nVis + '\n• بدون سعر (تُضاف مخفية): ' + nNoPrice + (nDup ? '\n• صفوف مكررة تم تجاهلها: ' + nDup : '')
-    + '\n\nالمنتج الموجود يُعرف بنفس الاسم ورقم القطعة. الكمية والسعر يتغيران فقط إذا كانا مكتوبين في الملف.';
+    + '\n\nالمنتج الموجود يُعرف بنفس الاسم ورقم القطعة (في الملف المجمّع: القطعة + النوع + الماركة). الكمية والسعر يتغيران فقط إذا كانا مكتوبين في الملف.';
   if (!(await window._peConfirm(msg, { title: '📥 استيراد المنتجات', ok: 'استيراد' }))) return;
   showLoading(true);
   let ok = 0, fail = 0;
@@ -1481,6 +1528,7 @@ window._stImportRun = async function(file){
     try {
       if (old) {
         const d = { name: r.name, partNo: r.partNo, cat: r.cat, models: r.models, desc: r.desc, quality: r.quality, price: p.price, active: p.vis, updatedAt: new Date() };
+        if (r.grp) { d.grp = r.grp; d.ref = r.ref; d.vtype = r.vtype; d.brand = r.brand; }
         if (r.stock !== null) d.stock = r.stock;
         if (!(Number(old.oldPrice) > p.price)) d.oldPrice = 0;
         await _fsPatch('store_items', old.id, d);
@@ -1488,7 +1536,9 @@ window._stImportRun = async function(file){
       } else {
         const id = 'it' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
         const st = r.stock !== null ? r.stock : 0;
-        await _fsSet('store_items', id, { name: r.name, partNo: r.partNo, cat: r.cat, models: r.models, price: p.price, oldPrice: 0, stock: st, minStock: null, loc: '', desc: r.desc, quality: r.quality, active: p.vis, thumb: '', hasImg: false, updatedAt: new Date() });
+        const nd = { name: r.name, partNo: r.partNo, cat: r.cat, models: r.models, price: p.price, oldPrice: 0, stock: st, minStock: null, loc: '', desc: r.desc, quality: r.quality, active: p.vis, thumb: '', hasImg: false, updatedAt: new Date() };
+        if (r.grp) { nd.grp = r.grp; nd.ref = r.ref; nd.vtype = r.vtype; nd.brand = r.brand; }
+        await _fsSet('store_items', id, nd);
         await _stMove(id, r.name, st, st, 'opening', 'استيراد من ملف');
       }
       ok++;

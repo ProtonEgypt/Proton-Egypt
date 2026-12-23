@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- build r79 · pe-portal -->
+<!-- build r81 · pe-portal -->
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8">
@@ -4273,29 +4273,88 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
     var cats = $('mst-cats');
     cats.innerHTML = CATS.map(function(c){ return '<button class="' + (c === S.cat ? 'on' : '') + '" onclick="window._mstCat(\'' + _e(c) + '\')">' + _e(c) + '</button>'; }).join('');
   }
+  // r81: تجميع الخيارات تحت صنف واحد — grp (اسم القطعة) + ref (الرقم الأصلي). المنتج بدون grp يبقى بطاقة مستقلة كما كان.
+  function gkey(it){ return it.grp ? ('g:' + String(it.grp).trim() + '|' + String(it.ref || '').trim()) : ('i:' + it.id); }
+  function vtOf(it){ return String(it.vtype || it.quality || ''); }
+  function isOrig(it){ return /أصلي/.test(vtOf(it)); }
+  function optLabel(it){ var b = String(it.brand || '').trim(); return isOrig(it) ? ('أصلي' + (b && b !== it.ref ? ' · ' + b : '')) : (vtOf(it) || 'After Market') + (b ? ' · ' + b : ''); }
+  function groups(){
+    var m = {}, order = [];
+    S.items.forEach(function(it){ var k = gkey(it); if (!m[k]) { m[k] = []; order.push(k); } m[k].push(it); });
+    return order.map(function(k){
+      var opts = m[k].slice().sort(function(a, b){ return (isOrig(b) - isOrig(a)) || ((Number(a.price) || 0) - (Number(b.price) || 0)); });
+      var f = opts[0];
+      return { key: k, grouped: k.charAt(0) === 'g', name: f.grp || f.name, ref: f.ref || '', cat: f.cat, opts: opts,
+               thumb: (opts.find(function(o){ return o.thumb; }) || {}).thumb || '', inStock: opts.some(function(o){ return (parseInt(o.stock) || 0) > 0; }) };
+    });
+  }
+  S.groups = [];
+  function grpText(g){ return g.name + ' ' + g.ref + ' ' + g.opts.map(function(o){ return String(o.name || '') + ' ' + String(o.partNo || '') + ' ' + String(o.brand || '') + ' ' + modelsTxt(o); }).join(' '); }
   function renderList(){
     var L = $('mst-list'); if (!L) return;
     var q = S.q.trim().toLowerCase();
-    var list = S.items.filter(function(it){
-      if (S.cat !== 'الكل' && it.cat !== S.cat) return false;
-      if (q && (String(it.name || '') + ' ' + String(it.partNo || '') + ' ' + modelsTxt(it)).toLowerCase().indexOf(q) < 0) return false;
+    S.groups = groups();
+    var list = S.groups.filter(function(g){
+      if (S.cat !== 'الكل' && !g.opts.some(function(o){ return o.cat === S.cat; })) return false;
+      if (q && grpText(g).toLowerCase().indexOf(q) < 0) return false;
       return true;
-    }).sort(function(a, b){ return ((parseInt(b.stock) || 0) > 0) - ((parseInt(a.stock) || 0) > 0) || String(a.name).localeCompare(String(b.name), 'ar'); });
+    }).sort(function(a, b){ return (b.inStock - a.inStock) || String(a.name).localeCompare(String(b.name), 'ar'); });
     if (!list.length) { L.innerHTML = '<div class="mst-empty">' + (S.items.length ? 'لا توجد نتائج مطابقة' : 'لا توجد منتجات متاحة حالياً — تابعنا قريباً') + '</div>'; return; }
-    L.innerHTML = list.map(function(it){
-      var out = (parseInt(it.stock) || 0) <= 0;
-      var img = it.thumb ? '<img src="' + _e(it.thumb) + '" alt="" loading="lazy">' : '<div class="mst-noimg">🔧</div>';
-      var old = Number(it.oldPrice) > Number(it.price) ? '<s>' + money(it.oldPrice) + '</s>' : '';
-      var pct = Number(it.oldPrice) > Number(it.price) ? Math.round((it.oldPrice - it.price) / it.oldPrice * 100) : 0;
-      return '<div class="mst-card' + (out ? ' is-out' : '') + '" onclick="window._mstOpenItem(\'' + _e(it.id) + '\')">'
-        + '<div class="mst-img">' + img + stockBadge(it) + (pct ? '<span class="mst-off">-' + pct + '%</span>' : '') + '</div>'
-        + '<div class="mst-body"><div class="mst-name">' + _e(it.name) + '</div>'
-        + '<div class="mst-models">' + _e(modelsTxt(it)) + '</div>'
-        + '<div class="mst-price">' + money(it.price) + ' ' + old + '</div>'
-        + '<button class="mst-add" ' + (out ? 'disabled' : '') + ' onclick="event.stopPropagation();window._mstAdd(\'' + _e(it.id) + '\',1)">' + (out ? 'غير متوفر' : '+ أضف للسلة') + '</button>'
+    L.innerHTML = list.map(function(g){
+      if (!g.grouped) {
+        var it = g.opts[0];
+        var out = (parseInt(it.stock) || 0) <= 0;
+        var img = it.thumb ? '<img src="' + _e(it.thumb) + '" alt="" loading="lazy">' : '<div class="mst-noimg">🔧</div>';
+        var old = Number(it.oldPrice) > Number(it.price) ? '<s>' + money(it.oldPrice) + '</s>' : '';
+        var pct = Number(it.oldPrice) > Number(it.price) ? Math.round((it.oldPrice - it.price) / it.oldPrice * 100) : 0;
+        return '<div class="mst-card' + (out ? ' is-out' : '') + '" onclick="window._mstOpenItem(\'' + _e(it.id) + '\')">'
+          + '<div class="mst-img">' + img + stockBadge(it) + (pct ? '<span class="mst-off">-' + pct + '%</span>' : '') + '</div>'
+          + '<div class="mst-body"><div class="mst-name">' + _e(it.name) + '</div>'
+          + '<div class="mst-models">' + _e(modelsTxt(it)) + '</div>'
+          + '<div class="mst-price">' + money(it.price) + ' ' + old + '</div>'
+          + '<button class="mst-add" ' + (out ? 'disabled' : '') + ' onclick="event.stopPropagation();window._mstAdd(\'' + _e(it.id) + '\',1)">' + (out ? 'غير متوفر' : '+ أضف للسلة') + '</button>'
+          + '</div></div>';
+      }
+      var avail = g.opts.filter(function(o){ return (parseInt(o.stock) || 0) > 0; });
+      var pool = avail.length ? avail : g.opts;
+      var minP = Math.min.apply(null, pool.map(function(o){ return Number(o.price) || 0; }));
+      var hasO = g.opts.some(isOrig), hasA = g.opts.some(function(o){ return !isOrig(o); });
+      var img2 = g.thumb ? '<img src="' + _e(g.thumb) + '" alt="" loading="lazy">' : '<div class="mst-noimg">🔧</div>';
+      var badge = g.inStock ? '<span class="mst-stk ok">متوفر</span>' : '<span class="mst-stk out">غير متوفر</span>';
+      return '<div class="mst-card' + (g.inStock ? '' : ' is-out') + '" onclick="window._mstOpenGroup(\'' + _e(encodeURIComponent(g.key)) + '\')">'
+        + '<div class="mst-img">' + img2 + badge + '</div>'
+        + '<div class="mst-body"><div class="mst-name">' + _e(g.name) + '</div>'
+        + (g.ref ? '<div class="mst-ref">الرقم الأصلي <b dir="ltr">' + _e(g.ref) + '</b></div>' : '')
+        + '<div class="mst-tags">' + (hasO ? '<span class="mst-vt o">أصلي</span>' : '') + (hasA ? '<span class="mst-vt a">After Market</span>' : '') + '</div>'
+        + '<div class="mst-price">' + (g.opts.length > 1 ? '<small>من </small>' : '') + money(minP) + '</div>'
+        + '<button class="mst-add">' + (g.opts.length > 1 ? 'اختر من ' + g.opts.length + ' خيارات' : 'التفاصيل') + '</button>'
         + '</div></div>';
     }).join('');
   }
+  // r81: نافذة الصنف — كل الخيارات (أصلي / After Market) بسعرها ومخزونها وزر إضافة
+  window._mstOpenGroup = function(enc){
+    var key = decodeURIComponent(enc);
+    var g = S.groups.find(function(x){ return x.key === key; }); if (!g) return;
+    var f = g.opts[0];
+    sheet('<div class="mst-dimg" id="mst-dimg">' + (g.thumb ? '<img src="' + _e(g.thumb) + '" alt="">' : '<div class="mst-noimg big">🔧</div>') + '</div>'
+      + '<div class="mst-dname">' + _e(g.name) + '</div>'
+      + (g.ref ? '<div class="mst-dmeta">الرقم الأصلي للمرجع: <b dir="ltr">' + _e(g.ref) + '</b> · ' + _e(f.cat || '') + '</div>' : '<div class="mst-dmeta">' + _e(f.cat || '') + '</div>')
+      + '<div class="mst-dmeta">🚗 ' + _e(modelsTxt(f)) + '</div>'
+      + '<div class="mst-opth">الخيارات المتاحة</div>'
+      + g.opts.map(function(o){
+          var out = (parseInt(o.stock) || 0) <= 0;
+          var old = Number(o.oldPrice) > Number(o.price) ? ' <s>' + money(o.oldPrice) + '</s>' : '';
+          return '<div class="mst-opt' + (out ? ' is-out' : '') + '">'
+            + '<div class="mst-opt-i"><span class="mst-vt ' + (isOrig(o) ? 'o' : 'a') + '">' + (isOrig(o) ? 'أصلي' : 'After Market') + '</span>'
+            + '<div class="mst-opt-n" dir="auto">' + _e(String(o.brand || o.partNo || '').trim() || optLabel(o)) + '</div>'
+            + (o.desc ? '<div class="mst-opt-d">' + _e(o.desc) + '</div>' : '') + '</div>'
+            + '<div class="mst-opt-p"><b>' + money(o.price) + '</b>' + old + stockBadge(o)
+            + '<button class="mst-add" ' + (out ? 'disabled' : '') + ' onclick="window._mstAdd(\'' + _e(o.id) + '\',1)">' + (out ? 'غير متوفر' : '+ أضف') + '</button></div>'
+            + '</div>';
+        }).join(''));
+    var withImg = g.opts.find(function(o){ return o.hasImg; });
+    if (withImg) window._storeApi.image(withImg.id).then(function(big){ var box = $('mst-dimg'); if (big && box) box.innerHTML = '<img src="' + _e(big) + '" alt="">'; }).catch(function(){});
+  };
   function renderFab(){
     var n = cartCount(), f = $('mst-cart-fab'); if (!f) return;
     f.style.display = (n && S.view === 'shop') ? 'flex' : 'none';
@@ -4694,6 +4753,21 @@ window.bioApplyLogin = window._tryBioApplyOnFocus;
 .mst-price s,.mst-dprice s{font-size:11px;color:#888;font-weight:600}
 .mst-add{margin-top:6px;padding:8px;border:none;border-radius:11px;background:rgba(201,168,76,.15);color:#E2C472;font-family:'Cairo',sans-serif;font-size:12px;font-weight:900;cursor:pointer}
 .mst-add:disabled{opacity:.5;cursor:default}
+.mst-ref{font-size:10.5px;color:var(--text-muted)}.mst-ref b{color:#EDE0C4;font-weight:800;letter-spacing:.3px}
+.mst-tags{display:flex;gap:4px;flex-wrap:wrap}
+.mst-vt{font-size:10px;font-weight:900;padding:2px 7px;border-radius:7px;white-space:nowrap}
+.mst-vt.o{background:rgba(201,168,76,.18);color:#E2C472}.mst-vt.a{background:rgba(100,180,255,.15);color:#8cc8ff}
+.mst-price small{font-size:11px;color:var(--text-muted);font-weight:700}
+.mst-opth{font-size:12.5px;font-weight:900;color:#C9A84C;margin:12px 0 4px}
+.mst-opt{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:11px 0;border-bottom:1px solid rgba(255,255,255,.07)}
+.mst-opt.is-out{opacity:.55}
+.mst-opt-i{display:flex;flex-direction:column;gap:4px;align-items:flex-start}
+.mst-opt-n{font-size:13.5px;font-weight:800;color:#fff;overflow-wrap:anywhere}
+.mst-opt-d{font-size:11.5px;color:var(--text-muted);line-height:1.6}
+.mst-opt-p{display:flex;flex-direction:column;align-items:flex-end;gap:4px;text-align:left}
+.mst-opt-p b{font-size:15px;color:#E2C472}.mst-opt-p s{font-size:11px;color:#888}
+.mst-opt-p .mst-stk{position:static}
+.mst-opt-p .mst-add{margin-top:2px;padding:7px 14px}
 .mst-empty{text-align:center;color:var(--text-muted);padding:28px 10px;font-size:13px;grid-column:1/-1}
 .mst-fab{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(18px + env(safe-area-inset-bottom,0px));z-index:500;align-items:center;gap:8px;padding:12px 20px;border:none;border-radius:30px;background:linear-gradient(135deg,#9A7A32,#C9A84C);color:#111;font-family:'Cairo',sans-serif;font-size:14px;font-weight:900;box-shadow:0 8px 24px rgba(0,0,0,.5);cursor:pointer;white-space:nowrap}
 .mst-fab b{background:#111;color:#E2C472;border-radius:10px;padding:0 8px;font-size:12px}
