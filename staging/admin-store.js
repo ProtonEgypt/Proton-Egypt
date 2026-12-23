@@ -1,4 +1,4 @@
-/* PE-LAZY:store build r85 — قسم «متجر قطع الغيار» + المستندات المسلسلة في لوحة التحكم، يُحمَّل عند أول استخدام (r74) */
+/* PE-LAZY:store build r86 — قسم «متجر قطع الغيار» + المستندات المسلسلة في لوحة التحكم، يُحمَّل عند أول استخدام (r74) */
 (function(){
 'use strict';
 // ربط بدوال الوحدة الرئيسية (تُعرَّف في admin.html عبر window.__peM)
@@ -1196,7 +1196,14 @@ window._stImportRun = async function(file){
     plan.push({ r: r, old: old, price: price, vis: vis });
   });
   // r85: منتجات قديمة بنفس المفتاح الثابت لخيار في الملف لكن باسم آخر (نسخ مكررة من استيراد سابق بعد تغيير الاسم)
-  const stale = (window._stItems || []).filter(function(it){ const sk = _stImpSKey(it); return sk && fileSk[sk] && !used[it.id] && !seen[_stImpKey(it.name, it.partNo)] && (parseInt(it.stock) || 0) <= 0; });
+  // r86: + خيارات قديمة لقطعة موجودة في الملف لكنها لم تعد فيه (من استيراد سابق بماركة/تسمية مختلفة)
+  const nz = function(x){ return (window._fNorm ? window._fNorm(String(x || '')) : String(x || '').trim().toLowerCase()); };
+  const fileGrp = {}, fileRef = {}; rows.forEach(function(r){ if (!r.grp) return; fileGrp[nz(r.grp)] = 1; const rf = String(r.ref || '').replace(/\s+/g, '').toUpperCase(); if (rf && rf !== '—' && rf !== '-') fileRef[nz(r.cat) + '|' + rf] = 1; });
+  const stale = (window._stItems || []).filter(function(it){
+    if (!it.grp || used[it.id] || seen[_stImpKey(it.name, it.partNo)] || (parseInt(it.stock) || 0) > 0) return false;
+    const sk = _stImpSKey(it), rf = String(it.ref || '').replace(/\s+/g, '').toUpperCase();
+    return (sk && fileSk[sk]) || fileGrp[nz(it.grp)] || (rf && rf !== '—' && rf !== '-' && fileRef[nz(it.cat) + '|' + rf]);
+  });
   const msg = 'الملف: ' + file.name + '\n\n• منتجات جديدة: ' + nNew + '\n• منتجات موجودة ستُحدَّث: ' + nUpd + (nRen ? ' (منها ' + nRen + ' يتغيّر اسمها)' : '')
     + '\n• ستظهر للأعضاء: ' + nVis + '\n• بدون سعر (تُضاف مخفية): ' + nNoPrice + (nDup ? '\n• صفوف مكررة تم تجاهلها: ' + nDup : '')
     + '\n\nالمنتج الموجود يُعرف بنفس الاسم ورقم القطعة (في الملف المجمّع: القطعة + النوع + الماركة). الكمية والسعر يتغيران فقط إذا كانا مكتوبين في الملف.';
@@ -1227,8 +1234,8 @@ window._stImportRun = async function(file){
   try { await logActivity('استيراد منتجات متجر', file.name, 'جديد ' + nNew + ' · تحديث ' + nUpd + ' · فشل ' + fail); } catch(_l) {}
   showLoading(false);
   if (stale.length && !fail) {
-    const names = stale.slice(0, 12).map(function(it){ return '• ' + it.name; }).join('\n') + (stale.length > 12 ? '\n…' : '');
-    if (await window._peConfirm('يوجد ' + stale.length + ' منتج بالاسم القديم مكرر لخيار موجود في الملف (المخزون صفر):\n\n' + names + '\n\nحذفها الآن؟', { tone: 'danger', title: '🧹 أسماء قديمة مكررة', ok: 'حذف' })) {
+    const names = stale.slice(0, 25).map(function(it){ return '• ' + it.name; }).join('\n') + (stale.length > 25 ? '\n…' : '');
+    if (await window._peConfirm('يوجد ' + stale.length + ' خيار قديم لقطع موجودة في الملف لكنه لم يعد فيه (اسم قديم أو ماركة بتسمية سابقة) — المخزون صفر:\n\n' + names + '\n\nحذفها الآن؟', { tone: 'danger', title: '🧹 خيارات قديمة', ok: 'حذف' })) {
       showLoading(true); let nd = 0;
       for (let j = 0; j < stale.length; j++) {
         try { await _fsDelete('store_items', stale[j].id); try { await _fsDelete('store_item_images', stale[j].id); } catch(_d) {} try { await _fsDelete('store_item_costs', stale[j].id); } catch(_d2) {} nd++; } catch(e) { console.warn('[store import] stale delete', e); }
@@ -1609,4 +1616,4 @@ window._stImportRun = async function(file){
   };
 })();
 
-window.__peLazy_store = 'r85';
+window.__peLazy_store = 'r86';
