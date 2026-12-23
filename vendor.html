@@ -3999,8 +3999,8 @@ function _vForcePassBox(){
   window._peCopyText = function(v){
     v = String(v == null ? '' : v); var done = false;
     function fb(){ try { var t = document.createElement('textarea'); t.value = v; t.setAttribute('readonly', ''); t.style.cssText = 'position:fixed;top:-1000px;left:0;opacity:0'; document.body.appendChild(t); t.select(); try { t.setSelectionRange(0, 99999); } catch(_s) {} document.execCommand('copy'); t.remove(); } catch(e) {} }
-    try { if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(v).catch(fb); done = true; } } catch(e) {}
-    if (!done) fb();
+    fb(); // r90: النسخ المتزامن أولاً (داخل ضغطة الزرار) ثم الحافظة الحديثة
+    try { if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(v).catch(function(){}); done = true; } } catch(e) {}
   };
   var CPK = 'pe_cp_marks';
   function cpRead(){ try { var d = JSON.parse(localStorage.getItem(CPK) || '{}') || {}, now = Date.now(); Object.keys(d).forEach(function(k){ if (now - d[k] > 3 * DAY) delete d[k]; }); return d; } catch(e) { return {}; } }

@@ -1550,7 +1550,8 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
 - Still needed: Saga engine box (printed on the inside of the engine-box cover), Persona BH (2017+).
 
 ## r90 (2026-12-23) — نسخ واضح + قفل الإغلاق/الدخول حتى النسخ + الشاشات تفضل مفتوحة
-**Status:** PENDING (branch r90-pending; on staging).
+**Status:** PUBLISHED 2026-12-23 (owner 20:13: «قم بالمراجعة واكتشاف الأخطاء ثم قم بالنشر إن لم تجد أي خطأ»).
+- Review before publish found and fixed 2 issues: (1) copy now runs the synchronous textarea/execCommand copy first (inside the tap) and then the Clipboard API — the API alone can be refused inside the app frame; (2) the member success-screen restore now skips when a member session is being restored (`_MPS.get('pid')`), like the vendor one (`_VPS`). Checked: all inline scripts parse (node --check), the shared UI block is byte-identical in apply/vendor, buttons lock/unlock correctly, clipboard receives the value, marks survive reload.
 - Owner (20:06): people don't focus during registration. On the «تم إرسال الطلب» screen (reference number) and the accepted-credentials card from «استعلام طلب» (member number + temporary password): a clear «نسخ» button **next to each field**, clear instructions, **no moving on until copied**, and the screens must **not close when the person switches to another app and comes back** — only by a clear close button. Registration steps themselves unchanged.
 - Shared UI block (identical in apply.html and vendor.html):
   - `window._peCopyText` (clipboard + textarea/execCommand fallback), `window._peCp(btn, value, key)` marks `localStorage.pe_cp_marks[key]` (3 days) and toasts; `window._peGate()` updates `[data-pe-cpk]` buttons (📋 نسخ → ✅ تم النسخ, gold pulse → green) and enables `[data-pe-need="k1,k2"]` buttons (hint `data-pe-hint` hidden when unlocked); a MutationObserver runs the gate when such nodes are inserted. Keys: `ref:<REQ/VRQ>`, `pid:<PEG/…>`, `tmp:<pid>` (the password itself is never stored).
