@@ -1657,7 +1657,8 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
 - Tested: Exora 2010 / 2020 engine 42 + interior 31; Preve interior 31; Saga 2012=34; Gen-2 45; no errors.
 
 ## r100 (2026-12-24) — شعار الجروب داخل لوحة الفيوزات (A + B)
-**Status:** PENDING (branch r100-pending; on staging).
+**Status:** PUBLISHED 2026-12-24 (owner «ممتاز جدا ، نشر» 17:08).
+- **Standing rule (owner 17:08):** every NEW fuse box must get the same logo treatment (watermark B + moving emblem A). It is automatic in the renderer (svg() → pf-wm + spots()/embMove for any box in DATA); for each new box just verify a free spot exists and the emblem never covers a part.
 - Owner 16:52 idea → mockup (A corner emblem / B watermark / C header) → 17:00 «قم بتنفيذ A+B معا… على جميع العلب المتاحه… بلا أخطأ».
 - Logo = the app's official login logo (admin.html `login-logo`), black background removed → transparent PNG 220×192, 48 colours (~5 KB) embedded in fuse.js as `LOGO` (`__LOGO__` placeholder replaced at build from /home/claude/fuse/logo_b64.txt; build cmd now also `.replace('__LOGO__', logo)`).
 - (B) `pf-wm`: centred watermark, 62% of min(W,H), opacity .085, drawn right after the box body → under every part.
