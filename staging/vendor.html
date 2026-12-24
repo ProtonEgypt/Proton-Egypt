@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- build r90 · pe-portal -->
+<!-- build r91 · pe-portal -->
 <html lang="ar" dir="rtl">
 <head>
 <meta name="robots" content="noindex,nofollow">
@@ -1882,7 +1882,7 @@ function _vFunRender(){
       ranks.forEach(function(r){
         var e = x.ws[r], w = e.w;
         h += '<div class="vf-w"><small>' + (multi ? P.med(r) + ' ' + P.rankLbl(r) + (w.prize ? ' — 🎁 ' + _vfE(w.prize) : '') : '🏆 الفائز — طابق رقم العضوية مع «بطاقتي» عند الاستلام') + '</small><div class="vf-wr"><b>' + _vfE(w.name) + '</b><span dir="ltr">' + _vfE(w.pid) + '</span></div><em>' + _vfE(_vfDate(_vfMs(w.at))) + '</em></div>'
-          + (w.dlv ? '<div class="vf-ok">✅ تم تسليم الجائزة' + (w.dlvAt ? ' — ' + _vfE(_vfDate(_vfMs(w.dlvAt))) : '') + '</div>'
+          + (w.dlv ? '<div class="vf-ok">✅ تم تسليم الجائزة' + (w.dlvBy === 'member' ? ' (أكّدها الفائز)' : '') + (w.dlvAt ? ' — ' + _vfE(_vfDate(_vfMs(w.dlvAt))) : '') + '</div>'
                    : '<button type="button" class="vf-btn g" onclick="_vFunDlv(\'' + x.id + '\',' + r + ')">✅ تم تسليم الجائزة' + (multi ? ' (' + P.rankLbl(r) + ')' : '') + '</button>');
       });
     } else h += '<div class="vf-wait">⏳ لم يبدأ السحب بعد</div>';
