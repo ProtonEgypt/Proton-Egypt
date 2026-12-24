@@ -1638,3 +1638,4 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
   - `carKey`: /preve/ → preve, /exora/ → exora (admin «Preve / Exora» option still maps to preve).
   - Lab render: small horizontal fuses (h < 34, wide) print «ID · amp» on one line.
 - Tested: Preve engine 42 / interior 31; Exora 2015 engine 42, interior WIP; Exora 2010 WIP; Saga 2012=34, 2020=19; Gen-2 2007=45; no errors.
+- Owner 15:40: «في مصر البريفي و الاكسورا نفس علبة الفيوزات» → Exora: ALL years use `preve_e` (the Exora <2012 WIP rule removed; StartMyCar's different Exora 2010 box is the Malaysian CPS car, not Egypt). Exora interior still WIP (asked the owner whether the Preve interior box is also the same in Egypt). Tested: Exora 2010 / 2015 / no year = 42, no errors.
