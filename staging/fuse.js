@@ -14,8 +14,8 @@ var CARS = {
     { key:'s3', label:'2019 – 2020', en:'2019 – 2020', engine:null, inside:'saga_in' } ] },
   // بريفي: علبة الموتور (صورة غطاء Delphi — المالك 2026-12-24، ومطابقة لـ StartMyCar بريفي 2014) + العلبة الداخلية (StartMyCar بريفي 2014)
   preve: { name:'Proton Preve', vers:[ { key:'pv', label:'كل الموديلات', en:'All models', engine:'preve_e', inside:'preve_in' } ] },
-  // إكسورا: نفس علبة موتور البريفي من 2012 (Exora Bold / CFE). إكسورا 2009–2011 (CPS) علبتها مختلفة على StartMyCar → «جاري العمل». العلبة الداخلية لسه
-  exora: { name:'Proton Exora', vers:[ { key:'ex', label:'2012 وأحدث', en:'2012 and later', engine:'preve_e', inside:null } ] },
+  // إكسورا: نفس علبة موتور البريفي لكل الموديلات في مصر (تأكيد المالك 2026-12-24 15:40). العلبة الداخلية لسه
+  exora: { name:'Proton Exora', vers:[ { key:'ex', label:'كل الموديلات', en:'All models', engine:'preve_e', inside:null } ] },
   persona: { name:'Proton Persona', vers:[ { key:'v2', label:'2008 – 2016', en:'2008 – 2016', engine:'gen2_e2', inside:'gen2_in' } ] }
 };
 var IC = {
@@ -99,7 +99,6 @@ function mount(root, member){
   var key = carKey(member), year = parseInt(member && member.year, 10) || 0, car = CARS[key];
   var head = '<div class="pf-car"><div class="ic">🔌</div><div><b>لوحة الفيوزات لسيارتك</b><small>' + esc(member && member.model || '') + (year ? ' · ' + year : '') + '</small></div></div>';
   if (key === 'persona' && year >= 2017) car = null;
-  if (key === 'exora' && year && year < 2012) car = null; // إكسورا الأولى (CPS) علبة موتورها مختلفة — لسه
   if (key === 'saga' && year !== 2012 && !(year >= 2019 && year <= 2020)) car = null; // اللي لسه ماتنفذش → «جاري العمل»
   if (key === 'saga' && car) car = { name: car.name, vers: [ year === 2012 ? car.vers[0] : car.vers[1] ] };
   if (!car) { var nm = esc(member && member.model || 'سيارتك') + (year ? ' ' + year : '');
