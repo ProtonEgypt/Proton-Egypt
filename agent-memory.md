@@ -1620,3 +1620,14 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
 - `admin.html`: delivered label adds «— أكّدها الفائز» when dlvBy == 'member'. `vendor.html` r91: «✅ تم تسليم الجائزة (أكّدها الفائز)».
 - Versions: apply r96, vendor r91, admin r88 (VER, build-stamp, all 8 lazy files), index _REMOTE admin r88 / apply r96 / vendor r91, app-ver r96. fuse r94.
 - Checks: node --check on all inline scripts (apply, vendor, admin, index) + all admin-*.js; rules braces balanced (223/223). Not testable here: real rules engine; owner should test on staging with a test contest (draw → winner presses the button → admin & vendor show «أكّدها الفائز»).
+- Owner 13:41: firestore-r96.rules published on BOTH production and staging.
+
+## r97 (2026-12-24) — لوحة الفيوزات: علبة موتور بريفي وإكسورا
+**Status:** PENDING (branch r97-pending; on staging).
+- Owner 15:25: cover photo (Delphi) + real box photo: «هذه علبة فيوزات بروتون بريفي و اكسورا تطبق علي جميع موديلاتهم، علبة فيوزات الموتور، قم بالتنفيذ الان».
+- `preve_e` (vb 1200×990, lab mode — names printed inside like the cover): MINI EF1 25 ABS SOL, EF2 30 ST SOL, EF3 15 AC COMP, EF4 15 FUEL PUMP, EF5 10 INTER COOL, EF6 15 FRT FOG, EF7 10 RH HI, EF8 10 LH HI, EF9 15 LH LO, EF10 15 RH LO, EF11 10 LH POS, EF12 10 RH POS, EF13 10 ECU, EF14 15 IGN COIL, EF15 15 INJECTOR, EF16 15 SENSOR, EF17 10 BACKUP, EF18 10 TCU, EF19 10 ECU, EF24 15 DRL; spares 25/15/30/10; J-CASE JEF1 40 IEC BATT, JEF2 40 ABS PUMP, JEF3 20 EVP, JEF5 40 FAN HI, JEF6 40 FAN LO, JEF7 30 BLOWER; M-CASE MEF1 30 IGN SW, MEF2 30 PWR WDO; relays K1 fan hi, K2 fan lo, K3 blower (ISO mini), K4 starter, K8 main (280 H/C micro), K5 fuel pump, K9 backup (280 ultra micro), K6 fog, K7 low beam, K10 DRL (280 micro); 8 empty X slots.
+- Uncertain from the photo: JEF1's label on the cover is faded — placed in the only unlabeled J-case-size slot (bottom, left of the big X) by elimination (the real box shows 4×40A J-case); right column order read as EF9 / X / EF18 / EF10 / EF8; the slot by K5 read as EF6 (front fog next to K6 fog relay); bottom spare read as SPARE-30A (real box has a green 30 mini).
+- `fuse.js` r97 (prod source fuse_src_prod.js; staging-variant fuse_src.js updated the same): `carKey` /preve|exora/ → `preve`; `CARS.preve` one version «كل الموديلات» (engine `preve_e`, interior WIP); lab mode: any non-MINI fuse drawn as a block; card kind «Fuse M-CASE»; lab legend built from the box's own items (e.g. 10A … 40A J, 30A M). Saga mapping unchanged (r94: 2012 engine, 2019–2020 interior, rest WIP).
+- Admin «🔧 الصيانة» shows it automatically (Preve / Exora option, loads fuse.js live).
+- Versions: fuse r97, apply r97 (`_fuseOpen` expects r97), index apply r97 + app-ver r97. admin r88, vendor r91 unchanged.
+- Tested: Preve 2014 / Exora 2020 / Preve no year → 42 items, card shows J-CASE 20A EVP; interior → «جاري العمل على العلبة الداخلية»; Saga 2012=34, 2020=19, 2022 WIP; Gen-2 2007 & Persona 2012 = 45; no errors; no overflow at 390 px.
