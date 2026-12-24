@@ -1,4 +1,4 @@
-// PE-LAZY:fuse build r98 · لوحة الفيوزات (بوابة الأعضاء — للمشتركين)
+// PE-LAZY:fuse build r99 · لوحة الفيوزات (بوابة الأعضاء — للمشتركين)
 // المصدر: كتيب المالك العربي (مصر) — صور من المالك — ومطابق لموقع StartMyCar لنفس العلبة. الرسم مرسوم من جديد (ليس صوراً منقولة).
 (function(){
 'use strict';
@@ -14,8 +14,8 @@ var CARS = {
     { key:'s3', label:'2019 – 2020', en:'2019 – 2020', engine:null, inside:'saga_in' } ] },
   // بريفي: علبة الموتور (صورة غطاء Delphi — المالك 2026-12-24، ومطابقة لـ StartMyCar بريفي 2014) + العلبة الداخلية (StartMyCar بريفي 2014)
   preve: { name:'Proton Preve', vers:[ { key:'pv', label:'كل الموديلات', en:'All models', engine:'preve_e', inside:'preve_in' } ] },
-  // إكسورا: نفس علبة موتور البريفي لكل الموديلات في مصر (تأكيد المالك 2026-12-24 15:40). العلبة الداخلية لسه
-  exora: { name:'Proton Exora', vers:[ { key:'ex', label:'كل الموديلات', en:'All models', engine:'preve_e', inside:null } ] },
+  // إكسورا: نفس علبتي البريفي (الموتور + الداخلية) لكل الموديلات في مصر — المالك 2026-12-24 (15:40 الموتور، 16:05 الداخلية «حتى يظهر أي معلومة جديدة»)
+  exora: { name:'Proton Exora', vers:[ { key:'ex', label:'كل الموديلات', en:'All models', engine:'preve_e', inside:'preve_in' } ] },
   persona: { name:'Proton Persona', vers:[ { key:'v2', label:'2008 – 2016', en:'2008 – 2016', engine:'gen2_e2', inside:'gen2_in' } ] }
 };
 var IC = {
@@ -292,5 +292,5 @@ function mount(root, member){
   if (!window.__pfRs) { window.__pfRs = 1; window.addEventListener('resize', function(){ var c = root.querySelector('.it.on'); if (c) { var id = c.getAttribute('data-id'); st.cur = null; pick(id); } }); }
 }
 window.PEFuse = { mount: mount, _data: DATA };
-window.__peLazy_fuse = 'r98';
+window.__peLazy_fuse = 'r99';
 })();
