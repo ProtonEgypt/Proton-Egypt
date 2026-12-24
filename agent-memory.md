@@ -1651,7 +1651,7 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
 - Tested: Preve/Exora 42, Saga 2012=34, Saga 2020=19, Gen-2/Persona 45; 390 px no overflow; no errors.
 
 ## r99 (2026-12-24) — الإكسورا: نفس العلبة الداخلية للبريفي
-**Status:** PENDING (branch r99-pending; on staging).
+**Status:** PUBLISHED 2026-12-24 (owner «نشر» 16:07 — will review it on the main app).
 - Owner 16:05: «قم بتطبيق نفس المبدأ علي موديل الاكسورا و البريفي حتى يظهر أي معلومة جديدة» → `CARS.exora` inside = `preve_in` (engine already `preve_e`). If new info shows the Exora interior differs (StartMyCar Exora 2014 lists a different 27-fuse junction box, numbered 1–32 with R1–R6), split it then.
 - Versions: fuse r99, apply r99 (`_fuseOpen` expects r99), index apply r99 + app-ver r99.
 - Tested: Exora 2010 / 2020 engine 42 + interior 31; Preve interior 31; Saga 2012=34; Gen-2 45; no errors.
