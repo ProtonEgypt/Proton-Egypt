@@ -1,4 +1,4 @@
-// PE-LAZY:fuse build r99 · لوحة الفيوزات (بوابة الأعضاء — للمشتركين)
+// PE-LAZY:fuse build r100 · لوحة الفيوزات (بوابة الأعضاء — للمشتركين)
 // المصدر: كتيب المالك العربي (مصر) — صور من المالك — ومطابق لموقع StartMyCar لنفس العلبة. الرسم مرسوم من جديد (ليس صوراً منقولة).
 (function(){
 'use strict';
@@ -47,6 +47,7 @@ var IC = {
   rev:'<path d="M6 4v16M6 12h5a4 4 0 0 0 0-8H6M11 12l5 8"/>',
   nav:'<path d="M12 21s-6-6-6-11a6 6 0 0 1 12 0c0 5-6 11-6 11z"/><circle cx="12" cy="10" r="2"/>'
 };
+var LOGO = 'data:image/png;base64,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', LOGO_R = 192 / 220; // r100: شعار الجروب الرسمي (شفاف)
 var TXT = { ecu:'ECU', abs:'ABS', at:'A/T', mem:'M', spare:'S', obd:'OBD', bcm:'BCM', evp:'EVP' };
 function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
 function icon(n, sz){ sz = sz || 22; if (IC[n]) return '<svg viewBox="0 0 24 24" width="'+sz+'" height="'+sz+'" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'+IC[n]+'</svg>';
@@ -64,6 +65,7 @@ var CSS = '.pf{direction:rtl;font-family:Cairo,sans-serif;color:#eee}.pf *{box-s
  + '.pf-row{display:flex;gap:8px;overflow-x:auto;margin-bottom:10px;padding-bottom:2px;scrollbar-width:none}'
  + '.pf-chip{flex:none;border:1px solid rgba(201,168,76,.3);background:#15130e;color:#ddd;border-radius:999px;padding:8px 14px;font:inherit;font-size:13px;font-weight:700;cursor:pointer}'
  + '.pf-chip.on{background:linear-gradient(135deg,#b8902f,#E2C472);color:#111;border-color:transparent}'
+ + '.pf-emb{transition:transform .5s cubic-bezier(.2,.8,.2,1)}'
  + '.pf-warn{background:rgba(232,140,30,.16);border:1px solid rgba(232,140,30,.55);color:#ffd9a8;border-radius:12px;padding:10px 12px;margin:0 0 10px;font-size:12.5px;line-height:1.8}'
  + '.pf-hint{font-size:12px;color:rgba(255,255,255,.6);margin:-4px 2px 10px;line-height:1.7}'
  + '.pf-tools{display:flex;gap:8px;margin-bottom:10px}.pf-tools input{flex:1;min-width:0;background:#111114;border:1px solid #2c2c33;border-radius:12px;color:#fff;padding:10px 12px;font:inherit;font-size:14px}'
@@ -185,6 +187,60 @@ function mount(root, member){
     else o += badge(it.i, x + bw - Math.max(10, bw * .12), y + Math.max(10, bw * .12), Math.max(9, Math.min(15, bw * .13)));
     return o;
   }
+  // ── r100: شعار الجروب — (B) علامة مائية خفيفة تحت كل القطع + (A) شعار صغير في أكبر مساحة فاضية، بيبعد عن الكارت عند اختيار فيوز ──
+  function obst(B){
+    var R = [], m = 10;
+    B.items.forEach(function(it){
+      var x = it.x, y = it.y, w = it.w, h = it.h;
+      if (!B.lab && it.k !== 'r') {
+        if (it.t === 'MINI') { if (h > w * 1.4) { y -= 18; h += 18; } else { x -= 40; w += 40 + (it.i && w > 50 ? 40 : 0); } }
+        else { y -= 22; h += 22; }
+      }
+      R.push([x - m, y - m, w + 2 * m, h + 2 * m]);
+    });
+    (B.empty || []).forEach(function(e){ R.push([e[0] - m - (e[4] ? 34 : 0), e[1] - m, e[2] + 2 * m + (e[4] ? 34 : 0), e[3] + 2 * m]); });
+    (B.extra || []).forEach(function(x){
+      if (x.k === 'stud') R.push([x.x - 56, x.y - 56, 200, 152]);
+      else if (x.k === 'bplus') R.push([x.x - x.r - m, x.y - x.r - 22, 2 * x.r + 2 * m, 2 * x.r + 32]);
+      else R.push([x.x - m, x.y - m, x.w + 2 * m, x.h + 2 * m]);
+    });
+    return R;
+  }
+  function spots(B){
+    if (B._sp) return B._sp;
+    var W = B.vb[0], H = B.vb[1], R = obst(B), mn = Math.min(W, H), out = { s: 0, list: [] };
+    var hit = function(x, y, s, h){ for (var i = 0; i < R.length; i++) { var r = R[i]; if (x < r[0] + r[2] && x + s > r[0] && y < r[1] + r[3] && y + h > r[1]) return true; } return false; };
+    // أكبر حجم (لحد 15%) فيه مكانين فاضيين متباعدين على الأقل، عشان الشعار يقدر يتنقل بعيد عن الكارت
+    var first = null;
+    for (var f = .15; f >= .075; f -= .0125) {
+      var s = mn * f, h = s * LOGO_R, st2 = Math.max(4, mn / 90), L = [];
+      for (var y = 8; y + h <= H - 8; y += st2) for (var x = 8; x + s <= W - 8; x += st2) if (!hit(x, y, s, h)) L.push([x, y]);
+      if (!L.length) continue;
+      if (!first) first = { s: s, list: L };
+      var far = L.some(function(a){ return L.some(function(c){ return Math.abs(a[0] - c[0]) > s * 1.5 || Math.abs(a[1] - c[1]) > h * 1.5; }); });
+      if (far) { out.s = s; out.list = L; break; }
+    }
+    if (!out.list.length && first) { out.s = first.s; out.list = first.list; }
+    if (out.list.length) { // الافتراضي: أقرب مكان فاضي لركن من الأركان (شكل الشعار المطبوع على العلبة)
+      var best = null, bd = 1e18;
+      out.list.forEach(function(pt){ [[0, H], [W, H], [0, 0], [W, 0]].forEach(function(c, ci){ var d = Math.pow(pt[0] + out.s / 2 - c[0], 2) + Math.pow(pt[1] + out.s * LOGO_R / 2 - c[1], 2) + ci * 900; if (d < bd) { bd = d; best = pt; } }); });
+      out.def = best;
+    }
+    return (B._sp = out);
+  }
+  function embMove(away, avoid){
+    var g = root.querySelector('.pf-emb'), B = boxData(); if (!g || !B) return;
+    var sp = spots(B), s = sp.s, h = s * LOGO_R, to = sp.def;
+    if (away) {
+      var cx = away.x + away.w / 2, cy = away.y + away.h / 2, bd = -1;
+      sp.list.forEach(function(pt){
+        if (avoid && pt[0] < avoid[0] + avoid[2] && pt[0] + s > avoid[0] && pt[1] < avoid[1] + avoid[3] && pt[1] + h > avoid[1]) return;
+        var d = Math.pow(pt[0] + s / 2 - cx, 2) + Math.pow(pt[1] + h / 2 - cy, 2); if (d > bd) { bd = d; to = pt; }
+      });
+      if (bd < 0) to = sp.def; // مفيش مكان بعيد عن الكارت → يفضل في مكانه
+    }
+    g.style.transform = 'translate(' + to[0].toFixed(1) + 'px,' + to[1].toFixed(1) + 'px)';
+  }
   function svg(){
     var B = boxData(); if (!B) return '<div class="pf-soon" style="margin:4px"><div class="pf-gear">⚙️</div><b class="pf-wip">' + (st.box === 'engine' ? (st.en ? 'Engine fuse box — in progress' : 'جاري العمل على علبة فيوزات الموتور') : (st.en ? 'Interior fuse box — in progress' : 'جاري العمل على العلبة الداخلية')) + '</b><div class="pf-wt">' + (st.en ? 'It will appear here automatically when ready 💛' : 'هتظهر هنا تلقائياً أول ما تكتمل 💛') + '</div><div class="pf-help">📸 عندك صورة واضحة لغطاء ' + (st.box === 'engine' ? 'علبة فيوزات الموتور' : 'العلبة الداخلية') + ' من جوه؟ ابعتها من «💬 الدعم».</div></div>';
     var W = B.vb[0], H = B.vb[1], o = [];
@@ -197,6 +253,7 @@ function mount(root, member){
       + '<filter id="pfGlow" x="-40%" y="-40%" width="180%" height="180%"><feDropShadow dx="0" dy="0" stdDeviation="4" flood-color="#fff" flood-opacity=".95"/></filter></defs>');
     o.push('<rect x="-2" y="2" width="' + (W + 4) + '" height="' + (H + 4) + '" rx="26" fill="#111"/><rect x="-4" y="-4" width="' + (W + 8) + '" height="' + (H + 6) + '" rx="26" fill="url(#pfBody)" stroke="#1a1a1e" stroke-width="3"/>');
     o.push('<rect x="4" y="4" width="' + (W - 8) + '" height="' + (H - 8) + '" rx="20" fill="none" stroke="rgba(255,255,255,.07)" stroke-width="2"/>');
+    var wmw = Math.min(W, H) * .62; o.push('<image class="pf-wm" href="' + LOGO + '" x="' + ((W - wmw) / 2) + '" y="' + ((H - wmw * LOGO_R) / 2) + '" width="' + wmw + '" height="' + (wmw * LOGO_R) + '" opacity=".085" preserveAspectRatio="xMidYMid meet" pointer-events="none"/>');
     if (!B.lab) (B.empty || []).forEach(function(e){ o.push('<rect x="' + e[0] + '" y="' + e[1] + '" width="' + e[2] + '" height="' + e[3] + '" rx="4" fill="#26262b" stroke="#55555d" stroke-width="2"/>' + (e[4] ? '<text x="' + (e[0] - 8) + '" y="' + (e[1] + e[3] / 2 + 4) + '" text-anchor="end" fill="#8a8a93" font-size="12" font-family="Roboto,Arial">' + e[4] + '</text>' : '')); });
     if (B.lab) (B.empty || []).forEach(function(e){ o.push(sock(e[0], e[1], e[2], e[3])); });
     if (!B.lab) (B.empty || []).forEach(function(e){ if (e[5] === 'x') o.push('<path d="M' + (e[0] + 8) + ' ' + (e[1] + 6) + 'L' + (e[0] + e[2] - 8) + ' ' + (e[1] + e[3] - 6) + 'M' + (e[0] + e[2] - 8) + ' ' + (e[1] + 6) + 'L' + (e[0] + 8) + ' ' + (e[1] + e[3] - 6) + '" stroke="#55555d" stroke-width="2"/>'); });
@@ -242,6 +299,7 @@ function mount(root, member){
       }
       o.push(g + '</g>');
     });
+    var sp = spots(B); if (sp.def) o.push('<g class="pf-emb" pointer-events="none" style="transform:translate(' + sp.def[0].toFixed(1) + 'px,' + sp.def[1].toFixed(1) + 'px)"><image href="' + LOGO + '" width="' + sp.s.toFixed(1) + '" height="' + (sp.s * LOGO_R).toFixed(1) + '" opacity=".9" preserveAspectRatio="xMidYMid meet"/></g>');
     o.push('<line class="pf-ln" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity="0"/></svg>');
     return o.join('');
   }
@@ -258,7 +316,7 @@ function mount(root, member){
     if (!S || !ln) return;
     var it = items().filter(function(x){ return x.id === id; })[0];
     root.querySelectorAll('.it').forEach(function(e){ e.classList.toggle('on', !!it && e.getAttribute('data-id') === id && st.cur !== id); });
-    if (!it || st.cur === id) { st.cur = null; stage.classList.remove('dim'); card.style.display = 'none'; ln.setAttribute('opacity', 0); return; }
+    if (!it || st.cur === id) { st.cur = null; stage.classList.remove('dim'); card.style.display = 'none'; ln.setAttribute('opacity', 0); embMove(null); return; }
     st.cur = id; stage.classList.add('dim');
     var c = color(it), amp = it.k === 'r' ? '' : (it.a ? '<span class="amp" style="background:' + c + ';' + (dark(it) ? 'color:#222' : '') + '">' + esc(it.a) + 'A</span>' : '');
     var kind = it.k === 'r' ? 'Relay' : it.t === 'BLOCK' ? 'Fuse' : (it.t === 'MINI' ? 'Fuse MINI' : (it.t === 'J-CASE' ? 'Fuse J-CASE' : it.t === 'M-CASE' ? 'Fuse M-CASE' : 'Fuse Cartridge'));
@@ -273,6 +331,7 @@ function mount(root, member){
     var ax = left ? cl : cl + cw, ay = top + ch / 2;
     ln.setAttribute('x1', it.x + it.w / 2); ln.setAttribute('y1', it.y + it.h / 2);
     ln.setAttribute('x2', (ax - (sr.left - pr.left)) / k + ox); ln.setAttribute('y2', (ay - (sr.top - pr.top)) / k + oy); ln.setAttribute('opacity', .92);
+    embMove(it, [(cl - (sr.left - pr.left)) / k + ox, (top - (sr.top - pr.top)) / k + oy, cw / k, ch / k]);
     void cx;
   }
   function wire(){
@@ -292,5 +351,5 @@ function mount(root, member){
   if (!window.__pfRs) { window.__pfRs = 1; window.addEventListener('resize', function(){ var c = root.querySelector('.it.on'); if (c) { var id = c.getAttribute('data-id'); st.cur = null; pick(id); } }); }
 }
 window.PEFuse = { mount: mount, _data: DATA };
-window.__peLazy_fuse = 'r99';
+window.__peLazy_fuse = 'r100';
 })();

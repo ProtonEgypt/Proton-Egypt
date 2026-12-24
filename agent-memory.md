@@ -1655,3 +1655,12 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
 - Owner 16:05: «قم بتطبيق نفس المبدأ علي موديل الاكسورا و البريفي حتى يظهر أي معلومة جديدة» → `CARS.exora` inside = `preve_in` (engine already `preve_e`). If new info shows the Exora interior differs (StartMyCar Exora 2014 lists a different 27-fuse junction box, numbered 1–32 with R1–R6), split it then.
 - Versions: fuse r99, apply r99 (`_fuseOpen` expects r99), index apply r99 + app-ver r99.
 - Tested: Exora 2010 / 2020 engine 42 + interior 31; Preve interior 31; Saga 2012=34; Gen-2 45; no errors.
+
+## r100 (2026-12-24) — شعار الجروب داخل لوحة الفيوزات (A + B)
+**Status:** PENDING (branch r100-pending; on staging).
+- Owner 16:52 idea → mockup (A corner emblem / B watermark / C header) → 17:00 «قم بتنفيذ A+B معا… على جميع العلب المتاحه… بلا أخطأ».
+- Logo = the app's official login logo (admin.html `login-logo`), black background removed → transparent PNG 220×192, 48 colours (~5 KB) embedded in fuse.js as `LOGO` (`__LOGO__` placeholder replaced at build from /home/claude/fuse/logo_b64.txt; build cmd now also `.replace('__LOGO__', logo)`).
+- (B) `pf-wm`: centred watermark, 62% of min(W,H), opacity .085, drawn right after the box body → under every part.
+- (A) `pf-emb`: emblem (opacity .9) placed automatically in free space: `obst(B)` = every item/empty slot/extra (+10 margin; non-lab MINI labels/icons and J-case labels included, studs incl. cable), `spots(B)` scans the box for the largest size (15% → 7.5% of min(W,H)) that has ≥2 separated free spots; default = free spot nearest a corner; `embMove(item, cardRect)` on pick moves it (CSS transition .5s) to the free spot farthest from the picked part and outside the card; back to default on close. Works on all 7 boxes: Gen-2 e1 / e2 / interior, Persona (e2 + interior), Saga 2012 engine, Saga 2020 interior, Preve/Exora engine + interior. Also in admin «🔧 الصيانة» (loads fuse.js live).
+- Tested: every box screenshot (no overlap with parts/labels), picks on 6+ parts per box (emblem uses 2–6 positions, never under the card), 390/430 px, no errors.
+- Versions: fuse r100, apply r100 (`_fuseOpen` expects r100), index apply r100 + app-ver r100.
