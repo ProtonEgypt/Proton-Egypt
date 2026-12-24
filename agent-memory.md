@@ -1623,7 +1623,7 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
 - Owner 13:41: firestore-r96.rules published on BOTH production and staging.
 
 ## r97 (2026-12-24) — لوحة الفيوزات: علبة موتور بريفي وإكسورا
-**Status:** PENDING (branch r97-pending; on staging).
+**Status:** PUBLISHED 2026-12-24 (owner «نشر» 15:50).
 - Owner 15:25: cover photo (Delphi) + real box photo: «هذه علبة فيوزات بروتون بريفي و اكسورا تطبق علي جميع موديلاتهم، علبة فيوزات الموتور، قم بالتنفيذ الان».
 - `preve_e` (vb 1200×990, lab mode — names printed inside like the cover): MINI EF1 25 ABS SOL, EF2 30 ST SOL, EF3 15 AC COMP, EF4 15 FUEL PUMP, EF5 10 INTER COOL, EF6 15 FRT FOG, EF7 10 RH HI, EF8 10 LH HI, EF9 15 LH LO, EF10 15 RH LO, EF11 10 LH POS, EF12 10 RH POS, EF13 10 ECU, EF14 15 IGN COIL, EF15 15 INJECTOR, EF16 15 SENSOR, EF17 10 BACKUP, EF18 10 TCU, EF19 10 ECU, EF24 15 DRL; spares 25/15/30/10; J-CASE JEF1 40 IEC BATT, JEF2 40 ABS PUMP, JEF3 20 EVP, JEF5 40 FAN HI, JEF6 40 FAN LO, JEF7 30 BLOWER; M-CASE MEF1 30 IGN SW, MEF2 30 PWR WDO; relays K1 fan hi, K2 fan lo, K3 blower (ISO mini), K4 starter, K8 main (280 H/C micro), K5 fuel pump, K9 backup (280 ultra micro), K6 fog, K7 low beam, K10 DRL (280 micro); 8 empty X slots.
 - Uncertain from the photo: JEF1's label on the cover is faded — placed in the only unlabeled J-case-size slot (bottom, left of the big X) by elimination (the real box shows 4×40A J-case); right column order read as EF9 / X / EF18 / EF10 / EF8; the slot by K5 read as EF6 (front fog next to K6 fog relay); bottom spare read as SPARE-30A (real box has a green 30 mini).
