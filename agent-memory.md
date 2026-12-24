@@ -1631,3 +1631,10 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
 - Admin «🔧 الصيانة» shows it automatically (Preve / Exora option, loads fuse.js live).
 - Versions: fuse r97, apply r97 (`_fuseOpen` expects r97), index apply r97 + app-ver r97. admin r88, vendor r91 unchanged.
 - Tested: Preve 2014 / Exora 2020 / Preve no year → 42 items, card shows J-CASE 20A EVP; interior → «جاري العمل على العلبة الداخلية»; Saga 2012=34, 2020=19, 2022 WIP; Gen-2 2007 & Persona 2012 = 45; no errors; no overflow at 390 px.
+- Owner 15:33: «لماذا لا تستعين بالموقع وتقوم بالمراجعة وإصلاح وإكمال ما ينقصك» → checked StartMyCar (cloud browser, interactive diagrams):
+  - Preve 2014 «Engine Fuse Panel» = same box (same amps/functions as the cover; site numbers 1–39). Confirmed: right column top = LH HI BEAM 10A (EF8), bottom = LH LO BEAM 15A (EF9) → FIXED (r97 first draft had them swapped); EF6 next to K5 ✓; JEF1 IEC BATT 40A at the bottom slot ✓ (site #37); the 4th right-column slot (EF10 on the cover) is empty on the site's car — kept per the cover legend.
+  - NEW `preve_in` (Preve interior, StartMyCar Preve 2014 «Internal compartment fuse box»): left column top→bottom F4–F15, middle F29→F22, right F21→F16, top F32 10A (IGN1 OFF) + F33 15A (ACC), relays K1 power window, K2 power socket, K3 gearshift solenoid (under K1), fuse puller, 5 empty slots. Positions verified by clicking F29 / K3 / F28 on the site.
+  - Exora: StartMyCar Exora 2010 engine box is DIFFERENT (CPS: 50A main, 100A alternator, R1–R17) → `exora` split from `preve`: Exora 2012+ → `preve_e` engine (owner's statement; site has no engine box for Exora 2012+), Exora < 2012 / no year → «جاري العمل»; Exora interior (site has 27 fuses, irregular layout) NOT done yet → WIP.
+  - `carKey`: /preve/ → preve, /exora/ → exora (admin «Preve / Exora» option still maps to preve).
+  - Lab render: small horizontal fuses (h < 34, wide) print «ID · amp» on one line.
+- Tested: Preve engine 42 / interior 31; Exora 2015 engine 42, interior WIP; Exora 2010 WIP; Saga 2012=34, 2020=19; Gen-2 2007=45; no errors.
