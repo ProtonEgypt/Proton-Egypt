@@ -3819,7 +3819,7 @@ window._peLazy = function(name){
   window.__peLz = window.__peLz || {};
   if (window['__peLazy_' + name]) return Promise.resolve();
   if (window.__peLz[name]) return window.__peLz[name];
-  const VER = 'r87';
+  const VER = 'r88';
   const base = (function(){
     try { if (window.parent && window.parent !== window) { const h = window.parent.location.href; if (/^https?:/.test(h)) return h.split('#')[0].split('?')[0].replace(/[^\/]*$/, ''); } } catch(e) {}
     const h = location.href; return /^https?:/.test(h) ? h.split('#')[0].split('?')[0].replace(/[^\/]*$/, '') : 'https://protonegypt.github.io/Proton-Egypt/';
@@ -4293,7 +4293,7 @@ function resetAdminSessionTimer() {
       if (!d) h += '<div class="fn-dl-s">— لم يُسحب هذا المركز</div><button class="fn-b" onclick="window._fnDraw(\'' + x.docId + '\',' + r + ')">🎡 سحب هذا المركز</button>';
       else if (!wn) h += '<div class="fn-dl-w"><b>🏆 ' + _fnE(d.name) + '</b><span dir="ltr">' + _fnE(d.pid) + '</span></div><div class="fn-dl-s">⏳ بيانات الفائز الكاملة غير متاحة</div>';
       else h += '<div class="fn-dl-w"><b>🏆 ' + _fnE(wn.name || '') + '</b><span dir="ltr">' + _fnE(wn.pid || '') + '</span></div>'
-        + '<div class="fn-dl-s">' + (wn.dlv ? '✅ تم تسليم الجائزة' + (wn.dlvBy === 'vendor' ? ' — أكّدها الراعي' : '') + (wn.dlvAt ? '<small>' + _fnE(_fnDate(wn.dlvAt.seconds ? wn.dlvAt.seconds * 1000 : Date.parse(wn.dlvAt))) + '</small>' : '')
+        + '<div class="fn-dl-s">' + (wn.dlv ? '✅ تم تسليم الجائزة' + (wn.dlvBy === 'vendor' ? ' — أكّدها الراعي' : wn.dlvBy === 'member' ? ' — أكّدها الفائز' : '') + (wn.dlvAt ? '<small>' + _fnE(_fnDate(wn.dlvAt.seconds ? wn.dlvAt.seconds * 1000 : Date.parse(wn.dlvAt))) + '</small>' : '')
           : '⏳ لم تُسلَّم الجائزة بعد' + (x.sp && x.sp.k === 'v' ? ' — في انتظار تأكيد ' + _fnE(x.sp.name) : '')) + '</div>'
         + (wn.dlv ? '' : '<div class="fn-wl-a"><button class="fn-b" onclick="window._fnDlv(\'' + x.docId + '\',' + r + ')">✅ تأكيد تسليم الجائزة</button><button class="fn-b" onclick="window._fnDraw(\'' + x.docId + '\',' + r + ')">🔄 إعادة سحب ' + (multi ? 'هذا المركز' : 'الفائز') + '</button></div>');
       h += '</div>';
@@ -5949,7 +5949,7 @@ textarea.pl-pay{min-height:90px}
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r87 · 2026-12-23</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r88 · 2026-12-24</div>
         </div>
 
         <div class="dv-sec">

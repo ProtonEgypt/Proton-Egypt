@@ -1,4 +1,4 @@
-/* PE-LAZY:rules build r87 — نص قواعد Firestore (المرجع الأساسي) — يُعرض في «الإحصائيات» ويُنسخ للنشر (r74) */
+/* PE-LAZY:rules build r88 — نص قواعد Firestore (المرجع الأساسي) — يُعرض في «الإحصائيات» ويُنسخ للنشر (r74) */
 window.FIRESTORE_RULES_TEMPLATE = `rules_version = '2';
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1140,11 +1140,17 @@ service cloud.firestore {
     match /fun_win/{fid} {
       allow read: if isAdmin() || isStaff()
         || (isVendor() && resource.data.spV == vSess().docId);
+      // r96: الفائز نفسه يقرأ سجل جائزته فقط
+      allow get: if isMember() && resource.data.pid == mSess().pid;
       allow create, delete: if isAdmin() || isStaff();
       allow update: if isAdmin() || isStaff()
         || (isVendor() && resource.data.spV == vSess().docId && resource.data.dlv == false
             && onlyChanged(['dlv', 'dlvAt', 'dlvBy'])
-            && request.resource.data.dlv == true && request.resource.data.dlvAt == request.time && request.resource.data.dlvBy == 'vendor');
+            && request.resource.data.dlv == true && request.resource.data.dlvAt == request.time && request.resource.data.dlvBy == 'vendor')
+        // r96: الفائز يؤكد «تم استلام الهدية» مرة واحدة فقط (لا يغيّر أي حقل آخر)
+        || (isMember() && resource.data.pid == mSess().pid && resource.data.dlv == false
+            && onlyChanged(['dlv', 'dlvAt', 'dlvBy'])
+            && request.resource.data.dlv == true && request.resource.data.dlvAt == request.time && request.resource.data.dlvBy == 'member');
     }
     match /fun_reg/{rid} {
       allow get: if isAdmin() || isStaff()
@@ -1390,4 +1396,4 @@ service cloud.firestore {
     }
   }
 }`;
-window.__peLazy_rules = 'r87';
+window.__peLazy_rules = 'r88';
