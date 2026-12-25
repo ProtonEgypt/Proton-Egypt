@@ -1,4 +1,4 @@
-/* PE-LAZY:store build v2.1 — قسم «متجر قطع الغيار» + المستندات المسلسلة في لوحة التحكم، يُحمَّل عند أول استخدام (r74) */
+/* PE-LAZY:store build v2.2 — قسم «متجر قطع الغيار» + المستندات المسلسلة في لوحة التحكم، يُحمَّل عند أول استخدام (r74) */
 (function(){
 'use strict';
 // ربط بدوال الوحدة الرئيسية (تُعرَّف في admin.html عبر window.__peM)
@@ -1616,4 +1616,4 @@ window._stImportRun = async function(file){
   };
 })();
 
-window.__peLazy_store = 'v2.1';
+window.__peLazy_store = 'v2.2';

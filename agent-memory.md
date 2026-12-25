@@ -1702,3 +1702,15 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
 - New: last-backup line in the backup box (`#bk-last`, localStorage `pe_last_bk`, per device) shown when the dev menu opens / after a backup; weekly reminder toast for the admin role (`_bkRemind` from loadAll, max once a day via `pe_bk_nag`) when no backup or >7 days. Note text: keep the file outside the phone (Drive/email).
 - Tests: node stubs — 53 collections fetched incl. all fun_*, file built, last-backup text/chip, reminder once a day and silent after a backup, restore list excludes fun_att. All scripts node --check OK.
 - Versions: admin v2.1 (VER, stamp, 8 lazy files, _REMOTE.admin), index footer v2.1. apply/vendor/verify/fuse stay v2.0.
+
+## v2.2 (2026-12-25) — دخول الأدمن على نت ضعيف
+**Status:** PENDING (branch v2.2-pending; on staging).
+- Owner 22:04 (weak mobile network): admin login «didn't respond» many times; then the app opened with the banner «رفض Firebase قراءة البيانات (HTTP 403) — الدخول الآمن غير مفعّل · anonymous · مستند الأدمن غير موجود · members».
+- Cause: Firebase Auth sign-in (`identitytoolkit signInWithPassword`, needs the App Check header too) failed/timed out on the weak network; `_fbSignIn` returned null exactly like a wrong password, `_adminSecureSignIn` → false, then the legacy hash list (adminAccounts) matched → the app opened as admin WITHOUT a Firebase session (anonymous token) → every read denied (403). The button also had no busy state, so repeated taps fired parallel attempts; network failures were also counted as wrong-password attempts (brute-force lock). Session restore (8 s race) had the same hole: restore failed → opened without secure session.
+- Fixes (admin.html only):
+  - `_fbSignIn`: 3 tries (backoff 1.5 s/3 s), 15 s timeout each (AbortController), App Check header capped at 8 s; returns null ONLY for real credential errors (INVALID_LOGIN_CREDENTIALS / INVALID_PASSWORD / EMAIL_NOT_FOUND / USER_DISABLED / INVALID_EMAIL / MISSING_PASSWORD); TOO_MANY_ATTEMPTS → Error('MANY'); anything else → Error('NET').
+  - `_adminSecureSignIn` returns 'net' (also when reading app_config/adminAuth fails) or 'many'.
+  - `doLogin` → busy guard (`_loginBusy`, button «⏳ جارٍ الدخول…» disabled) + `_doLoginInner`; 'net' → «📶 الاتصال ضعيف…» (no brute-force count, app not opened); 'many' → wait message.
+  - Session restore: secure restore race 15 s; if no secure session → ask to log in again (code NET → «📶 الاتصال ضعيف — تعذّرت استعادة جلسة الإدارة…») instead of opening a 403 app.
+- Tests (node stubs): ok→true (1 call), bad→false (1 call), TOO_MANY→'many', 503/network→'net' after 3 calls (~4.5 s), adminAuth read failure→'net'; doLogin: second tap ignored while busy, net message shown, BF count stays 0, button restored. All scripts node --check OK.
+- Versions: admin v2.2 (VER, stamp, 8 lazy files, _REMOTE.admin), index footer v2.2. apply/vendor/verify/fuse stay v2.0.
