@@ -141,8 +141,17 @@ window.loadCommPage = async function(force){
     showToast('⚠️ تعذّر التحديث — ' + (e.message || ''), 'error');
   }
   render();
-  // r89: فتح مركز التواصل = شاف التذاكر (كل تذكرة جديدة ليها نقطة «غير مقروءة» هنا) → إشعارات «الدعم» في الجرس تتحذف بدل ما تفضل محفوظة
-  if (C.at) { try { window._dropNotifsByType && window._dropNotifsByType('support'); } catch(_dn) {} }
+  // r89b: المحادثة المفتوحة حالياً وصلها رد جديد → نعرضه فوراً ونعتبره مقروء (الأدمن قدامه)
+  if (C.cur && document.getElementById('cm-ov')) {
+    const ct = C.th.find(function(x){ return x.id === C.cur; });
+    if (ct) {
+      if (ct.aUnread) { ct.aUnread = false; badge(); _fsPatch('support', ct.id, { aUnread: false }).catch(function(){}); }
+      if ((ct.msgs || []).length !== C.curN) { const fa = document.activeElement && document.activeElement.id === 'cm-rep'; drawThread(); if (fa) { const ta = document.getElementById('cm-rep'); if (ta) { ta.focus(); ta.selectionStart = ta.selectionEnd = ta.value.length; } } }
+    }
+  }
+  // r89b: جرس الإشعارات = نقطة «التواصل» — إشعار الدعم يفضل طول ما محادثته لسه ما اتقرتش، ويتحذف أول ما تتقري
+  syncBell();
+  window._cmOpenPending();
   if (_d) {
     if (C.tab === 'compose' && C.ann === null) loadAnn();
     if (_d.cur && C.th.some(function(x){ return x.id === _d.cur; })) window._cmOpen(_d.cur);
@@ -218,7 +227,25 @@ window._cmOpen = function(id){
   const t = C.th.find(function(x){ return x.id === id; }); if (!t) return;
   C.cur = id; C.draft = C.reps[id] || ''; saveDraft();
   if (t.aUnread) { t.aUnread = false; badge(); _fsPatch('support', id, { aUnread: false }).catch(function(){}); }
-  drawThread(); render();
+  drawThread(); render(); syncBell();
+};
+// r89b: إشعارات «الدعم» في الجرس مربوطة بصاحب المحادثة (البوابات بتكتب «(من PEG-…)» في آخر الإشعار):
+// نحذف الإشعار لما ما يبقاش لصاحبه أي محادثة غير مقروءة — كده الجرس ونقطة «التواصل» دايماً متطابقين
+function _supOwner(d){ const m = String((d && d.body) || '').match(/\(من ([^()]+)\)\s*$/); return m ? m[1].trim() : ''; }
+function syncBell(){
+  if (!C.at || !window._dropNotifsByType) return;
+  const un = {}; let any = false;
+  C.th.forEach(function(t){ if (t.aUnread) { un[String(t.owner || '')] = 1; any = true; } });
+  window._dropNotifsByType('support', function(d){ const o = _supOwner(d); return o ? !un[o] : !any; }).catch(function(){});
+}
+// r89b: الضغط على إشعار دعم من الجرس → يفتح المحادثة بتاعته مباشرة (رقم التذكرة في العنوان، أو أحدث محادثة غير مقروءة لصاحبه)
+window._cmOpenPending = function(){
+  const p = window._cmPendingOpen; if (!p || !C.at) return;
+  window._cmPendingOpen = null;
+  const own = _supOwner({ body: p.body });
+  let t = C.th.find(function(x){ return x.type !== 'dm' && p.title.indexOf(tno(x.id)) >= 0 && (!own || x.owner === own); });
+  if (!t && own) t = C.th.find(function(x){ return x.owner === own && x.aUnread; }) || C.th.find(function(x){ return x.owner === own; });
+  if (t) window._cmOpen(t.id);
 };
 window._cmClose = function(){ const o = document.getElementById('cm-ov'); if (o) o.remove(); C.cur = null; saveDraft(); };
 function drawThread(){
@@ -226,6 +253,7 @@ function drawThread(){
   let o = document.getElementById('cm-ov');
   if (!o) { o = document.createElement('div'); o.id = 'cm-ov'; o.className = 'cm-ov'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.onclick = function(e){ if (e.target === o) window._cmClose(); }; document.body.appendChild(o); }
   const dm = t.type === 'dm', msgs = t.msgs || [], closed = t.status === 'closed';
+  C.curN = msgs.length;
   let h = '<div class="cm-panel"><div class="cm-ph"><div style="flex:1;min-width:0">'
     + '<div style="font-weight:900;font-size:15px;color:#fff;line-height:1.5">' + (dm ? 'رسالة: ' : '') + esc(t.subject) + '</div>'
     + '<div class="cm-row" style="justify-content:flex-start;flex-wrap:wrap;margin-top:2px">' + (dm ? '' : '<span style="direction:ltr">' + tno(t.id) + '</span><span>' + esc(CAT_L[t.cat] || '') + '</span>') + stB(t.status) + '</div>'
@@ -279,7 +307,7 @@ window._cmReply = async function(st){
     notify(t.owner, head, txt.slice(0, 200), 'comm_reply');
     try { logActivity('رد على ' + (t.type === 'dm' ? 'رسالة' : 'تذكرة دعم'), t.owner, (t.type === 'dm' ? '' : tno(t.id) + ' — ') + String(t.subject || '').slice(0, 60)); } catch(_l) {}
     showToast('✅ تم إرسال الرد', 'success');
-    drawThread(); render();
+    drawThread(); render(); syncBell();
   } catch(e) { showToast('❌ لم يُرسل الرد: ' + (e.message || ''), 'error'); }
   C.busy = false; if (btn) btn.disabled = false;
 };
