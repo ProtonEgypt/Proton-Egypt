@@ -1667,7 +1667,7 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
 - Versions: fuse r100, apply r100 (`_fuseOpen` expects r100), index apply r100 + app-ver r100.
 
 ## r101 (2026-12-25) — إشعارات لوحة التحكم: ما تفضلش محفوظة بعد ما تتشاف
-**Status:** PENDING (branch r101-pending; on staging).
+**Status:** PUBLISHED 2026-12-25 (r101 + r101b + r101c merged to main).
 - Owner 06:05: notifications of the comm section stay in the admin bell after being read/clicked; he deletes them by hand → audit + fix all admin notifications.
 - Findings: (1) support notifications (portals send `data.type:'support'`, no ticket id) were never deleted — not by opening the comm center, replying, or clicking «فتح الطلب»; the comm sweep only cleans member-side comm_* types. (2) Opening the bell marks everything read but nothing ever removes read items, so store_order / market_ad / market_pay / offer_request / payment_proof / self_reset / store_stock / report / ban_appeal / info notifications pile up forever. (3) Only the «🔗 فتح الطلب» button navigated; tapping the notification itself did nothing. Request types (member/vendor request, resets, data change, deletion) were already removed when handled (deleteNotifByRef / _dropNotif) — unchanged.
 - Fixes (admin side only, no rules change, no portal change):
