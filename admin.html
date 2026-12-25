@@ -1046,6 +1046,7 @@ window.verifyDevPassword = async function() {
     document.getElementById('dev-pw-error').style.display = 'none';
     document.getElementById('dev-password-section').style.display = 'none';
     document.getElementById('dev-menu-section').style.display = 'block';
+    try { window._bkShowLast(); } catch(_bl) {}
     setTimeout(()=>window.loadSAAccounts(),200);
   };
   try {
@@ -1282,7 +1283,30 @@ window._BK_COLS = ['app_config','settings','counters','members','member_secrets'
   'payment_proofs','payment_proof_images','activity_log',
   'store_items','store_item_images','store_item_costs','store_orders','store_stock_moves',
   'market_ads','market_details','market_photos','market_private','market_negs','market_trust','market_daily','market_pay','market_pay_img','market_visitors','market_vlink',
-  'support','support_img','inbox','announcements'];
+  'support','support_img','inbox','announcements',
+  // v2.1: المسابقات (كانت ناقصة من النسخة) — fun_att (تأكيد الحضور) يُحفظ للرجوع فقط ولا يُستعاد: القواعد تسمح للعضو نفسه بإنشائه وقت المسابقة
+  'fun','fun_cnt','fun_reg','fun_win','fun_att'];
+window._BK_NORESTORE = { fun_att: 1 };
+// لا تُنسخ عمداً: recovery / recovery_att / recovery_pub (بيانات استعادة كلمة المرور السرية — القواعد تمنع قراءتها، والعضو يعيد ضبطها بنفسه)
+// v2.1: آخر نسخة احتياطية (على هذا الجهاز) + تذكير هادئ لو عدّى أسبوع
+window._bkLastTxt = function(){
+  let t = 0; try { t = parseInt(localStorage.getItem('pe_last_bk') || '0', 10) || 0; } catch(_l) {}
+  if (!t) return '⚠️ لم تُحفظ نسخة احتياطية من هذا الجهاز بعد';
+  const d = Math.floor((Date.now() - t) / 86400000);
+  return (d >= 7 ? '⚠️ ' : '✅ ') + 'آخر نسخة: ' + (d < 1 ? 'اليوم' : d === 1 ? 'أمس' : 'منذ ' + d + ' يوم') + ' (' + new Date(t).toLocaleDateString('ar-EG') + ')';
+};
+window._bkShowLast = function(){ const el = document.getElementById('bk-last'); if (el) el.textContent = window._bkLastTxt(); };
+window._bkRemind = function(){
+  if (window._currentRole !== 'admin') return;
+  try {
+    const t = parseInt(localStorage.getItem('pe_last_bk') || '0', 10) || 0;
+    const today = new Date().toDateString();
+    if (t && Date.now() - t < 7 * 86400000) return;
+    if (localStorage.getItem('pe_bk_nag') === today) return;
+    localStorage.setItem('pe_bk_nag', today);
+    showToast('💾 ' + (t ? 'عدّى أسبوع من آخر نسخة احتياطية' : 'لسه ما اتحفظتش نسخة احتياطية') + ' — من ⚙️ ← النسخ الاحتياطي ← حفظ نسخة', 'info');
+  } catch(_r) {}
+};
 async function _bkFetchAll(col){
   const out = []; let pt = null; const h = await _fsAuthHeaders();
   do { let url = _FS_BASE + '/' + col + '?key=' + _FS_KEY + '&pageSize=300'; if (pt) url += '&pageToken=' + encodeURIComponent(pt);
@@ -1308,6 +1332,7 @@ window.doBackup = async function() {
     a2.href = url; a2.download = 'proton-backup-' + new Date().toISOString().replace(/[:T]/g, '-').slice(0, 16) + '.json';
     document.body.appendChild(a2); a2.click(); document.body.removeChild(a2); setTimeout(function(){ URL.revokeObjectURL(url); }, 4000);
     const errN = Object.keys(backup.errors).length;
+    try { localStorage.setItem('pe_last_bk', String(Date.now())); window._bkShowLast(); } catch(_lb) {}
     try { await logActivity('نسخة احتياطية', 'backup', total + ' مستند — ' + Math.round(json.length / 1024) + ' KB' + (errN ? ' — تعذّر ' + errN + ' مجموعة' : '')); } catch(_l) {}
     showToast(errN ? '⚠️ تم الحفظ (' + total + ' مستند) — تعذّرت قراءة: ' + Object.keys(backup.errors).join('، ') : '✅ تم حفظ النسخة الاحتياطية — ' + total + ' مستند (' + Math.round(json.length / 1024) + ' KB)', errN ? 'error' : 'success');
   } catch(e) { showToast('❌ حدث خطأ أثناء الحفظ: ' + e.message, 'error'); }
@@ -1334,7 +1359,7 @@ window.doRestoreBackup = async function(event) {
     // r30.4: الإصدار 2 = { _id, f } — الإصدار 1 القديم = حقول مسطّحة مع docId
     const v2 = backup.version >= 2;
     const okCols = new Set(window._BK_COLS);
-    const cols = Object.keys(backup.data).filter(function(c){ return okCols.has(c); });
+    const cols = Object.keys(backup.data).filter(function(c){ return okCols.has(c) && !window._BK_NORESTORE[c]; });
     const nDocs = cols.reduce(function(a, c){ return a + (Array.isArray(backup.data[c]) ? backup.data[c].length : 0); }, 0);
     if (!(await window._peConfirm('استعادة ' + nDocs + ' مستند من نسخة ' + String(backup.date || '').slice(0, 10) + '؟\n\nتُضاف المستندات غير الموجودة فقط — ولا يُستبدل أي مستند موجود حالياً.', {tone:'gold',icon:'ok',title:'تأكيد',ok:'تأكيد'}))) return;
     showLoading(true);
@@ -1850,6 +1875,7 @@ function updateStats() {
   try { setTimeout(function(){ window._commBadge && window._commBadge().catch(function(){}); }, 6500); } catch(_cb) {}
   try { setTimeout(function(){ window._commDraftResume && window._commDraftResume(); }, 1800); } catch(_cd) {}
   try { setTimeout(function(){ window._stRefreshBadge && window._stRefreshBadge(); }, 6000); } catch(_sb) {}
+  try { setTimeout(function(){ window._bkRemind && window._bkRemind(); }, 9000); } catch(_bk) {}
 }
 
 // ── OFFERS ADMIN ─────────────────────────────────────────────
@@ -3855,7 +3881,7 @@ window._peLazy = function(name){
   window.__peLz = window.__peLz || {};
   if (window['__peLazy_' + name]) return Promise.resolve();
   if (window.__peLz[name]) return window.__peLz[name];
-  const VER = 'v2.0';
+  const VER = 'v2.1';
   const base = (function(){
     try { if (window.parent && window.parent !== window) { const h = window.parent.location.href; if (/^https?:/.test(h)) return h.split('#')[0].split('?')[0].replace(/[^\/]*$/, ''); } } catch(e) {}
     const h = location.href; return /^https?:/.test(h) ? h.split('#')[0].split('?')[0].replace(/[^\/]*$/, '') : 'https://protonegypt.github.io/Proton-Egypt/';
@@ -5985,7 +6011,7 @@ textarea.pl-pay{min-height:90px}
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build v2.0 · 2026-12-25</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build v2.1 · 2026-12-25</div>
         </div>
 
         <div class="dv-sec">
@@ -5995,7 +6021,8 @@ textarea.pl-pay{min-height:90px}
             <button class="dv-btn dv-blue" onclick="window.triggerRestoreBackup()">📥 استعادة نسخة</button>
           </div>
           <input type="file" id="restore-file-input" accept=".json" style="display:none" onchange="window.doRestoreBackup(event)">
-          <div class="dv-note">يُنصح بحفظ نسخة أسبوعياً — الخطة المجانية لا تحفظ نسخاً تلقائياً.</div>
+          <div id="bk-last" class="dv-note" style="font-weight:800"></div>
+          <div class="dv-note">يُنصح بحفظ نسخة أسبوعياً — الخطة المجانية لا تحفظ نسخاً تلقائياً. احتفظ بالملف خارج الموبايل (Drive أو إيميل).</div>
         </div>
 
         <div class="dv-sec">
