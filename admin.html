@@ -327,6 +327,21 @@ window.openNotificationsPanel = async function() {
       return tb-ta;
     });
     window._notifSelected = new Set();
+    // r89: تنظيف تلقائي — الإشعارات المقروءة الأقدم من 3 أيام تتحذف (ما عدا طلبات التسجيل/الاستعادة/التعديل المعلّقة، دي بتتحذف لوحدها عند معالجتها)
+    try {
+      var _KEEP = { member_request:1, vendor_request:1, reset_request:1, member_reset_request:1, member_data_change:1, member_deletion_request:1 };
+      var _cut = Date.now() - 3 * 86400000, _old = {};
+      window._notifItems.forEach(function(x){
+        var t = x.createdAt && x.createdAt.toDate ? x.createdAt.toDate().getTime() : 0;
+        var ty = String((x.data && x.data.type) || x.type || '');
+        if (x.read && t && t < _cut && !_KEEP[ty]) _old[x.id] = 1;
+      });
+      var _oldIds = Object.keys(_old);
+      if (_oldIds.length) {
+        window._notifItems = window._notifItems.filter(function(x){ return !_old[x.id]; });
+        Promise.all(_oldIds.map(function(id){ return _fsDelete('notifications', id).catch(function(){}); })).then(function(){ try { window._notifDirty && window._notifDirty(); } catch(_nd) {} });
+      }
+    } catch(_cl) {}
     renderNotifPanel();
     // تعليم كل الإشعارات كمقروءة تلقائياً عند الفتح
     var unreadIds = (window._notifItems||[]).filter(function(x){return !x.read;}).map(function(x){return x.id;});
@@ -378,7 +393,7 @@ function renderNotifPanel() {
         : "";
       html += "<div style='display:flex;align-items:flex-start;gap:8px;padding:10px;border-radius:10px;margin-bottom:6px;background:"+bg+";border:1px solid "+br+"'>"
         + "<input type='checkbox' "+chk+" data-nid='"+esc(n2.id||"")+"' onchange='window.notifToggle(this.dataset.nid)' style='margin-top:3px;accent-color:var(--gold);width:15px;height:15px;flex-shrink:0;cursor:pointer'>"
-        + "<div style='flex:1;min-width:0'>"
+        + "<div style='flex:1;min-width:0"+(hasNav?";cursor:pointer":"")+"'"+(hasNav?" data-nid3='"+safeId+"' onclick='if(event.target.closest(\"button\"))return;var el=this;var found=(window._notifItems||[]).find(function(x){return x.id===el.dataset.nid3;});if(found)window.notifNavigate(el.dataset.nid3,found.data)'":"")+">"
           + "<div style='display:flex;justify-content:space-between;gap:6px'>"
             + "<div style='font-size:12px;font-weight:700;color:"+cl+"'>"+esc(n2.title||"")+"</div>"+dot
           + "</div>"
@@ -544,6 +559,20 @@ window.deleteNotifByRef = async function(type, ref) {
   } catch(e) {}
 };
 // r64: إشعار لطلب عولج بالفعل → يُحذف تلقائياً عند الضغط عليه (لا يبقى معلّقاً)
+// r89: حذف كل إشعارات الأدمن من نوع معيّن من قاعدة البيانات (مش من القائمة المحمّلة بس) — مثلاً إشعارات «الدعم» بعد فتح مركز التواصل
+window._dropNotifsByType = async function(type) {
+  if (!type) return 0;
+  var a = [];
+  try { a = await _fsQuery('notifications', [['target', 'admin'], ['data.type', type]]); } catch(e) { return 0; }
+  if (!a.length) return 0;
+  var gone = {};
+  await Promise.all(a.map(function(d){ gone[d.docId] = 1; return _fsDelete('notifications', d.docId).catch(function(){}); }));
+  try { window._notifDirty && window._notifDirty(); } catch(_nd) {}
+  window._notifItems = (window._notifItems || []).filter(function(x){ return !gone[x.id]; });
+  updateNotifBadge((window._notifItems || []).filter(function(x){ return !x.read; }).length);
+  try { var p = document.getElementById('notif-panel'); if (p && p.style.display !== 'none') renderNotifPanel(); } catch(_r) {}
+  return a.length;
+};
 window._dropNotif = async function(notifId) {
   if (!notifId) return;
   try { await _fsDelete('notifications', notifId); } catch(e) {} try { window._notifDirty && window._notifDirty(); } catch(_nd) {} 
@@ -563,6 +592,11 @@ window.notifNavigate = async function(notifId, data) {
   if (!data) return;
   var type = data.type;
   document.getElementById("notif-panel").style.display = "none";
+  // r89: إشعارات «للفتح مرة واحدة» — بعد ما الأدمن يضغط «فتح الطلب» الإشعار يتحذف، والعنصر نفسه باقي في صفحته (التذكرة في مركز التواصل، الطلب في المتجر…)
+  var _NAV_ONCE = { support:1, store_order:1, market_ad:1, market_pay:1, offer_request:1, payment_proof:1, self_reset:1, store_stock:1, report:1, ban_appeal:1 };
+  var _ADMIN_ONLY = { store_stock:1, report:1, ban_appeal:1 };
+  if (_NAV_ONCE[type] && !(_ADMIN_ONLY[type] && window._currentRole !== 'admin')) window._dropNotif(notifId);
+  if (type === 'support') { try { window._dropNotifsByType('support'); } catch(_ds) {} }
 
   if (type === "member_request") {
     var member = data.reqRef ? await _findFresh('_members', function(m){ return m.reqRef === data.reqRef; }) : null;
@@ -3819,7 +3853,7 @@ window._peLazy = function(name){
   window.__peLz = window.__peLz || {};
   if (window['__peLazy_' + name]) return Promise.resolve();
   if (window.__peLz[name]) return window.__peLz[name];
-  const VER = 'r88';
+  const VER = 'r89';
   const base = (function(){
     try { if (window.parent && window.parent !== window) { const h = window.parent.location.href; if (/^https?:/.test(h)) return h.split('#')[0].split('?')[0].replace(/[^\/]*$/, ''); } } catch(e) {}
     const h = location.href; return /^https?:/.test(h) ? h.split('#')[0].split('?')[0].replace(/[^\/]*$/, '') : 'https://protonegypt.github.io/Proton-Egypt/';
@@ -5949,7 +5983,7 @@ textarea.pl-pay{min-height:90px}
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r88 · 2026-12-24</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build r89 · 2026-12-25</div>
         </div>
 
         <div class="dv-sec">
