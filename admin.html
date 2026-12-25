@@ -329,7 +329,7 @@ window.openNotificationsPanel = async function() {
     window._notifSelected = new Set();
     // r89: تنظيف تلقائي — الإشعارات المقروءة الأقدم من 3 أيام تتحذف (ما عدا طلبات التسجيل/الاستعادة/التعديل المعلّقة، دي بتتحذف لوحدها عند معالجتها)
     try {
-      var _KEEP = { member_request:1, vendor_request:1, reset_request:1, member_reset_request:1, member_data_change:1, member_deletion_request:1 };
+      var _KEEP = { support:1, member_request:1, vendor_request:1, reset_request:1, member_reset_request:1, member_data_change:1, member_deletion_request:1 };
       var _cut = Date.now() - 3 * 86400000, _old = {};
       window._notifItems.forEach(function(x){
         var t = x.createdAt && x.createdAt.toDate ? x.createdAt.toDate().getTime() : 0;
@@ -560,10 +560,11 @@ window.deleteNotifByRef = async function(type, ref) {
 };
 // r64: إشعار لطلب عولج بالفعل → يُحذف تلقائياً عند الضغط عليه (لا يبقى معلّقاً)
 // r89: حذف كل إشعارات الأدمن من نوع معيّن من قاعدة البيانات (مش من القائمة المحمّلة بس) — مثلاً إشعارات «الدعم» بعد فتح مركز التواصل
-window._dropNotifsByType = async function(type) {
+window._dropNotifsByType = async function(type, pick) {
   if (!type) return 0;
   var a = [];
   try { a = await _fsQuery('notifications', [['target', 'admin'], ['data.type', type]]); } catch(e) { return 0; }
+  if (typeof pick === 'function') a = a.filter(function(d){ try { return pick(d); } catch(_p) { return false; } }); // r89b: نحذف بس اللي الفلتر يختاره
   if (!a.length) return 0;
   var gone = {};
   await Promise.all(a.map(function(d){ gone[d.docId] = 1; return _fsDelete('notifications', d.docId).catch(function(){}); }));
@@ -593,10 +594,11 @@ window.notifNavigate = async function(notifId, data) {
   var type = data.type;
   document.getElementById("notif-panel").style.display = "none";
   // r89: إشعارات «للفتح مرة واحدة» — بعد ما الأدمن يضغط «فتح الطلب» الإشعار يتحذف، والعنصر نفسه باقي في صفحته (التذكرة في مركز التواصل، الطلب في المتجر…)
-  var _NAV_ONCE = { support:1, store_order:1, market_ad:1, market_pay:1, offer_request:1, payment_proof:1, self_reset:1, store_stock:1, report:1, ban_appeal:1 };
+  var _NAV_ONCE = { store_order:1, market_ad:1, market_pay:1, offer_request:1, payment_proof:1, self_reset:1, store_stock:1, report:1, ban_appeal:1 };
   var _ADMIN_ONLY = { store_stock:1, report:1, ban_appeal:1 };
   if (_NAV_ONCE[type] && !(_ADMIN_ONLY[type] && window._currentRole !== 'admin')) window._dropNotif(notifId);
-  if (type === 'support') { try { window._dropNotifsByType('support'); } catch(_ds) {} }
+  // r89b: إشعار الدعم مرتبط بمحادثة → بيفتح المحادثة نفسها، ويتحذف لما المحادثة تتقري (نفس نقطة «التواصل»)
+  if (type === 'support') { var _sn = (window._notifItems || []).find(function(x){ return x.id === notifId; }) || {}; window._cmPendingOpen = { title: String(_sn.title || ''), body: String(_sn.body || '') }; }
 
   if (type === "member_request") {
     var member = data.reqRef ? await _findFresh('_members', function(m){ return m.reqRef === data.reqRef; }) : null;
@@ -678,7 +680,7 @@ window.notifNavigate = async function(notifId, data) {
   } else if (type === "support") {
     // r79c: تذكرة دعم / رد جديد → «مركز التواصل» على التذاكر النشطة
     showPage("comm");
-    setTimeout(function(){ try { window._cmTab && window._cmTab('tickets'); window._cmFlt && window._cmFlt('active'); } catch(_c) {} }, 400);
+    setTimeout(function(){ try { window._cmTab && window._cmTab('tickets'); window._cmFlt && window._cmFlt('active'); window._cmOpenPending && window._cmOpenPending(); } catch(_c) {} }, 400);
   } else if (type === "self_reset") {
     // r79c: استعادة ذاتية — للعلم فقط (مسجّلة في سجل النشاط)
     showPage("activity-log");
