@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- build r100 · pe-portal -->
+<!-- build r101 · pe-portal -->
 <html lang="ar" dir="rtl">
 <head>
 <meta name="robots" content="noindex,nofollow">
@@ -625,6 +625,8 @@ window.doMemberLogin = async function() {
                 if(!nd.read) {
                   // عرض الإشعار في الواجهة
                   window._showMemberNotif && window._showMemberNotif(nd.title, nd.body, nd.type || (nd.data && nd.data.type));
+                  // r101: اتعرض خلاص → مقروء (عشان ما يرجعش يظهر تاني عند الدخول الجاي)
+                  updateDoc(doc(db,'notifications',ch.doc.id), { read:true }).catch(function(){});
                 }
               }
             });
@@ -1996,7 +1998,7 @@ window._bioApplyCompleteLogin = async function(pegId){
           snap.docChanges().forEach(ch => {
             if(ch.type==='added') {
               const nd = ch.doc.data();
-              if(!nd.read) { window._showMemberNotif && window._showMemberNotif(nd.title, nd.body, nd.type || (nd.data && nd.data.type)); }
+              if(!nd.read) { window._showMemberNotif && window._showMemberNotif(nd.title, nd.body, nd.type || (nd.data && nd.data.type)); updateDoc(doc(db,'notifications',ch.doc.id), { read:true }).catch(function(){}); /* r101 */ }
             }
           });
         } else { window._showPendingMemberNotifs && window._showPendingMemberNotifs(snap); }
