@@ -1696,7 +1696,7 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
 - **Delivery rule (owner, 2026-12-25):** from now on send ONE zip of ALL project files (whole repo as on GitHub, incl. agent-memory.md) instead of separate files — before every push (it replaces the per-file copies) and after publishing.
 
 ## v2.1 (2026-12-25) — النسخة الاحتياطية: استكمال + تذكير
-**Status:** PENDING (branch v2.1-pending; on staging).
+**Status:** PUBLISHED 2026-12-25 (owner tested a backup on staging: «✅ آخر نسخة: اليوم», then «نشر»).
 - Owner asked for a backup button. Found it ALREADY exists since r30.4 (⚙️ developer menu → «💾 النسخ الاحتياطي» → «🗄️ حفظ نسخة» / «📥 استعادة نسخة»; JSON v2 {_id,f}; restore adds only missing docs, never overwrites). I wrongly told the owner earlier that no backup existed — corrected.
 - Audit (all collections used in code vs `_BK_COLS`): missing = contests `fun, fun_cnt, fun_reg, fun_win, fun_att` → added. `fun_att` is backup-only (`window._BK_NORESTORE`): rules let only the member create it during a contest, so a restore would fail. Intentionally not backed up: `recovery, recovery_att` (rules: read false), `recovery_pub` (restore impossible: recOwner), `sessions`, `fcm_tokens`, `admins`, `staff` (device/accounts).
 - New: last-backup line in the backup box (`#bk-last`, localStorage `pe_last_bk`, per device) shown when the dev menu opens / after a backup; weekly reminder toast for the admin role (`_bkRemind` from loadAll, max once a day via `pe_bk_nag`) when no backup or >7 days. Note text: keep the file outside the phone (Drive/email).
