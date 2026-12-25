@@ -839,6 +839,8 @@ window._doLoginInner = async function(pass) {
     if (_loaded) user = PASSWORDS[await hashPass(pass)] || null;
     else if (_secOk === null) { showLoginError('تعذر تحميل حسابات الإدارة. حاول مرة أخرى بعد التحقق من الاتصال ❌'); return; }
   }
+  // v2.3: الدخول الآمن مفعّل لكن ما نجحش، والقائمة القديمة طابقت → ما نفتحش التطبيق بدون صلاحيات (كل القراءات هتترفض 403)
+  if (user && _secOk === false) { showLoginError('⚠️ تعذّر تفعيل الدخول الآمن (Firebase) — حاول مرة أخرى بعد لحظات'); return; }
   if (!user) {
     _adminBFAttempts.count++; _bfSaveAdmin();
     try { logActivity('محاولة دخول فاشلة', 'unknown', 'كلمة مرور خاطئة — ' + new Date().toLocaleString('ar-EG')); } catch(e2){}
@@ -2804,9 +2806,16 @@ window.viewRequest = function(docId) {
         await _adminAcceptAuth(au);
         // الدور من Firestore وليس من القائمة: admins/{uid} = أدمن، staff/{uid} = مساعد
         let role = null, label = '';
-        try { const ad = await _fsGetDocRaw('admins', au.localId); if (ad) { role = 'admin'; label = ad.label || ''; } } catch(_a) {}
-        if (!role) { try { const sd = await _fsGetDocRaw('staff', au.localId); if (sd) { role = 'assistant'; label = sd.label || acc.label || ''; } } catch(_s) {} }
-        if (!role) { window._adminSecureReset(); return false; }
+        // v2.3: لو قراءة الدور فشلت بسبب النت (مش «غير موجود») → 'net' بدل «كلمة مرور غلط» — كان بيفتح التطبيق بدون صلاحيات
+        let _roleNet = false;
+        for (let _t = 0; _t < 2 && !role; _t++) {
+          _roleNet = false;
+          try { const ad = await _fsGetDocRaw('admins', au.localId); if (ad) { role = 'admin'; label = ad.label || ''; } } catch(_a) { _roleNet = true; }
+          if (!role) { try { const sd = await _fsGetDocRaw('staff', au.localId); if (sd) { role = 'assistant'; label = sd.label || acc.label || ''; } } catch(_s) { _roleNet = true; } }
+          if (!role && _roleNet && !_t) await new Promise(function(res){ setTimeout(res, 1500); });
+          if (!_roleNet) break;
+        }
+        if (!role) { window._adminSecureReset(); return _roleNet ? 'net' : false; }
         window._adminSignedRole = { role: role, label: (role==='admin' ? '👑 ' : '🤝 ') + (String(label||'').replace(/^(?:👑|🤝)\s*/u,'') || (role==='admin' ? 'أدمن' : 'مساعد')) };
         return true;
       }
@@ -3914,7 +3923,7 @@ window._peLazy = function(name){
   window.__peLz = window.__peLz || {};
   if (window['__peLazy_' + name]) return Promise.resolve();
   if (window.__peLz[name]) return window.__peLz[name];
-  const VER = 'v2.2';
+  const VER = 'v2.3';
   const base = (function(){
     try { if (window.parent && window.parent !== window) { const h = window.parent.location.href; if (/^https?:/.test(h)) return h.split('#')[0].split('?')[0].replace(/[^\/]*$/, ''); } } catch(e) {}
     const h = location.href; return /^https?:/.test(h) ? h.split('#')[0].split('?')[0].replace(/[^\/]*$/, '') : 'https://protonegypt.github.io/Proton-Egypt/';
@@ -6045,7 +6054,7 @@ textarea.pl-pay{min-height:90px}
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build v2.2 · 2026-12-25</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build v2.3 · 2026-12-25</div>
         </div>
 
         <div class="dv-sec">
