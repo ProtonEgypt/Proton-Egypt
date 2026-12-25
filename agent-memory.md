@@ -1685,3 +1685,4 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
   - Member portal (apply.html r101): live notifications shown while logged in are now marked read right away (both login listeners) — before, they stayed unread and popped up again as an old toast/dot at the next login.
   - Tests: node stubs for syncBell (unread owner kept, others dropped, legacy kept while any unread) and _cmOpenPending (by ticket number and by owner for DMs); all scripts node --check OK.
   - Versions: apply r101 (build stamp + _REMOTE.apply); admin r89; index app-ver r101.
+- **r101c (staging only):** owner found the red full-width staging bar at the top annoying and covering the header/bell. `tools/make_staging.py` BAR is now a small diagonal ribbon «🧪 تجريبي» in the bottom-left corner (fixed, rotate 45°, pointer-events:none, aria-hidden). Production files unaffected (the bar exists only in /staging/).
