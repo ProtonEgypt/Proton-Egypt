@@ -1,4 +1,4 @@
-// PE-LAZY:fuse build r100 · لوحة الفيوزات (بوابة الأعضاء — للمشتركين)
+// PE-LAZY:fuse build v2.0 · لوحة الفيوزات (بوابة الأعضاء — للمشتركين)
 // المصدر: كتيب المالك العربي (مصر) — صور من المالك — ومطابق لموقع StartMyCar لنفس العلبة. الرسم مرسوم من جديد (ليس صوراً منقولة).
 (function(){
 'use strict';
@@ -351,5 +351,5 @@ function mount(root, member){
   if (!window.__pfRs) { window.__pfRs = 1; window.addEventListener('resize', function(){ var c = root.querySelector('.it.on'); if (c) { var id = c.getAttribute('data-id'); st.cur = null; pick(id); } }); }
 }
 window.PEFuse = { mount: mount, _data: DATA };
-window.__peLazy_fuse = 'r100';
+window.__peLazy_fuse = 'v2.0';
 })();
