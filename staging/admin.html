@@ -810,10 +810,22 @@ window.doLogin = async function() {
   if (!pass) { showLoginError(t('error')); return; }
   const bfChk = checkAdminBF();
   if (!bfChk.ok) { showLoginError(bfChk.msg); return; }
+  // v2.2: منع الضغط المتكرر أثناء محاولة دخول جارية + إظهار إن الدخول شغّال
+  if (window._loginBusy) return;
+  window._loginBusy = true;
+  const _lb = document.querySelector('.login-btn'), _lbTxt = _lb ? _lb.textContent : '';
+  if (_lb) { _lb.disabled = true; _lb.textContent = '⏳ جارٍ الدخول…'; }
+  try { await window._doLoginInner(pass); }
+  finally { window._loginBusy = false; if (_lb) { _lb.disabled = false; _lb.textContent = _lbTxt; } }
+};
+window._doLoginInner = async function(pass) {
   // r9: الدخول عبر Firebase Auth أولاً (حساب الأدمن الحقيقي). قائمة الهاشات (adminAccounts)
   // للحسابات القديمة/المساعدين فقط، ولم تعد مقروءة لغير الأدمن في القواعد الجديدة.
   let user = null, _secOk = null;
   try { _secOk = await window._adminSecureSignIn(pass); } catch(_se) { _secOk = false; }
+  // v2.2: النت ضعيف → رسالة واضحة، ولا تُحسب محاولة خاطئة، ولا ندخل التطبيق بدون صلاحيات (كان بيظهر «رفض Firebase 403»)
+  if (_secOk === 'many') { showLoginError('⏳ محاولات كثيرة متتالية — Firebase أوقف الدخول مؤقتاً. استنى دقائق وحاول تاني'); return; }
+  if (_secOk === 'net') { showLoginError('📶 الاتصال ضعيف — تعذّر الوصول لخادم الدخول بعد 3 محاولات. اتأكد من النت وحاول تاني'); return; }
   if (_secOk === true && window._adminSignedRole && window._adminSignedRole.role === 'assistant') {
     user = window._adminSignedRole;
   } else if (_secOk === true) {
@@ -2639,12 +2651,32 @@ window.viewRequest = function(docId) {
   // المساعدون: app_config/adminAuth.staff[] = {email, uid, label, role} + staff/{uid} (أو admins/{uid} لدور أدمن)
   // البريد اصطناعي (لا يحتاج صندوق بريد)؛ الدخول بكلمة المرور فقط كما كان.
   const _FB_KEY = 'AIzaSyD_t1YLxXZG932zBCX9neP802qQETtVPdU';
+  // v2.2: يرجّع بيانات الدخول لو نجح، null لو كلمة المرور/الحساب غلط فعلاً،
+  // ويرمي Error('NET') لو المشكلة اتصال (نت ضعيف / مهلة / خطأ خادم) — بعد 3 محاولات بمهلة 15 ثانية لكل محاولة
   async function _fbSignIn(email, pass) {
-    const r = await fetch('https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=' + _FB_KEY, {
-      method:'POST', headers:Object.assign({'Content-Type':'application/json'}, await _getAcHeader()),
-      body:JSON.stringify({ email: email, password: pass, returnSecureToken: true })
-    });
-    return r.ok ? await r.json() : null;
+    const BAD = /INVALID_LOGIN_CREDENTIALS|INVALID_PASSWORD|EMAIL_NOT_FOUND|USER_DISABLED|INVALID_EMAIL|MISSING_PASSWORD/;
+    let lastErr = null;
+    for (let i = 0; i < 3; i++) {
+      if (i) await new Promise(function(res){ setTimeout(res, i * 1500); });
+      const ac = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+      const tm = ac ? setTimeout(function(){ try { ac.abort(); } catch(_a) {} }, 15000) : null;
+      try {
+        const h = await Promise.race([_getAcHeader(), new Promise(function(res){ setTimeout(function(){ res({}); }, 8000); })]);
+        const r = await fetch('https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=' + _FB_KEY, {
+          method:'POST', headers:Object.assign({'Content-Type':'application/json'}, h),
+          body:JSON.stringify({ email: email, password: pass, returnSecureToken: true }),
+          signal: ac ? ac.signal : undefined
+        });
+        if (tm) clearTimeout(tm);
+        if (r.ok) return await r.json();
+        const j = await r.json().catch(function(){ return {}; });
+        const msg = String((j.error && j.error.message) || '');
+        if (r.status === 400 && BAD.test(msg)) return null;   // كلمة مرور غلط فعلاً
+        if (/TOO_MANY_ATTEMPTS/.test(msg)) throw Object.assign(new Error('MANY'), { fatal: true });
+        lastErr = new Error('NET'); lastErr.detail = r.status + ' ' + msg;
+      } catch(e) { if (tm) clearTimeout(tm); if (e && e.fatal) throw e; lastErr = new Error('NET'); lastErr.detail = String(e && e.message || e); }
+    }
+    throw lastErr || new Error('NET');
   }
   window.loadSAAccounts = async function() {
     const el = document.getElementById('sa-accounts-list');
@@ -2759,10 +2791,11 @@ window.viewRequest = function(docId) {
       return true;
     } catch(e) { return false; }
   }
-  // يعيد: null = الميزة غير مفعّلة، true = نجح، false = فشل
+  // يعيد: null = الميزة غير مفعّلة، true = نجح، false = كلمة مرور غلط، 'net' = مشكلة اتصال (v2.2)
   window._adminSecureSignIn = async function(pass) {
     try {
-      const cfg = await _fsGetDocRaw('app_config','adminAuth');
+      let cfg;
+      try { cfg = await _fsGetDocRaw('app_config','adminAuth'); } catch(_c) { return 'net'; }
       const main = cfg && cfg.email ? String(cfg.email).trim() : '';
       if(!main) return null;
       const list = [{ email: main }].concat((cfg && Array.isArray(cfg.staff)) ? cfg.staff : []);
@@ -2780,7 +2813,7 @@ window.viewRequest = function(docId) {
         return true;
       }
       return false;
-    } catch(e) { return false; }
+    } catch(e) { return (e && e.message === 'NET') ? 'net' : (e && e.message === 'MANY') ? 'many' : false; }
   };
   // استعادة الجلسة الآمنة بعد إعادة تحميل الصفحة (من refresh token المحفوظ في الجلسة فقط)
   window._adminRestoreSecure = async function() {
@@ -3883,7 +3916,7 @@ window._peLazy = function(name){
   window.__peLz = window.__peLz || {};
   if (window['__peLazy_' + name]) return Promise.resolve();
   if (window.__peLz[name]) return window.__peLz[name];
-  const VER = 'v2.1';
+  const VER = 'v2.2';
   const base = (function(){
     try { if (window.parent && window.parent !== window) { const h = window.parent.location.href; if (/^https?:/.test(h)) return h.split('#')[0].split('?')[0].replace(/[^\/]*$/, ''); } } catch(e) {}
     const h = location.href; return /^https?:/.test(h) ? h.split('#')[0].split('?')[0].replace(/[^\/]*$/, '') : 'https://protonegypt.github.io/Proton-Egypt/staging/';
@@ -4220,7 +4253,7 @@ window.addEventListener('load', async ()=>{
   window._fsGetCollection=_fsGetCollection;
   // استعادة الجلسة إذا عاد المستخدم من الرئيسية
   const saved = window._APS.get('admin_logged_in');
-  const _fail = function(code){ window._APS.remove('admin_logged_in'); window._PSOverlay.done('⚠️ تعذّرت استعادة جلسة الإدارة (رمز ' + code + ') — سجّل الدخول مرة أخرى'); };
+  const _fail = function(code){ window._APS.remove('admin_logged_in'); window._PSOverlay.done(code === 'NET' ? '📶 الاتصال ضعيف — تعذّرت استعادة جلسة الإدارة، سجّل الدخول مرة أخرى' : '⚠️ تعذّرت استعادة جلسة الإدارة (رمز ' + code + ') — سجّل الدخول مرة أخرى'); };
   if (!saved) { window._PSOverlay.done(); return; }
   try {
     const { token, role, label, ts } = JSON.parse(saved);
@@ -4230,7 +4263,7 @@ window.addEventListener('load', async ()=>{
     const _to = function(ms){ return new Promise(function(r){ setTimeout(r, ms); }); };
     let _accLoaded = false;
     await Promise.all([
-      Promise.race([window._adminRestoreSecure().catch(function(){}), _to(8000)]),
+      Promise.race([window._adminRestoreSecure().catch(function(){}), _to(15000)]), // v2.2: مهلة أطول للنت الضعيف
       Promise.race([window._loadAdminAccounts().catch(function(){}), _to(8000)])
     ]);
     try {
@@ -4239,7 +4272,8 @@ window.addEventListener('load', async ()=>{
       if (_accLoaded && !_accs.some(function(u){ return u && u.role === role && (u.label === label || role === 'admin'); })) return _fail('ROLE');
     } catch(_rv) {}
     // لا جلسة آمنة ولا حسابات مقروءة (القواعد الجديدة) → اطلب الدخول من جديد
-    if (!window._adminSecure && !_accLoaded) return _fail('SEC');
+    // v2.2: بدون جلسة Firebase آمنة كل القراءات بتترفض (403) — فبدل ما التطبيق يفتح فاضي، نطلب الدخول من جديد (غالباً النت ضعيف)
+    if (!window._adminSecure) return _fail(_accLoaded ? 'NET' : 'SEC');
     _adminSessionToken = token;
     window._currentRole  = role;
     window._currentLabel = label;
@@ -6013,7 +6047,7 @@ textarea.pl-pay{min-height:90px}
       <div id="dev-menu-section" style="display:none">
         <div class="dv-status">
           <div id="secure-status" class="dv-chip">⚪ الدخول الآمن (Firebase): غير مفعّل</div>
-          <div id="build-stamp" class="dv-chip" style="direction:ltr">build v2.1 · 2026-12-25</div>
+          <div id="build-stamp" class="dv-chip" style="direction:ltr">build v2.2 · 2026-12-25</div>
         </div>
 
         <div class="dv-sec">
