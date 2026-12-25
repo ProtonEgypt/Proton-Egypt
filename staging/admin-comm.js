@@ -1,4 +1,4 @@
-/* PE-LAZY:comm build r88 — «مركز التواصل» في لوحة التحكم: تذاكر الدعم + الرسائل المباشرة + التعميمات، يُحمَّل عند أول فتح (r77) */
+/* PE-LAZY:comm build r89 — «مركز التواصل» في لوحة التحكم: تذاكر الدعم + الرسائل المباشرة + التعميمات، يُحمَّل عند أول فتح (r77) */
 (function(){
 'use strict';
 const __M = window.__peM;
@@ -141,6 +141,8 @@ window.loadCommPage = async function(force){
     showToast('⚠️ تعذّر التحديث — ' + (e.message || ''), 'error');
   }
   render();
+  // r89: فتح مركز التواصل = شاف التذاكر (كل تذكرة جديدة ليها نقطة «غير مقروءة» هنا) → إشعارات «الدعم» في الجرس تتحذف بدل ما تفضل محفوظة
+  if (C.at) { try { window._dropNotifsByType && window._dropNotifsByType('support'); } catch(_dn) {} }
   if (_d) {
     if (C.tab === 'compose' && C.ann === null) loadAnn();
     if (_d.cur && C.th.some(function(x){ return x.id === _d.cur; })) window._cmOpen(_d.cur);
@@ -461,5 +463,5 @@ window._cmAnnDel = async function(id){
   } catch(e) { showToast('❌ ' + (e.message || ''), 'error'); }
   showLoading(false);
 };
-window.__peLazy_comm = 'r88';
+window.__peLazy_comm = 'r89';
 })();
