@@ -1704,7 +1704,7 @@ Owner: «ابدأ الآن، بالمراجعة إذا وجدت أي ثغرات 
 - Versions: admin v2.1 (VER, stamp, 8 lazy files, _REMOTE.admin), index footer v2.1. apply/vendor/verify/fuse stay v2.0.
 
 ## v2.2 / v2.3 (2026-12-25) — دخول الأدمن على نت ضعيف
-**Status:** PENDING (branch v2.2-pending; on staging as v2.3).
+**Status:** PUBLISHED 2026-12-26 as v2.3 (owner tested on staging from the weak-network location, then «نشر»).
 - Owner 22:04 (weak mobile network): admin login «didn't respond» many times; then the app opened with the banner «رفض Firebase قراءة البيانات (HTTP 403) — الدخول الآمن غير مفعّل · anonymous · مستند الأدمن غير موجود · members».
 - Cause: Firebase Auth sign-in (`identitytoolkit signInWithPassword`, needs the App Check header too) failed/timed out on the weak network; `_fbSignIn` returned null exactly like a wrong password, `_adminSecureSignIn` → false, then the legacy hash list (adminAccounts) matched → the app opened as admin WITHOUT a Firebase session (anonymous token) → every read denied (403). The button also had no busy state, so repeated taps fired parallel attempts; network failures were also counted as wrong-password attempts (brute-force lock). Session restore (8 s race) had the same hole: restore failed → opened without secure session.
 - Fixes (admin.html only):
